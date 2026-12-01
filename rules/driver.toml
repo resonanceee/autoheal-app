@@ -1,0 +1,42 @@
+# Driver health (category "driver"). Probes/fixes: crates/core/src/win/driver.rs, decisions: crates/core/src/winlogic.rs.
+# Devices: sound, Bluetooth adapter, touchpad, camera, display adapters (WiFi is reported, the internet repair fixes it).
+# Offline only: drivers come from the driver store already on the computer. A newer driver from the maker is online-only
+# (AI tier hook in driver.rs); nothing is ever downloaded here.
+healthy = "Every device has a working driver"
+healthy_tips = [
+  "If one device started acting up after a Windows update, tell Autoheal which one. It can go back to the previous driver.",
+  "To go back to the previous driver yourself, open {ui:device_manager} Device Manager, double-click the device, and on the Driver tab click \"Roll Back Driver\".",
+]
+
+[[rule]]
+id = "driver.recent_broken"
+title = "A device stopped working after a driver update"
+fixes = ["rollback_driver", "restart_problem_device"]
+problem = "A device stopped working after its driver was updated recently."
+fixed = "I put back the driver the device used before the update."
+resolved = "A device stopped working after a driver update · fixed"
+steps = ["Restart the computer.", "If the device still doesn't work, open {ui:device_manager} Device Manager, double-click the device, and on the Driver tab click \"Roll Back Driver\"."]
+
+[[rule]]
+id = "driver.problem"
+title = "A device's driver isn't working"
+fixes = ["restart_problem_device", "rollback_driver"]
+problem = "A device's driver isn't working, so Windows can't use the device."
+fixed = "I got the device's driver working again."
+resolved = "A device's driver wasn't working · fixed"
+steps = ["Restart the computer.", "If the device still doesn't work, check the computer maker's support website for its driver."]
+
+[[rule]]
+id = "driver.wifi_problem"
+title = "The WiFi driver isn't working"
+problem = "The WiFi hardware's driver isn't working."
+steps = ["Open Autoheal and choose \"Internet or WiFi\": that repair can restart or reinstall the WiFi driver.", "If the WiFi still doesn't work, restart the computer."]
+
+[[rule]]
+id = "driver.generic"
+title = "A device is using a basic Windows driver"
+fixes = ["use_vendor_driver"]
+problem = "A device is using a basic Windows driver instead of its maker's driver, so some of its features don't work."
+fixed = "I put the maker's driver back, so the device works fully again."
+resolved = "A device used a basic Windows driver · maker's driver put back"
+steps = ["Restart the computer.", "If the screen or sound is still not right, check the computer maker's support website for the device's driver."]

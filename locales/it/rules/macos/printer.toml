@@ -1,0 +1,46 @@
+# Italian texts of rules/macos/printer.toml. Machine-translated: needs native review.
+
+healthy = "Le stampanti sono pronte, niente è bloccato"
+healthy_tips = [
+  "Se non viene stampato nulla, controlla che la stampante sia accesa.",
+  "Controlla che la stampante abbia carta e inchiostro.",
+]
+
+[rule."printer.spooler_stopped"]
+title = "Il servizio di stampa è spento"
+resolved = "Il servizio di stampa era spento · riattivato"
+problem = "Il servizio di stampa del Mac è spento, quindi non si può stampare niente."
+fixed = "Ho riattivato il servizio di stampa."
+steps = [
+  "Riavvia il Mac.",
+]
+
+[rule."printer.none"]
+title = "Nessuna stampante configurata"
+problem = "Su questo Mac non è configurata nessuna stampante."
+steps = [
+  "Accendi la stampante e collegala (con il cavo, o allo stesso Wi-Fi del Mac).",
+  "Apri {ui:settings} Impostazioni di Sistema, poi Stampanti e scanner, e fai clic su \"Aggiungi stampante, scanner o fax\".",
+]
+
+[rule."printer.paused"]
+title = "La stampante è in pausa"
+resolved = "La stampante era in pausa · ripartita"
+problem = "La stampante è in pausa, quindi i documenti restano in attesa e non vengono mai stampati."
+fixed = "Ho fatto ripartire la stampante, così ora i documenti in attesa vengono stampati."
+
+[rule."printer.rejecting"]
+title = "La stampante rifiuta i nuovi documenti"
+resolved = "La stampante rifiutava i nuovi documenti · ora li accetta"
+problem = "La stampante è impostata per rifiutare i nuovi documenti."
+fixed = "Ho impostato la stampante per accettare di nuovo i documenti."
+
+[rule."printer.stuck_jobs"]
+title = "Un documento è bloccato nella coda di stampa"
+resolved = "Un documento era bloccato nella coda di stampa · tolto"
+problem = "Un documento è bloccato nella coda di stampa e blocca tutti quelli dopo."
+fixed = "Ho tolto dalla coda il documento bloccato. Stampalo di nuovo."
+steps = [
+  "Spegni la stampante, aspetta 10 secondi e riaccendila.",
+  "Poi stampa di nuovo il documento.",
+]

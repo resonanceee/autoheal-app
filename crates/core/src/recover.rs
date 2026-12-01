@@ -1,0 +1,700 @@
+//! "Recover a deleted file" (Windows service, `win/recover.rs`): the parts that are plain data or plain file copying,
+//! unit-tested on any OS. Search is read-only; a restore copies one file or folder the search (or "what's missing")
+//! found. Results are kept per caller for a few minutes and the client only ever sees opaque ids (`Store`).
+
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Where a copy was found.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    #[default]
+    RecycleBin,
+    RestorePoint,
+    FileHistory,
+    DropboxCache,
+}
+
+/// A file, or a whole folder (restored as a tree).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    File,
+    Folder,
+}
+
+/// One copy of a file or folder that may be the deleted one.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Hit {
+    /// Opaque, given by `Store::put`; the client sends it back to restore.
+    pub id: String,
+    pub kind: Kind,
+    pub name: String,
+    /// The folder it was in.
+    pub from: String,
+    pub source: Source,
+    /// UTC: when the restore point was made / the file was deleted / File History saved it / the cache got it.
+    pub when: String,
+    /// UTC: the file's own last change, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+    /// A folder: the total of its files.
+    pub size: u64,
+    /// A folder: how many files it holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<u64>,
+    /// Service side only: the file or folder to copy.
+    #[serde(skip)]
+    pub path: PathBuf,
+}
+
+/// The typed part of a file name: 1-100 characters, no path or wildcard characters (a `*` the user types is dropped:
+/// matching is "name contains" anyway).
+pub fn query(q: &str) -> Result<String, String> {
+    let q: String = q.trim().chars().filter(|c| *c != '*').collect();
+    let n = q.chars().count();
+    if n == 0 || n > 100 || q.chars().any(|c| c.is_control() || r#"\/:<>"|?"#.contains(c)) {
+        return Err("Type part of the file or folder name, up to 100 characters.".into());
+    }
+    Ok(q)
+}
+
+/// Case-insensitive "name contains".
+pub fn matches(name: &str, query: &str) -> bool {
+    name.to_lowercase().contains(&query.to_lowercase())
+}
+
+/// A Recycle Bin `$I` file: (original size, deletion time as a FILETIME, original full path). Not documented by
+/// Microsoft; the layout every forensic tool reads: version 1 (Vista-8.1) = i64 version, i64 size, FILETIME, 260 UTF-16
+/// characters; version 2 (Windows 10+) = the same three, then an i32 length in characters (with the NUL), the path.
+pub fn parse_i(b: &[u8]) -> Option<(u64, u64, String)> {
+    let u64_at = |o: usize| Some(u64::from_le_bytes(b.get(o..o + 8)?.try_into().ok()?));
+    let (version, size, deleted) = (u64_at(0)?, u64_at(8)?, u64_at(16)?);
+    let (start, chars) = match version {
+        1 => (24, 260),
+        2 => (28, u32::from_le_bytes(b.get(24..28)?.try_into().ok()?) as usize),
+        _ => return None,
+    };
+    if chars == 0 || chars > 32_768 {
+        return None;
+    }
+    let raw = b.get(start..start + chars * 2)?;
+    let wide: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    let path = String::from_utf16(&wide).ok().filter(|p| !p.is_empty())?;
+    Some((size, deleted, path))
+}
+
+/// FILETIME (100 ns since 1601) → `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn filetime_utc(ft: u64) -> String {
+    crate::utc((ft / 10_000_000).saturating_sub(11_644_473_600))
+}
+
+pub fn system_utc(t: SystemTime) -> String {
+    crate::utc(t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+}
+
+/// A CIM date (`2026-11-28T16:49:10.0000000Z`, already UTC) cut to `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn cim_utc(s: &str) -> Option<String> {
+    let s = s.get(..19)?;
+    s.chars().enumerate().all(|(i, c)| if [4, 7].contains(&i) { c == '-' } else if i == 10 { c == 'T' } else if [13, 16].contains(&i) { c == ':' } else { c.is_ascii_digit() }).then(|| format!("{s}Z"))
+}
+
+/// A File History version: `Budget (2026_11_28 14_00_00 UTC).xlsx` → (`Budget.xlsx`, `2026-11-28T14:00:00Z`).
+pub fn file_history_version(name: &str) -> Option<(String, String)> {
+    let open = name.rfind(" (")?;
+    let close = open + name[open..].find(" UTC)")?;
+    let stamp = &name[open + 2..close];
+    let b = stamp.as_bytes();
+    let shape = stamp.len() == 19 && b.iter().enumerate().all(|(i, c)| match i {
+        4 | 7 | 13 | 16 => *c == b'_',
+        10 => *c == b' ',
+        _ => c.is_ascii_digit(),
+    });
+    if !shape {
+        return None;
+    }
+    let when = format!("{}-{}-{}T{}:{}:{}Z", &stamp[0..4], &stamp[5..7], &stamp[8..10], &stamp[11..13], &stamp[14..16], &stamp[17..19]);
+    Some((format!("{}{}", &name[..open], &name[close + 5..]), when))
+}
+
+/// `name`, or `name (2).ext`, `name (3).ext`, … for the `n`th try (Explorer's style; 1 = the name itself).
+pub fn numbered(name: &str, n: u32) -> String {
+    if n <= 1 {
+        return name.into();
+    }
+    let p = Path::new(name);
+    let stem = p.file_stem().map_or(name.into(), |s| s.to_string_lossy().to_string());
+    match p.extension() {
+        Some(e) if !stem.is_empty() => format!("{stem} ({n}).{}", e.to_string_lossy()),
+        _ => format!("{name} ({n})"),
+    }
+}
+
+/// How much one search may do: a deadline, and caps on entries looked at and results kept.
+pub struct Budget<'a> {
+    pub until: Instant,
+    pub entries: usize,
+    pub cancel: &'a AtomicBool,
+    /// Set when a cap or the deadline cut something short.
+    pub cut: bool,
+}
+
+impl<'a> Budget<'a> {
+    pub fn new(limit: Duration, entries: usize, cancel: &'a AtomicBool) -> Self {
+        Budget { until: Instant::now() + limit, entries, cancel, cut: false }
+    }
+
+    /// False once out of time, entries or cancelled.
+    pub fn go(&mut self) -> bool {
+        if self.cancel.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.entries == 0 || Instant::now() >= self.until {
+            self.cut = true;
+            return false;
+        }
+        self.entries -= 1;
+        true
+    }
+}
+
+/// Folder names never walked when searching a whole profile: programs' own data, huge and never where a user's
+/// document was. shortcut: a fixed list; a file deleted from inside AppData is found only when that folder is given.
+const SKIP_IN_PROFILE: &[&str] = &["appdata", "$recycle.bin", "node_modules", ".git"];
+
+/// Walks `root` (never following links or junctions: `is_link`), calling `hit` for every file and folder whose name
+/// matches `query`; for a folder, `hit` answers whether to go on inside it (a matched deleted folder is one result,
+/// not one per file). `profile_root`: skip `SKIP_IN_PROFILE` folders at any depth.
+pub fn walk(root: &Path, query: &str, profile_root: bool, b: &mut Budget, hit: &mut dyn FnMut(&Path, &std::fs::Metadata) -> bool) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            if !b.go() {
+                return;
+            }
+            let Ok(m) = e.metadata() else { continue }; // not following links (DirEntry metadata)
+            if is_link(&m) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let found = matches(&name, query);
+            if m.is_dir() {
+                if !(profile_root && SKIP_IN_PROFILE.contains(&name.to_lowercase().as_str())) && (!found || hit(&e.path(), &m)) {
+                    stack.push(e.path());
+                }
+            } else if found {
+                hit(&e.path(), &m);
+            }
+        }
+    }
+}
+
+/// A symbolic link, junction or other reparse point: never walked (it can lead outside what may be searched).
+pub fn is_link(m: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        m.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
+    }
+    #[cfg(not(windows))]
+    m.file_type().is_symlink()
+}
+
+/// Newest first; copies of the same file (same original folder, name, size and change time) in several restore
+/// points are shown once, from the newest.
+pub fn tidy(mut hits: Vec<Hit>, max: usize) -> (Vec<Hit>, bool) {
+    hits.sort_by(|a, b| b.when.cmp(&a.when).then_with(|| a.name.cmp(&b.name)));
+    let mut seen = std::collections::HashSet::new();
+    hits.retain(|h| h.source != Source::RestorePoint || seen.insert((h.from.to_lowercase(), h.name.to_lowercase(), h.size, h.modified.clone())));
+    let cut = hits.len() > max;
+    hits.truncate(max);
+    (hits, cut)
+}
+
+/// `path` lies inside `root` (both already absolute and resolved; compared case-insensitively, as Windows does).
+pub fn inside(path: &Path, root: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_string();
+    let (p, r) = (norm(path), norm(root));
+    !r.is_empty() && (p == r || p.starts_with(&format!("{r}\\")))
+}
+
+/// What copying a folder means: its subfolders (parents first) and files, relative to it. In File History (`fh`)
+/// every file is kept as stamped versions (`Budget (2026_11_28 14_00_00 UTC).xlsx`): only the newest of each is
+/// taken, under its own name. Names that differ only in case are taken once (Windows can't hold both).
+#[derive(Default, Debug, Clone, PartialEq)]
+pub struct Plan {
+    pub dirs: Vec<(PathBuf, Option<SystemTime>)>,
+    /// (relative path, source file, size, last change)
+    pub files: Vec<(PathBuf, PathBuf, u64, Option<SystemTime>)>,
+    pub bytes: u64,
+    /// UTC: the newest File History stamp (`fh`) or file change inside.
+    pub newest: Option<String>,
+}
+
+pub fn plan(root: &Path, fh: bool, b: &mut Budget) -> Plan {
+    let mut out = Plan::default();
+    // Per (folder, name in lower case): (index in out.files, its stamp); a newer version replaces an older one.
+    let mut seen: HashMap<(PathBuf, String), (usize, String)> = HashMap::new();
+    let mut seen_dirs = std::collections::HashSet::new();
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
+        for e in rd.flatten() {
+            if !b.go() {
+                out.bytes = out.files.iter().map(|f| f.2).sum();
+                return out;
+            }
+            let Ok(m) = e.metadata() else { continue };
+            if is_link(&m) {
+                continue;
+            }
+            let raw = e.file_name().to_string_lossy().to_string();
+            if m.is_dir() {
+                let r = rel.join(&raw);
+                if seen_dirs.insert(r.to_string_lossy().to_lowercase()) {
+                    out.dirs.push((r.clone(), m.modified().ok()));
+                    stack.push(r);
+                }
+                continue;
+            }
+            let (name, stamp) = match fh.then(|| file_history_version(&raw)).flatten() {
+                Some((n, w)) => (n, w),
+                None => (raw, m.modified().ok().map(system_utc).unwrap_or_default()),
+            };
+            let file = (rel.join(&name), e.path(), m.len(), m.modified().ok());
+            match seen.get_mut(&(rel.clone(), name.to_lowercase())) {
+                Some((i, w)) if stamp > *w => {
+                    out.files[*i] = file;
+                    *w = stamp.clone();
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert((rel.clone(), name.to_lowercase()), (out.files.len(), stamp.clone()));
+                    out.files.push(file);
+                }
+            }
+            if out.newest.as_ref().is_none_or(|n| stamp > *n) {
+                out.newest = Some(stamp);
+            }
+        }
+    }
+    out.bytes = out.files.iter().map(|f| f.2).sum();
+    out
+}
+
+/// "What's missing here": the top-level items of a snapshot of a folder (`snap`: name as stored, is a folder) that
+/// the folder no longer has (`live`: its names now, any case). In File History (`fh`) a file's versions are one item
+/// under its own name (the newest version). Returns (index into `snap`, name), each name once.
+pub fn missing(snap: &[(String, bool)], fh: bool, live: &[String]) -> Vec<(usize, String)> {
+    let live: std::collections::HashSet<String> = live.iter().map(|n| n.to_lowercase()).collect();
+    let mut out: Vec<(usize, String)> = vec![];
+    let mut at: HashMap<String, (usize, String)> = HashMap::new(); // name → (place in out, stamp)
+    for (i, (raw, dir)) in snap.iter().enumerate() {
+        let (name, stamp) = match (fh && !dir).then(|| file_history_version(raw)).flatten() {
+            Some((n, w)) => (n, w),
+            None => (raw.clone(), String::new()),
+        };
+        let key = name.to_lowercase();
+        if live.contains(&key) {
+            continue;
+        }
+        match at.get_mut(&key) {
+            Some((k, w)) if stamp > *w => {
+                out[*k].0 = i;
+                *w = stamp;
+            }
+            Some(_) => {}
+            None => {
+                at.insert(key, (out.len(), stamp));
+                out.push((i, name));
+            }
+        }
+    }
+    out
+}
+
+/// Runs file operations as the user the copy is for (Windows: impersonating their session token). The source is
+/// read by the caller as itself; everything made at the destination is made inside `run`.
+pub trait AsUser {
+    fn run<T>(&self, f: impl FnOnce() -> T) -> std::io::Result<T>;
+}
+
+/// Creates `parent/name`, or `name (2)`, `name (3)`, … when that exists (never into an existing folder), as the user;
+/// `parent` too when missing.
+pub fn new_dir<U: AsUser>(user: &U, parent: &Path, name: &str) -> std::io::Result<PathBuf> {
+    user.run(|| {
+        match std::fs::create_dir(parent) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        for n in 1..1000 {
+            let p = parent.join(if n == 1 { name.to_string() } else { format!("{name} ({n})") });
+            match std::fs::create_dir(&p) {
+                Ok(()) => return Ok(p),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    })?
+}
+
+/// Why a folder copy ended early.
+#[derive(Debug, PartialEq)]
+pub enum CopyErr {
+    Stopped,
+    Failed(String),
+}
+
+/// Copies `plan` into `dest` (a folder just made by `new_dir`, so empty), creating every folder and file as the user
+/// (never over anything: a name already there is an error), keeping file and folder change times; `progress(done,
+/// total)` after each file. On a stop or an error everything made so far is removed again (`remove_tree`): the
+/// source is untouched, so a new try loses nothing, while a half copy would look like the whole folder.
+pub fn copy_tree<U: AsUser>(user: &U, plan: &Plan, dest: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<(), CopyErr> {
+    // Only what this copy made is removed on the way out, never a file that was there first.
+    let mut made = Plan::default();
+    let r = copy_all(user, plan, dest, cancel, progress, &mut made);
+    if r.is_err() {
+        let _ = remove_tree(user, dest, &made);
+    }
+    r
+}
+
+fn copy_all<U: AsUser>(user: &U, plan: &Plan, dest: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize), made: &mut Plan) -> Result<(), CopyErr> {
+    use std::io::Write;
+    let fail = |e: std::io::Error| CopyErr::Failed(e.to_string());
+    for d in &plan.dirs {
+        user.run(|| std::fs::create_dir(dest.join(&d.0))).and_then(|r| r).map_err(fail)?;
+        made.dirs.push(d.clone());
+    }
+    let total = plan.files.len();
+    for (i, f) in plan.files.iter().enumerate() {
+        let (rel, src, _, modified) = f;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(CopyErr::Stopped);
+        }
+        let mut from = std::fs::File::open(src).map_err(fail)?;
+        let mut to = user.run(|| std::fs::OpenOptions::new().write(true).create_new(true).open(dest.join(rel))).and_then(|r| r).map_err(fail)?;
+        made.files.push(f.clone());
+        std::io::copy(&mut from, &mut to).and_then(|_| to.flush()).map_err(fail)?;
+        if let Some(t) = modified {
+            let _ = to.set_modified(*t);
+        }
+        progress(i + 1, total);
+    }
+    // Deepest first, after the files: adding a file changes its folder's time.
+    for (rel, t) in plan.dirs.iter().rev() {
+        if let Some(t) = t {
+            let _ = user.run(|| set_dir_modified(&dest.join(rel), *t));
+        }
+    }
+    Ok(())
+}
+
+/// A folder's last change time (Windows: opening a folder needs FILE_FLAG_BACKUP_SEMANTICS, SetFileTime needs
+/// FILE_WRITE_ATTRIBUTES).
+fn set_dir_modified(p: &Path, t: SystemTime) -> std::io::Result<()> {
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.access_mode(0x100).custom_flags(0x0200_0000); // FILE_WRITE_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS
+    }
+    #[cfg(not(windows))]
+    o.read(true);
+    o.open(p)?.set_modified(t)
+}
+
+/// Undo of a folder copy, as the user: deletes exactly the files and folders the copy made (`plan`, relative to
+/// `dest`, and `dest`); anything the user put there since stays, and so do the folders holding it. Gone: fine.
+pub fn remove_tree<U: AsUser>(user: &U, dest: &Path, plan: &Plan) -> Result<(), String> {
+    user.run(|| {
+        for (rel, ..) in &plan.files {
+            match std::fs::remove_file(dest.join(rel)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                _ => {}
+            }
+        }
+        for (rel, _) in plan.dirs.iter().rev() {
+            let _ = std::fs::remove_dir(dest.join(rel)); // only succeeds when empty
+        }
+        let _ = std::fs::remove_dir(dest);
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
+}
+
+/// How long a caller's results stay restorable.
+pub const KEEP: Duration = Duration::from_secs(10 * 60);
+
+/// Each caller's last search and last "what's missing" list, by their SID: ids are only good for that caller, and
+/// only for `KEEP`.
+#[derive(Default)]
+pub struct Store {
+    by_user: HashMap<(String, &'static str), (Instant, Vec<Hit>)>,
+    next: u64,
+}
+
+impl Store {
+    /// Gives every hit a fresh id and keeps them for `owner` as `list` ("search" or "missing"), replacing that list.
+    pub fn put(&mut self, owner: &str, list: &'static str, mut hits: Vec<Hit>, now: Instant) -> Vec<Hit> {
+        self.by_user.retain(|_, (t, _)| now.duration_since(*t) < KEEP);
+        let salt = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as u64) ^ u64::from(std::process::id()) << 32;
+        for h in &mut hits {
+            self.next += 1;
+            h.id = format!("{:016x}", (self.next.wrapping_mul(0x9E37_79B9_7F4A_7C15)) ^ salt);
+        }
+        self.by_user.insert((owner.into(), list), (now, hits.clone()));
+        hits
+    }
+
+    pub fn get(&self, owner: &str, id: &str, now: Instant) -> Option<Hit> {
+        self.by_user.iter().filter(|((o, _), (t, _))| o == owner && now.duration_since(*t) < KEEP).find_map(|(_, (_, hits))| hits.iter().find(|h| h.id == id).cloned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn i2(path: &str, size: u64, ft: u64) -> Vec<u8> {
+        let w: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        let mut b = Vec::new();
+        b.extend(2u64.to_le_bytes());
+        b.extend(size.to_le_bytes());
+        b.extend(ft.to_le_bytes());
+        b.extend((w.len() as u32).to_le_bytes());
+        b.extend(w.iter().flat_map(|c| c.to_le_bytes()));
+        b
+    }
+
+    #[test]
+    fn recycle_bin_info_files() {
+        // 2026-11-28T14:00:00Z = 1795874400 s since 1970.
+        let ft = (1_795_874_400 +11_644_473_600) * 10_000_000;
+        let (size, del, path) = parse_i(&i2(r"C:\Users\alice\Documents\Budget 2026.xlsx", 12345, ft)).unwrap();
+        assert_eq!((size, path.as_str()), (12345, r"C:\Users\alice\Documents\Budget 2026.xlsx"));
+        assert_eq!(filetime_utc(del), "2026-11-28T14:00:00Z");
+        let mut v1 = vec![0u8; 24 + 520];
+        v1[0] = 1;
+        v1[8] = 7;
+        for (i, c) in r"D:\a.txt".encode_utf16().enumerate() {
+            v1[24 + i * 2..26 + i * 2].copy_from_slice(&c.to_le_bytes());
+        }
+        assert_eq!(parse_i(&v1).map(|x| x.2), Some(r"D:\a.txt".into()));
+        assert_eq!(parse_i(&[0; 10]), None, "too short");
+        assert_eq!(parse_i(&i2("", 1, 1)), None, "no path");
+        let mut bad = i2("x", 1, 1);
+        bad[24] = 200; // length past the end
+        assert_eq!(parse_i(&bad), None);
+    }
+
+    #[test]
+    fn queries_and_names() {
+        assert_eq!(query("  budget* ").unwrap(), "budget");
+        for bad in ["", "   ", "a/b", r"..\x", "a:b", "x?", &"a".repeat(101), "a\u{0}b"] {
+            assert!(query(bad).is_err(), "{bad:?}");
+        }
+        assert!(matches("Budget 2026.XLSX", "budget 2026") && !matches("notes.txt", "budget"));
+        assert!(matches("ÉTÉ.docx", "été"));
+        assert_eq!(numbered("a.txt", 1), "a.txt");
+        assert_eq!(numbered("a.txt", 2), "a (2).txt");
+        assert_eq!(numbered("archive.tar.gz", 3), "archive.tar (3).gz");
+        assert_eq!(numbered("README", 2), "README (2)");
+        assert_eq!(numbered(".profile", 2), ".profile (2)");
+    }
+
+    #[test]
+    fn restore_summary_is_translated_and_keeps_the_folder_name() {
+        let en = "Copied Budget 2026.xlsx to the folder Recovered by Autoheal on your Desktop.";
+        assert_eq!(crate::i18n::tr(en, crate::i18n::locale("it-IT")), "Ho copiato Budget 2026.xlsx nella cartella Recovered by Autoheal sul Desktop.");
+        assert_eq!(crate::i18n::tr("Copied 12 of 340 files", crate::i18n::locale("de-DE")), "12 von 340 Dateien kopiert");
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(cim_utc("2026-11-28T16:49:10.0000000Z").as_deref(), Some("2026-11-28T16:49:10Z"));
+        assert_eq!(cim_utc("garbage"), None);
+        assert_eq!(file_history_version("Budget (2026_11_28 14_00_00 UTC).xlsx"), Some(("Budget.xlsx".into(), "2026-11-28T14:00:00Z".into())));
+        assert_eq!(file_history_version("Notes (1) (2026_01_02 03_04_05 UTC)"), Some(("Notes (1)".into(), "2026-01-02T03:04:05Z".into())));
+        assert_eq!(file_history_version("Budget (2).xlsx"), None);
+    }
+
+    #[test]
+    fn inside_profile() {
+        let p = Path::new(r"C:\Users\alice");
+        assert!(inside(Path::new(r"c:\users\ALICE\Documents"), p) && inside(p, p));
+        assert!(!inside(Path::new(r"C:\Users\alice2\Documents"), p), "a sibling with the same prefix");
+        assert!(!inside(Path::new(r"C:\Users"), p));
+    }
+
+    #[test]
+    fn tidy_dedupes_restore_points_newest_first() {
+        let h = |src, when: &str, size| Hit { id: String::new(), name: "a.txt".into(), from: r"C:\U\Docs".into(), source: src, when: when.into(), modified: Some("m".into()), size, ..Default::default() };
+        let (v, cut) = tidy(vec![h(Source::RestorePoint, "2026-11-01T00:00:00Z", 5), h(Source::RestorePoint, "2026-11-20T00:00:00Z", 5), h(Source::RecycleBin, "2026-11-28T00:00:00Z", 5), h(Source::RestorePoint, "2026-11-10T00:00:00Z", 6)], 10);
+        let got: Vec<_> = v.iter().map(|h| (h.source, h.when.as_str())).collect();
+        assert_eq!(got, [(Source::RecycleBin, "2026-11-28T00:00:00Z"), (Source::RestorePoint, "2026-11-20T00:00:00Z"), (Source::RestorePoint, "2026-11-10T00:00:00Z")]);
+        assert!(!cut);
+        assert!(tidy(vec![h(Source::RecycleBin, "1", 1), h(Source::RecycleBin, "2", 1)], 1).1);
+    }
+
+    #[test]
+    fn store_is_per_caller_and_expires() {
+        let mut s = Store::default();
+        let now = Instant::now();
+        let hit = Hit { id: String::new(), name: "a".into(), from: String::new(), source: Source::RecycleBin, when: String::new(), modified: None, size: 1, path: PathBuf::from("x"), ..Default::default() };
+        let put = s.put("S-1-5-21-a", "search", vec![hit.clone(), hit.clone()], now);
+        assert_ne!(put[0].id, put[1].id);
+        let other = s.put("S-1-5-21-a", "missing", vec![hit], now);
+        assert!(s.get("S-1-5-21-a", &put[0].id, now).is_some() && s.get("S-1-5-21-a", &other[0].id, now).is_some(), "a missing list keeps the search");
+        let again = s.put("S-1-5-21-a", "search", vec![], now);
+        assert!(again.is_empty() && s.get("S-1-5-21-a", &put[0].id, now).is_none() && s.get("S-1-5-21-a", &other[0].id, now).is_some(), "a new search replaces only the search");
+        assert_eq!(s.get("S-1-5-21-a", &other[0].id, now).unwrap().path, PathBuf::from("x"));
+        assert_eq!(s.get("S-1-5-21-b", &other[0].id, now), None, "another user's id");
+        assert_eq!(s.get("S-1-5-21-a", "nope", now), None);
+        assert_eq!(s.get("S-1-5-21-a", &other[0].id, now + KEEP), None, "expired");
+    }
+
+    #[test]
+    fn walk_finds_files_skips_links_appdata_and_stops_on_budget() {
+        let root = std::env::temp_dir().join(format!("autoheal-recover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["Documents/sub", "AppData/Roaming", "Desktop"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        for f in ["Documents/sub/Budget.xlsx", "AppData/Roaming/budget.tmp", "Desktop/notes.txt"] {
+            std::fs::write(root.join(f), b"x").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("Documents"), root.join("Desktop/link")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut found = vec![];
+        let mut b = Budget::new(Duration::from_secs(10), 1000, &cancel);
+        walk(&root, "budget", true, &mut b, &mut |p, _| {
+            found.push(p.file_name().unwrap().to_string_lossy().to_string());
+            true
+        });
+        assert_eq!(found, ["Budget.xlsx"], "AppData skipped, the link not followed (no second copy)");
+        assert!(!b.cut);
+        // A matching folder is reported itself; answering false keeps its matching files out of the list.
+        std::fs::create_dir_all(root.join("Documents/Budget 2025/inner")).unwrap();
+        std::fs::write(root.join("Documents/Budget 2025/inner/budget q1.xlsx"), b"x").unwrap();
+        let mut found = vec![];
+        let mut b = Budget::new(Duration::from_secs(10), 1000, &cancel);
+        walk(&root, "budget", true, &mut b, &mut |p, m| {
+            found.push((p.file_name().unwrap().to_string_lossy().to_string(), m.is_dir()));
+            !m.is_dir()
+        });
+        found.sort();
+        assert_eq!(found, [("Budget 2025".to_string(), true), ("Budget.xlsx".to_string(), false)]);
+        let mut b = Budget::new(Duration::from_secs(10), 2, &cancel);
+        walk(&root, "budget", true, &mut b, &mut |_, _| true);
+        assert!(b.cut, "entry cap");
+        cancel.store(true, Ordering::SeqCst);
+        let mut b = Budget::new(Duration::from_secs(10), 1000, &cancel);
+        assert!(!b.go() && !b.cut, "cancelled is not 'cut'");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn missing_is_what_the_snapshot_has_and_the_folder_not() {
+        let snap = |v: &[(&str, bool)]| v.iter().map(|(n, d)| (n.to_string(), *d)).collect::<Vec<_>>();
+        let live = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        // Restore point: plain names; case doesn't matter (Windows); a folder and a file both count.
+        let s = snap(&[("Thesis", true), ("notes.txt", false), ("Taxes", true), ("desktop.ini", false), ("Old.docx", false)]);
+        let got = missing(&s, false, &live(&["taxes", "DESKTOP.INI", "new.txt"]));
+        assert_eq!(got, [(0, "Thesis".to_string()), (1, "notes.txt".to_string()), (4, "Old.docx".to_string())]);
+        assert!(missing(&s, false, &live(&["thesis", "Notes.TXT", "taxes", "desktop.ini", "old.docx"])).is_empty(), "nothing gone");
+        // File History: versions of one file are one item (the newest), a folder keeps its name even if it looks stamped.
+        let s = snap(&[
+            ("Budget (2026_11_01 10_00_00 UTC).xlsx", false),
+            ("Budget (2026_11_20 10_00_00 UTC).xlsx", false),
+            ("Budget (2026_11_10 10_00_00 UTC).xlsx", false),
+            ("Kept (2026_11_10 10_00_00 UTC).txt", false),
+            ("Trip (2026_11_10 10_00_00 UTC)", true),
+        ]);
+        let got = missing(&s, true, &live(&["kept.txt"]));
+        assert_eq!(got, [(1, "Budget.xlsx".to_string()), (4, "Trip (2026_11_10 10_00_00 UTC)".to_string())]);
+    }
+
+    struct Me;
+    impl AsUser for Me {
+        fn run<T>(&self, f: impl FnOnce() -> T) -> std::io::Result<T> {
+            Ok(f())
+        }
+    }
+
+    #[test]
+    fn folder_copy_never_overwrites_keeps_dates_and_undoes_only_itself() {
+        let root = std::env::temp_dir().join(format!("autoheal-recover-tree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("snap/Thesis");
+        std::fs::create_dir_all(src.join("ch1/fig")).unwrap();
+        std::fs::create_dir_all(src.join("empty")).unwrap();
+        for (f, body) in [("a.txt", "A"), ("ch1/b.txt", "BB"), ("ch1/fig/c.png", "CCC")] {
+            std::fs::write(src.join(f), body).unwrap();
+        }
+        let old = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::options().write(true).open(src.join("ch1/b.txt")).unwrap().set_modified(old).unwrap();
+        let cancel = AtomicBool::new(false);
+        let p = plan(&src, false, &mut Budget::new(Duration::from_secs(10), 1000, &cancel));
+        assert_eq!((p.files.len(), p.bytes, p.dirs.len()), (3, 6, 3));
+
+        // The destination already has a "Thesis" (an earlier restore): the copy goes next to it, never into it.
+        let desk = root.join("Desktop/Recovered by Autoheal");
+        std::fs::create_dir_all(desk.join("Thesis")).unwrap();
+        std::fs::write(desk.join("Thesis/a.txt"), "mine").unwrap();
+        let dest = new_dir(&Me, &desk, "Thesis").unwrap();
+        assert_eq!(dest, desk.join("Thesis (2)"));
+        let mut seen = vec![];
+        copy_tree(&Me, &p, &dest, &cancel, &mut |d, t| seen.push((d, t))).unwrap();
+        assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
+        assert_eq!(std::fs::read_to_string(desk.join("Thesis/a.txt")).unwrap(), "mine", "the earlier one untouched");
+        assert_eq!(std::fs::read_to_string(dest.join("ch1/fig/c.png")).unwrap(), "CCC");
+        assert!(dest.join("empty").is_dir());
+        assert_eq!(std::fs::metadata(dest.join("ch1/b.txt")).unwrap().modified().unwrap(), old, "file date kept");
+
+        // Undo removes only what the copy made: a file the user added since stays, with its folder.
+        std::fs::write(dest.join("ch1/mine.txt"), "x").unwrap();
+        remove_tree(&Me, &dest, &p).unwrap();
+        assert!(dest.join("ch1/mine.txt").is_file() && !dest.join("a.txt").exists() && !dest.join("ch1/fig").exists() && !dest.join("empty").exists());
+        remove_tree(&Me, &dest, &p).unwrap(); // again: fine
+
+        // A stop part-way removes the partial copy; a name already there is an error, not an overwrite.
+        let dest = new_dir(&Me, &desk, "Thesis").unwrap();
+        assert_eq!(dest, desk.join("Thesis (3)"));
+        let stop = AtomicBool::new(false);
+        let r = copy_tree(&Me, &p, &dest, &stop, &mut |d, _| if d == 2 { stop.store(true, Ordering::SeqCst) });
+        assert_eq!(r, Err(CopyErr::Stopped));
+        assert!(!dest.exists(), "partial copy removed");
+        let dest = new_dir(&Me, &desk, "Thesis").unwrap();
+        std::fs::create_dir(dest.join("ch1")).unwrap();
+        std::fs::write(dest.join("ch1/b.txt"), "user's").unwrap();
+        assert!(matches!(copy_tree(&Me, &p, &dest, &cancel, &mut |_, _| {}), Err(CopyErr::Failed(_))));
+        assert_eq!(std::fs::read_to_string(dest.join("ch1/b.txt")).unwrap(), "user's", "never overwritten");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn file_history_plan_takes_the_newest_version_of_each_file() {
+        let root = std::env::temp_dir().join(format!("autoheal-recover-fh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for (f, body) in [("a (2026_11_01 10_00_00 UTC).txt", "old"), ("a (2026_11_20 10_00_00 UTC).txt", "newest"), ("sub/b (2026_11_05 10_00_00 UTC).txt", "b")] {
+            std::fs::write(root.join(f), body).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let p = plan(&root, true, &mut Budget::new(Duration::from_secs(10), 1000, &cancel));
+        let mut files: Vec<_> = p.files.iter().map(|f| (f.0.clone(), std::fs::read_to_string(&f.1).unwrap())).collect();
+        files.sort();
+        assert_eq!(files, [(PathBuf::from("a.txt"), "newest".to_string()), (PathBuf::from("sub/b.txt"), "b".to_string())]);
+        assert_eq!((p.bytes, p.newest.as_deref()), (7, Some("2026-11-20T10:00:00Z")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

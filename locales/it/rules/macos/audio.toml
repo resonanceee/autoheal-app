@@ -1,0 +1,86 @@
+# Italian texts of rules/macos/audio.toml. Machine-translated: needs native review.
+
+healthy = "Audio e microfono funzionano"
+healthy_tips = [
+  "Se un'app è senza audio o non ti sente, controlla il volume dentro quell'app.",
+  "Se un'app non ti sente, apri {ui:settings} Impostazioni di Sistema, poi {ui:privacy} Privacy e sicurezza, poi Microfono, e attiva quell'app.",
+]
+
+[rule."audio.no_speaker"]
+title = "Nessun altoparlante o cuffia trovati"
+problem = "Il Mac non trova altoparlanti o cuffie."
+steps = [
+  "Ricollega gli altoparlanti o le cuffie (o accendili, se sono Bluetooth).",
+  "Poi apri {ui:settings} Impostazioni di Sistema, {ui:sound} Suono, e scegli i tuoi altoparlanti o le cuffie in \"Uscita\".",
+]
+
+[rule."audio.speaker_muted"]
+title = "L'audio è disattivato"
+resolved = "L'audio era disattivato · riattivato"
+problem = "L'audio è disattivato."
+fixed = "Ho riattivato l'audio."
+
+[rule."audio.speaker_volume_low"]
+title = "Il volume è al minimo"
+resolved = "Il volume era al minimo · rialzato"
+problem = "Il volume è abbassato del tutto."
+fixed = "Ho rialzato il volume."
+
+[rule."audio.no_mic"]
+title = "Nessun microfono trovato"
+problem = "Il Mac non trova un microfono."
+steps = [
+  "Ricollega le cuffie con microfono o il microfono (o accendili, se sono Bluetooth).",
+  "Poi apri {ui:settings} Impostazioni di Sistema, {ui:sound} Suono, e scegli il microfono in \"Ingresso\".",
+]
+
+[rule."audio.mic_muted"]
+title = "Il microfono è disattivato"
+resolved = "Il microfono era disattivato · riattivato"
+problem = "Il microfono è disattivato, quindi nelle chiamate non ti sentono."
+fixed = "Ho riattivato il microfono, così ora ti sentono di nuovo."
+
+[rule."audio.mic_volume_low"]
+title = "Il microfono è al minimo"
+resolved = "Il microfono era al minimo · rialzato"
+problem = "Il microfono è abbassato del tutto, quindi nelle chiamate non ti sentono."
+fixed = "Ho rialzato il microfono, così ora ti sentono di nuovo."
+
+[rule."audio.app_denied"]
+title = "macOS non permette a {apps} di usare il microfono"
+problem = "macOS non permette a {apps} di usare il microfono, quindi nelle chiamate non ti sentono."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, poi {ui:privacy} Privacy e sicurezza, poi Microfono.",
+  "Attiva {apps}.",
+  "Chiudi e riapri {apps}.",
+]
+
+[rule."audio.browser_mic_off_for_all_sites"]
+title = "{browser} blocca il microfono per tutti i siti"
+problem = "{browser} è impostato in modo che nessun sito possa usare il microfono, quindi nelle chiamate sul web non ti sentono."
+fixed = "Ho rimesso {browser} in modo che chieda prima che un sito usi il microfono. Quando la chiamata lo chiede, scegli Consenti."
+resolved = "{browser} bloccava il microfono per tutti i siti · di nuovo chiede il permesso"
+steps = [
+  "In {browser}, apri Impostazioni e cerca \"microfono\" (in Safari: Safari, Impostazioni, Siti web, Microfono).",
+  "Scegli \"I siti possono chiedere di usare il microfono\" (in Firefox: Permessi, Microfono, Impostazioni, poi togli la spunta a \"Blocca nuove richieste\"; in Safari: imposta \"Quando visiti altri siti web\" su Chiedi).",
+  "Ricarica la pagina della chiamata.",
+]
+
+[rule."audio.site_mic_blocked"]
+title = "{site} non può usare il microfono"
+problem = "{browser} è impostato per bloccare il microfono su {site}, quindi nella chiamata non ti sentono."
+fixed = "Ho tolto il blocco in {browser}. La prossima volta che {site} chiede di usare il microfono, scegli Consenti."
+resolved = "{browser} bloccava il microfono su {site} · blocco tolto"
+steps = [
+  "Apri {site} in {browser}.",
+  "Fai clic sulla {ui:site_lock} piccola icona subito a sinistra dell'indirizzo web (un lucchetto o due cursori), trova Microfono e impostalo su Consenti (in Firefox, fai clic sulla × accanto a Bloccato; in Safari: Safari, Impostazioni per questo sito web, Microfono, Consenti).",
+  "Ricarica la pagina e rientra nella chiamata.",
+]
+
+[rule."audio.browser_mic_policy"]
+title = "{browser} non può usare il microfono"
+problem = "Un'impostazione messa su questo Mac da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare il microfono. Autoheal non cambia queste impostazioni."
+steps = [
+  "Chiedi a chi gestisce questo Mac di consentire il microfono in {browser}.",
+  "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
+]

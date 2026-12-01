@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Autoheal</title>
+    <script>
+      // OS decides font, corner radius and window chrome; ?os= lets a browser preview either one.
+      (function () {
+        var q = new URLSearchParams(location.search).get("os");
+        var ua = navigator.userAgent;
+        var os = q || (/Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : "linux");
+        var d = document.documentElement;
+        d.dataset.os = os;
+        // Light or dark before the first paint: the Settings choice (theme.svelte.ts keeps it), else the system's.
+        var th = null;
+        try { th = localStorage.getItem("autoheal.theme"); } catch (e) {}
+        d.dataset.theme = th === "light" || th === "dark" ? th : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        // Inside the Tauri window (native caption / overlay title bar). Which material is behind the page comes
+        // later from lib.rs as data-effect; until then the tinted base is the safe default.
+        if ("__TAURI_INTERNALS__" in window && os !== "linux") d.dataset.material = "";
+        // How the user moves around: data-kbd from Tab or an arrow key until the next pointer press. Text fields match
+        // :focus-visible on a click too, so their ring (and the chat capsule's) shows only under data-kbd.
+        addEventListener("keydown", function (e) { var k = e.key || ""; if (k === "Tab" || k.indexOf("Arrow") === 0) d.dataset.kbd = ""; }, true);
+        addEventListener("pointerdown", function () { delete d.dataset.kbd; }, true);
+      })();
+    </script>
+    <style>
+      /* Tokens from the approved "Fluent Glass" mockup. Elevation = lighter in dark mode. */
+      :root {
+        --w-bg: rgba(246, 248, 252, 0.62);
+        --w-solid: #eef1f6;
+        --pane: rgba(252, 253, 255, 0.78);
+        --w-fg: #15171c;
+        --w-sub: #596072;
+        --cardm: rgba(255, 255, 255, 0.82);
+        --hair: rgba(20, 30, 50, 0.08);
+        --edge: rgba(255, 255, 255, 0.9);
+        --spec: rgba(255, 255, 255, 0.9);
+        --glass: rgba(255, 255, 255, 0.46);
+        /* The chat capsule once messages scroll under it: near-solid so the text behind doesn't show through. */
+        --glass-strong: rgba(255, 255, 255, 0.88);
+        --blur: blur(22px) saturate(1.8);
+        --acc: #0b6bcb;
+        --acc-fill: #0b6bcb;
+        --acc-soft: rgba(11, 107, 203, 0.12);
+        --on-acc: #ffffff;
+        --ok: #188a4a;
+        --ok-soft: rgba(24, 138, 74, 0.14);
+        --warn: #8a4d00; /* amber text on light surfaces: #a85f00 was below 4.5:1 */
+        --warn-soft: rgba(196, 120, 0, 0.14);
+        --bad: #c43d2f;
+        --bad-soft: rgba(196, 61, 47, 0.12);
+        --chev: #62687a; /* dates in rows: #8a90a0 was 3.2:1; AA 4.5 also on row hover and under the glass */
+        --me: rgba(11, 107, 203, 0.14);
+        --float-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+        --pane-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 18px rgba(0, 0, 0, 0.08);
+        /* Glass controls sitting on the light pane need a little lift to read as buttons. */
+        --lift: 0 1px 3px rgba(20, 30, 50, 0.12);
+        /* Under a see-through material (vibrancy / Liquid Glass, Acrylic): light enough that the glass shows. */
+        --w-acrylic: rgba(246, 248, 252, 0.66);
+        --card-stroke: var(--hair);
+        --nav-on-bg: var(--glass);
+        /* Backplates behind sidebar items and the title (only dark under see-through glass). */
+        --nav-bg: transparent;
+        --chrome-bg: transparent;
+        --nav-on-border: var(--edge);
+        --nav-on-shadow: inset 0 1px 0 var(--spec);
+        --nav-on-blur: var(--blur);
+        --pill-h: 20px;
+        --float-border: var(--edge);
+        --float-spec: var(--spec);
+        --go-dis-bg: rgba(20, 30, 50, 0.08);
+        --row-hover: rgba(20, 30, 50, 0.04);
+        --row-press: rgba(20, 30, 50, 0.025);
+        --key-bg: rgba(20, 30, 50, 0.04);
+        --surface: #ffffff;
+        --health-bg: var(--glass);
+        --health-border: var(--edge);
+        --health-spec: var(--spec);
+        /* Status dot (branding): the "needs a look" diamond (amber needs its edge on light). */
+        --dot-look: #e09b00;
+        --dot-look-edge: #8a4d00;
+        --r: 12px;
+        --f-text: "Inter Variable", system-ui, sans-serif;
+        --f-display: var(--f-text);
+        color-scheme: light;
+      }
+      /* Under see-through glass the windows behind show through the tint, so text gets firmer backplates and darker grey:
+         every text token keeps WCAG AA (icons 3:1) with pure white or pure black behind. Before the dark block, which
+         sets its own --w-sub and --pane. */
+      :root:where([data-effect="vibrancy"], [data-effect="acrylic"]) {
+        --w-sub: #444a5a;
+        --pane: rgba(252, 253, 255, 0.84);
+      }
+      /* Dark = palette A "Graphite": every layer is a neutral white overlay on Mica, as in Windows Settings. */
+      /* data-theme is set by the script above (Settings > Appearance, else the system's); :where keeps this block
+         as weak as :root, so the readability guards below still win. */
+      :root:where([data-theme="dark"]) {
+        --w-bg: transparent;
+        --w-solid: #202020;
+        --w-acrylic: rgba(32, 32, 32, 0.52);
+        --pane: rgba(255, 255, 255, 0.045);
+        --w-fg: #f3f3f3;
+        --w-sub: rgba(255, 255, 255, 0.72);
+        --cardm: rgba(255, 255, 255, 0.05);
+        --hair: rgba(255, 255, 255, 0.08);
+        --card-stroke: rgba(0, 0, 0, 0.22);
+        --edge: rgba(255, 255, 255, 0.05);
+        --spec: rgba(255, 255, 255, 0.06);
+        --glass: rgba(255, 255, 255, 0.06);
+        --glass-strong: rgba(44, 44, 44, 0.9);
+        --acc: #60cdff;
+        --acc-fill: #60cdff;
+        --acc-soft: rgba(96, 205, 255, 0.14);
+        --on-acc: #000000;
+        --ok: #6ccb5f;
+        --ok-soft: rgba(108, 203, 95, 0.16);
+        --warn: #fce100;
+        --warn-soft: rgba(252, 225, 0, 0.13);
+        --bad: #ff99a4;
+        --bad-soft: rgba(255, 153, 164, 0.15);
+        --chev: rgba(255, 255, 255, 0.66);
+        --me: rgba(255, 255, 255, 0.09); /* neutral like every Graphite layer, no blue tint */
+        --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+        --float-border: rgba(255, 255, 255, 0.08);
+        --float-spec: transparent;
+        --pane-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.3);
+        --lift: 0 1px 2px rgba(0, 0, 0, 0.3);
+        --nav-on-bg: rgba(255, 255, 255, 0.06);
+        --nav-on-border: transparent;
+        --nav-on-shadow: none;
+        --nav-on-blur: none;
+        --pill-h: 16px;
+        --go-dis-bg: var(--glass);
+        --row-hover: rgba(255, 255, 255, 0.06);
+        --row-press: rgba(255, 255, 255, 0.035);
+        --key-bg: rgba(255, 255, 255, 0.05);
+        --surface: #2c2c2c;
+        --health-bg: var(--cardm);
+        --health-border: var(--card-stroke);
+        --health-spec: transparent;
+        --dot-look: #fce100;
+        --dot-look-edge: #fce100; /* no dark edge needed; same colour keeps the dark asset's larger diamond */
+        color-scheme: dark;
+      }
+      /* Dark under see-through glass: a light 52% tint so the windows behind clearly show, and dark backplates only where
+         text sits (nav items, title, health card, rows, buttons, chat bubbles; the pane lightly), with a slightly brighter
+         grey, accent and note colour: every text token keeps WCAG AA (icons 3:1) over pure white, mid grey or black behind
+         (a white overlay would wash out over a white window). */
+      :root:where([data-theme="dark"][data-effect="vibrancy"], [data-theme="dark"][data-effect="acrylic"]) {
+        --pane: rgba(32, 32, 32, 0.45);
+        --cardm: rgba(32, 32, 32, 0.2);
+        --glass: rgba(44, 44, 44, 0.35);
+        --me: rgba(56, 56, 56, 0.4);
+        --health-bg: rgba(32, 32, 32, 0.4);
+        --nav-bg: rgba(32, 32, 32, 0.4);
+        --chrome-bg: rgba(32, 32, 32, 0.4);
+        --w-sub: rgba(255, 255, 255, 0.8);
+        --chev: rgba(255, 255, 255, 0.76);
+        --acc: #9fe0ff;
+      }
+      /* Per-OS: system font (bundled Inter as fallback, never fetched) and corner radius. */
+      [data-os="windows"] {
+        --f-text: "Segoe UI Variable Text", "Segoe UI", "Inter Variable", sans-serif;
+        --f-display: "Segoe UI Variable Display", "Segoe UI", "Inter Variable", sans-serif;
+        --r: 8px;
+      }
+      [data-os="macos"] {
+        --f-text: -apple-system, "SF Pro Text", "Inter Variable", sans-serif;
+        --f-display: -apple-system, "SF Pro Display", "Inter Variable", sans-serif;
+      }
+      /* Readability guards: reduce transparency or more contrast turns every glass layer solid. */
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+        :root {
+          --cardm: color-mix(in srgb, var(--w-fg) 4%, var(--w-solid));
+          --glass: var(--cardm); --glass-strong: var(--cardm); --blur: none; --w-bg: var(--w-solid); --w-acrylic: var(--w-solid); --pane: var(--w-solid);
+        }
+      }
+      @media (prefers-contrast: more) {
+        :root { --hair: var(--w-sub); --edge: var(--w-sub); --w-sub: var(--w-fg); }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--w-solid);
+        color: var(--w-fg);
+        font: 400 16px/1.5 var(--f-text);
+        -webkit-font-smoothing: antialiased;
+        overflow: hidden;
+      }
+      /* Mica shows through: it is opaque (only the wallpaper, heavily tinted). Vibrancy / Liquid Glass and Acrylic show
+         the windows behind, so they keep a tint (a white page behind washed out the text); none = solid. */
+      [data-effect="mica"] body { background: var(--w-bg); }
+      [data-effect="acrylic"] body, [data-effect="vibrancy"] body { background: var(--w-acrylic); }
+      h1, h2, h3 { font-family: var(--f-display); margin: 0; }
+      button, input, textarea, select { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+      * { scrollbar-width: thin; scrollbar-color: var(--chev) transparent; }
+      /* Where two scrollbars meet Chromium paints an opaque corner (a white square on the transparent window). */
+      ::-webkit-scrollbar-corner { background: transparent; }
+      :focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
+      /* A clicked text field keeps its caret, no ring (see data-kbd above). */
+      :root:not([data-kbd]) :is(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible { outline: none; }
+
+      /* Shared pieces used across screens. */
+      .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+      .glass {
+        background: var(--glass);
+        border: 1px solid var(--edge);
+        box-shadow: inset 0 1px 0 var(--spec);
+        -webkit-backdrop-filter: var(--blur);
+        backdrop-filter: var(--blur);
+      }
+      .group { background: var(--cardm); border: 1px solid var(--card-stroke); border-radius: var(--r); overflow: hidden; }
+      .label { font-size: 13px; font-weight: 600; color: var(--w-sub); letter-spacing: 0.02em; margin: 6px 2px 0; }
+      .btn {
+        min-height: 44px; padding: 6px 22px; border-radius: 22px; font-weight: 600;
+        background: var(--glass); border: 1px solid var(--hair); box-shadow: inset 0 1px 0 var(--spec), var(--lift);
+        /* A long label (German, Russian) wraps inside the button rather than pushing it out of the pane. */
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-align: center; line-height: 1.25;
+      }
+      .btn.primary { background: var(--acc-fill); color: var(--on-acc); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+      .btn:hover { filter: brightness(1.06); }
+      .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+      .chip {
+        min-height: 40px; padding: 0 16px; border-radius: 999px; font-weight: 500; font-size: 14px;
+        background: var(--glass); border: 1px solid var(--hair); box-shadow: inset 0 1px 0 var(--spec), var(--lift);
+        -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+      }
+      .chip:hover { background: var(--acc-soft); }
+      .chip.yes { background: var(--acc-fill); color: var(--on-acc); border-color: transparent; }
+      /* Floating glass capsule at the bottom of the pane: the main action, the free-text box or the chat reply. */
+      .float {
+        position: absolute; left: 24px; right: 24px; bottom: 18px; display: flex; align-items: center; gap: 8px; padding: 6px;
+        border-radius: 999px; box-shadow: inset 0 1px 0 var(--float-spec), var(--float-shadow);
+      }
+      .float.glass { border-color: var(--float-border); }
+      /* What a scroll pane leaves free under its content (plus its own row gap): the capsule's height (44px button +
+         2x6px padding + 2px border) and its 18px bottom offset. A spacer item, not padding: WebKit drops the end padding
+         of grid scroll containers. */
+      :root { --below-capsule: calc(58px + 18px); }
+      .float.end { left: auto; }
+      .float input { flex: 1; min-width: 0; border: 0; background: none; padding: 10px 14px; outline: none; }
+      .float input::placeholder { color: var(--w-sub); }
+      [data-kbd] .float:focus-within { outline: 3px solid var(--acc); outline-offset: 2px; }
+      .go {
+        width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--acc-fill); color: var(--on-acc);
+        display: grid; place-items: center; flex: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+      /* A neutral disc, not a faded accent. */
+      .go:disabled { background: var(--go-dis-bg); color: var(--w-sub); box-shadow: none; cursor: not-allowed; }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      @media (forced-colors: active) {
+        .glass, .chip, .btn, .group { border: 1px solid CanvasText; }
+        :focus-visible { outline-color: Highlight; }
+      }
+    </style>
+    %sveltekit.head%
+  </head>
+  <body>
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

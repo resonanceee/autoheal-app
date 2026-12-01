@@ -1,0 +1,73 @@
+# Italian texts of rules/macos/camera.toml. Machine-translated: needs native review.
+
+healthy = "La fotocamera c'è e le app possono usarla"
+healthy_tips = [
+  "Se nelle chiamate non ti vedono, controlla nelle impostazioni dell'app che sia scelta la fotocamera giusta.",
+  "Assicurati che niente copra l'obiettivo.",
+]
+
+[rule."camera.missing"]
+title = "Il Mac non trova una fotocamera"
+problem = "Il Mac non trova una fotocamera."
+steps = [
+  "Alcuni Mac (Mac mini, Mac Studio, Mac Pro) non hanno una fotocamera integrata: collega una fotocamera USB, oppure usa un iPhone come fotocamera (Camera Continuity).",
+  "Se è una fotocamera USB, scollegala e collegala direttamente al Mac, non a un hub.",
+  "Riavvia il Mac.",
+]
+
+[rule."camera.usb_unrecognized"]
+title = "La fotocamera USB non viene riconosciuta"
+problem = "La fotocamera USB \"{device}\" è collegata, ma il Mac non la riconosce come fotocamera."
+fixed = "Ho riavviato i servizi della fotocamera del Mac, così può trovarla di nuovo. Chiudi e riapri l'app in cui vuoi usarla."
+resolved = "La fotocamera USB non veniva riconosciuta · servizi della fotocamera riavviati"
+steps = [
+  "Scollega la fotocamera, aspetta qualche secondo e collegala direttamente al Mac, non a un hub.",
+  "Prova un altro cavo o un'altra porta.",
+  "Riavvia il Mac. Alcune fotocamere richiedono anche l'app del produttore, dal suo sito web.",
+]
+
+[rule."camera.app_denied"]
+title = "macOS non permette a {apps} di usare la fotocamera"
+problem = "macOS non permette a {apps} di usare la fotocamera, quindi nelle chiamate non si vede nessuna immagine."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, poi {ui:privacy} Privacy e sicurezza, poi Fotocamera.",
+  "Attiva {apps}.",
+  "Chiudi e riapri {apps}.",
+]
+
+[rule."camera.in_use"]
+title = "Un'app sta usando la fotocamera"
+problem = "Un'app sta usando la fotocamera in questo momento. La maggior parte delle app può condividerla, ma alcune non mostrano nessuna immagine mentre un'altra app la occupa."
+steps = [
+  "Il pallino verde in alto sullo schermo indica che la fotocamera è accesa: apri {ui:control_center} Centro di Controllo per vedere quale app la usa, chiudi quella che non ti serve e riprova.",
+]
+
+[rule."camera.browser_camera_off_for_all_sites"]
+title = "{browser} blocca la fotocamera per tutti i siti"
+problem = "{browser} è impostato in modo che nessun sito possa usare la fotocamera, quindi nelle chiamate sul web non ti vedono."
+fixed = "Ho reimpostato {browser} perché chieda prima che un sito usi la fotocamera. Quando la chiamata lo chiede, scegli Consenti."
+resolved = "{browser} bloccava la fotocamera per tutti i siti · torna a chiedere"
+steps = [
+  "In {browser}, apri Impostazioni e cerca \"fotocamera\" (in Safari: Safari, Impostazioni, Siti web, Fotocamera).",
+  "Scegli \"I siti possono chiedere di usare la fotocamera\" (in Firefox: Permessi, Fotocamera, Impostazioni, poi togli la spunta da \"Blocca nuove richieste\"; in Safari: imposta \"Quando visiti altri siti web\" su Chiedi).",
+  "Ricarica la pagina della chiamata.",
+]
+
+[rule."camera.site_camera_blocked"]
+title = "{site} non può usare la fotocamera"
+problem = "{browser} è impostato per bloccare la fotocamera su {site}, quindi nella chiamata non ti vedono."
+fixed = "Ho tolto il blocco in {browser}. La prossima volta che {site} chiede di usare la fotocamera, scegli Consenti."
+resolved = "{browser} bloccava la fotocamera su {site} · blocco tolto"
+steps = [
+  "Apri {site} in {browser}.",
+  "Fai clic sulla {ui:site_lock} piccola icona subito a sinistra dell'indirizzo web (un lucchetto o due cursori), trova Fotocamera e impostala su Consenti (in Firefox, fai clic sulla × accanto a Bloccato; in Safari: Safari, Impostazioni per questo sito web, Fotocamera, Consenti).",
+  "Ricarica la pagina e rientra nella chiamata.",
+]
+
+[rule."camera.browser_camera_policy"]
+title = "{browser} non può usare la fotocamera"
+problem = "Un'impostazione messa su questo Mac da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare la fotocamera. Autoheal non modifica queste impostazioni."
+steps = [
+  "Chiedi a chi gestisce questo Mac di consentire la fotocamera in {browser}.",
+  "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
+]

@@ -1,0 +1,81 @@
+# German texts of rules/battery.toml. Machine-translated: needs native review.
+
+healthy = "Der Akku ist in Ordnung und lädt"
+healthy_tips = [
+  "Wenn der Akku trotzdem schnell leer ist, klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerk-, Lautsprecher- oder Akkusymbol und ziehen Sie den Helligkeitsregler nach links.",
+  "Schließen Sie Programme, die Sie nicht brauchen. Jeder Akku verliert mit dem Alter langsam an Kapazität.",
+]
+
+[rule."battery.none"]
+title = "Dieser Computer hat keinen Akku"
+problem = "Dieser Computer hat keinen Akku: Er läuft direkt über die Steckdose."
+steps = [
+    "Desktop-Computer haben keinen Akku, hier gibt es also nichts zu reparieren.",
+    "Wenn dies ein Laptop ist, sitzt der Akku vielleicht locker oder ist defekt: Lassen Sie ihn vom Service des Laptop-Herstellers oder in einer Reparaturwerkstatt prüfen.",
+]
+
+[rule."battery.not_found"]
+title = "Windows findet den Akku nicht"
+resolved = "Windows fand den Akku nicht · wiedergefunden"
+problem = "Windows findet den Akku des Laptops nicht. Meist sitzt der Akku dann locker, ist defekt oder passt nicht zu diesem Laptop. Autoheal kann keine Hardware reparieren."
+fixed = "Windows hat den Akku wiedergefunden."
+steps = [
+    "Fahren Sie den Laptop herunter und ziehen Sie das Ladegerät ab. Wenn sich der Akku herausnehmen lässt, nehmen Sie ihn heraus und setzen Sie ihn wieder fest ein.",
+    "Prüfen Sie, ob die Modellnummer des Akkus in der Liste des Laptop-Herstellers für Ihr Laptop-Modell steht (auf der Support-Website des Herstellers). Wenn Sie den Original-Akku noch haben, probieren Sie stattdessen diesen.",
+    "Lassen Sie den Akku vom Service des Laptop-Herstellers oder in einer Reparaturwerkstatt prüfen.",
+]
+
+[rule."battery.device_disabled"]
+title = "Der Akku ist in Windows ausgeschaltet"
+resolved = "Der Akku war in Windows ausgeschaltet · wieder eingeschaltet"
+problem = "Der Akku ist in Windows ausgeschaltet, daher kann Windows seinen Ladestand nicht anzeigen und Sie nicht warnen, wenn er fast leer ist."
+fixed = "Ich habe den Akku in Windows wieder eingeschaltet, sein Ladestand wird wieder angezeigt."
+steps = ["Starten Sie den Computer neu."]
+
+[rule."battery.driver_problem"]
+title = "Der Akkutreiber funktioniert nicht"
+resolved = "Der Akkutreiber funktionierte nicht · neu gestartet"
+problem = "Windows kann den Akkutreiber nicht starten und den Akku daher nicht auslesen. Wenn ein Neustart des Treibers nicht hilft, ist der Akku meist defekt oder passt nicht zu diesem Laptop. Autoheal kann keine Hardware reparieren."
+fixed = "Ich habe den Akkutreiber neu gestartet, und Windows liest den Akku wieder aus."
+steps = [
+    "Starten Sie den Computer mit eingestecktem Ladegerät neu.",
+    "Prüfen Sie, ob die Modellnummer des Akkus in der Liste des Laptop-Herstellers für Ihr Laptop-Modell steht (auf der Support-Website des Herstellers). Wenn Sie den Original-Akku noch haben, probieren Sie stattdessen diesen.",
+    "Lassen Sie den Akku vom Service des Laptop-Herstellers oder in einer Reparaturwerkstatt prüfen.",
+]
+
+[rule."battery.unreadable"]
+title = "Windows kann Ihren Akku nicht lesen"
+resolved = "Windows konnte den Akku nicht lesen · liest ihn wieder"
+problem = "Windows kann diesen Akku nicht richtig auslesen. Meist passt der Akku dann nicht zu diesem Laptop oder ist defekt. Autoheal kann keine Hardware reparieren."
+fixed = "Ich habe den Akkutreiber neu gestartet, und Windows liest den Akku jetzt richtig aus."
+steps = [
+    "Prüfen Sie, ob die Modellnummer des Akkus in der Liste des Laptop-Herstellers für Ihr Laptop-Modell steht (auf der Support-Website des Herstellers).",
+    "Wenn Sie den Original-Akku noch haben, setzen Sie ihn wieder ein und schauen Sie, ob das Problem verschwindet.",
+    "Lassen Sie den Akku vom Service des Laptop-Herstellers oder in einer Reparaturwerkstatt prüfen.",
+]
+
+[rule."battery.worn"]
+title = "Ihr Akku ist verschlissen"
+problem = "Der Akku ist verschlissen: Er hält weniger als die Hälfte der Ladung, die er neu hatte, daher ist der Laptop schnell leer. Autoheal kann keine Hardware reparieren."
+steps = [
+    "Ein neuer Akku löst das Problem. Kaufen Sie einen, den der Laptop-Hersteller für Ihr Laptop-Modell angibt.",
+    "Bis dahin lassen Sie den Laptop am besten am Ladegerät, wann immer es geht.",
+]
+
+[rule."battery.not_charging"]
+title = "Der Akku lädt nicht"
+resolved = "Der Akku lud nicht · lädt wieder"
+problem = "Der Laptop ist eingesteckt, aber der Akku lädt nicht."
+fixed = "Ich habe den Akkutreiber neu gestartet, und der Akku lädt wieder."
+steps = [
+    "Prüfen Sie das Ladegerät: Stecken Sie es fest in die Steckdose und in den Laptop, und probieren Sie eine andere Steckdose.",
+    "Manche Laptops haben in der App des Herstellers eine Akkuschutz-Einstellung, die das Laden früher beendet. Wenn Sie eine volle Ladung möchten, schalten Sie sie dort aus.",
+    "Wenn der Akku immer noch nicht lädt, ist vielleicht das Ladegerät oder der Akku defekt: Lassen Sie beides vom Service des Laptop-Herstellers oder in einer Reparaturwerkstatt prüfen.",
+]
+
+[rule."battery.saver_always"]
+title = "Der Energiesparmodus ist immer an"
+resolved = "Der Energiesparmodus war immer an · wieder normal eingestellt"
+problem = "Der Energiesparmodus ist so eingestellt, dass er bei 100 % angeht, er ist also im Akkubetrieb immer an. Das dunkelt den Bildschirm ab und macht den Computer langsamer."
+fixed = "Der Energiesparmodus geht jetzt erst an, wenn der Akku fast leer ist (20 %)."
+steps = ["Öffnen Sie in {ui:settings} Einstellungen „System“, dann „Netzbetrieb und Akku“, und stellen Sie den Energiesparmodus so ein, dass er bei 20 % angeht."]

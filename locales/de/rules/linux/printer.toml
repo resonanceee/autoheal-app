@@ -1,0 +1,59 @@
+# German texts of rules/linux/printer.toml. Machine-translated: needs native review.
+
+healthy = "Der Drucker ist bereit zum Drucken"
+healthy_tips = [
+    "Wenn nichts gedruckt wird, prüfen Sie, ob der Drucker an ist.",
+    "Prüfen Sie, ob der Drucker Papier und Tinte hat.",
+]
+
+[rule."printer.no_cups"]
+title = "Kein Drucksystem installiert"
+problem = "Auf diesem Computer ist kein Drucksystem (CUPS) installiert, daher kann er nicht drucken. Autoheal installiert keine Programme."
+steps = [
+    "Bitten Sie die Person, die diesen Computer eingerichtet hat, das Drucksystem zu installieren (das Paket „cups“).",
+    "Fügen Sie den Drucker dann unter {ui:settings} Einstellungen, „Drucker“, hinzu.",
+]
+
+[rule."printer.spooler_stopped"]
+title = "Der Druckdienst ist aus"
+problem = "Der Druckdienst (CUPS) ist ausgeschaltet, daher kann nichts gedruckt werden."
+fixed = "Ich habe den Druckdienst wieder eingeschaltet."
+resolved = "Der Druckdienst war aus · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."printer.none"]
+title = "Kein Drucker eingerichtet"
+problem = "Auf diesem Computer ist kein Drucker eingerichtet."
+steps = [
+    "Schalten Sie den Drucker ein und verbinden Sie ihn (per Kabel oder mit demselben WLAN wie der Computer).",
+    "Öffnen Sie {ui:settings} Einstellungen, dann „Drucker“, und wählen Sie „Drucker hinzufügen“.",
+]
+
+[rule."printer.paused"]
+title = "Ihr Drucker ist angehalten"
+problem = "Der Drucker ist angehalten, daher warten Dokumente und werden nie gedruckt."
+fixed = "Ich habe den Drucker fortgesetzt, wartende Dokumente werden jetzt gedruckt."
+resolved = "Der Drucker war angehalten · fortgesetzt"
+
+[rule."printer.rejecting"]
+title = "Ihr Drucker lehnt neue Dokumente ab"
+problem = "Der Drucker ist so eingestellt, dass er neue Dokumente ablehnt."
+fixed = "Ich habe den Drucker so eingestellt, dass er wieder Dokumente annimmt."
+resolved = "Der Drucker lehnte neue Dokumente ab · nimmt sie wieder an"
+
+[rule."printer.stuck_jobs"]
+title = "Ein Dokument hängt in der Warteschlange"
+problem = "Ein Dokument hängt in der Druckwarteschlange fest und blockiert alles danach."
+fixed = "Ich habe das hängende Dokument aus der Warteschlange entfernt. Bitte drucken Sie es noch einmal."
+resolved = "Ein Dokument hing in der Druckwarteschlange · entfernt"
+steps = [
+    "Schalten Sie den Drucker aus, warten Sie 10 Sekunden und schalten Sie ihn wieder ein.",
+    "Drucken Sie das Dokument dann noch einmal.",
+]
+
+[rule."printer.default_wrong"]
+title = "Ihr Drucker ist nicht der Standarddrucker"
+problem = "Dokumente gehen nicht an Ihren Drucker: Es ist kein Standarddrucker festgelegt, oder der Standard ist ein Drucker, der „als Datei speichert“."
+fixed = "Ich habe Ihren Drucker zum Standard gemacht, Dokumente gehen jetzt an ihn."
+resolved = "Ihr Drucker war nicht der Standarddrucker · als Standard festgelegt"
+steps = ["Öffnen Sie {ui:settings} Einstellungen, dann „Drucker“, klicken Sie auf das Menü neben Ihrem Drucker und wählen Sie „Als Standarddrucker verwenden“."]

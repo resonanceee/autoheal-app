@@ -1,0 +1,86 @@
+# German texts of rules/macos/audio.toml. Machine-translated: needs native review.
+
+healthy = "Ton und Mikrofon funktionieren"
+healthy_tips = [
+  "Wenn eine App keinen Ton hat oder Sie nicht hört, prüfen Sie die Lautstärke in dieser App.",
+  "Wenn eine App Sie nicht hört, öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:privacy} „Datenschutz & Sicherheit“, dann „Mikrofon“, und schalten Sie diese App ein.",
+]
+
+[rule."audio.no_speaker"]
+title = "Keine Lautsprecher oder Kopfhörer gefunden"
+problem = "Der Mac findet keine Lautsprecher oder Kopfhörer."
+steps = [
+    "Stecken Sie die Lautsprecher oder Kopfhörer neu ein (oder schalten Sie sie ein, wenn es Bluetooth-Geräte sind).",
+    "Öffnen Sie dann {ui:settings} Systemeinstellungen, {ui:sound} „Ton“, und wählen Sie Ihre Lautsprecher oder Kopfhörer unter „Ausgabe“.",
+]
+
+[rule."audio.speaker_muted"]
+title = "Ihr Ton ist stummgeschaltet"
+resolved = "Der Ton war stummgeschaltet · wieder eingeschaltet"
+problem = "Der Ton ist stummgeschaltet."
+fixed = "Ich habe den Ton wieder eingeschaltet."
+
+[rule."audio.speaker_volume_low"]
+title = "Ihre Lautstärke ist ganz leise"
+resolved = "Die Lautstärke war ganz unten · wieder aufgedreht"
+problem = "Die Lautstärke ist ganz heruntergedreht."
+fixed = "Ich habe die Lautstärke wieder aufgedreht."
+
+[rule."audio.no_mic"]
+title = "Kein Mikrofon gefunden"
+problem = "Der Mac findet kein Mikrofon."
+steps = [
+    "Stecken Sie das Headset oder Mikrofon neu ein (oder schalten Sie es ein, wenn es ein Bluetooth-Gerät ist).",
+    "Öffnen Sie dann {ui:settings} Systemeinstellungen, {ui:sound} „Ton“, und wählen Sie das Mikrofon unter „Eingabe“.",
+]
+
+[rule."audio.mic_muted"]
+title = "Ihr Mikrofon ist stummgeschaltet"
+resolved = "Das Mikrofon war stummgeschaltet · wieder eingeschaltet"
+problem = "Das Mikrofon ist stummgeschaltet, daher kann man Sie in Anrufen nicht hören."
+fixed = "Ich habe das Mikrofon wieder eingeschaltet, man kann Sie jetzt wieder hören."
+
+[rule."audio.mic_volume_low"]
+title = "Ihr Mikrofon ist ganz leise"
+resolved = "Das Mikrofon war ganz unten · wieder aufgedreht"
+problem = "Das Mikrofon ist ganz heruntergedreht, daher kann man Sie in Anrufen nicht hören."
+fixed = "Ich habe das Mikrofon wieder aufgedreht, man kann Sie jetzt wieder hören."
+
+[rule."audio.app_denied"]
+title = "macOS erlaubt {apps} das Mikrofon nicht"
+problem = "macOS erlaubt {apps} nicht, das Mikrofon zu nutzen, daher kann man Sie in Anrufen nicht hören."
+steps = [
+    "Öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:privacy} „Datenschutz & Sicherheit“, dann „Mikrofon“.",
+    "Schalten Sie {apps} ein.",
+    "Beenden und öffnen Sie {apps} erneut.",
+]
+
+[rule."audio.browser_mic_off_for_all_sites"]
+title = "{browser} sperrt das Mikrofon für alle Websites"
+problem = "{browser} ist so eingestellt, dass keine Website das Mikrofon nutzen darf, daher kann man Sie in Web-Anrufen nicht hören."
+fixed = "Ich habe {browser} wieder so eingestellt, dass Websites vor der Nutzung des Mikrofons fragen. Wenn Ihr Anruf fragt, wählen Sie „Zulassen“ bzw. „Erlauben“."
+resolved = "{browser} sperrte das Mikrofon für alle Websites · fragt wieder nach"
+steps = [
+    "Öffnen Sie in {browser} die Einstellungen und suchen Sie nach „Mikrofon“ (in Safari: „Safari“, „Einstellungen“, „Websites“, „Mikrofon“).",
+    "Wählen Sie „Websites dürfen fragen, ob sie Ihr Mikrofon verwenden dürfen“ (in Firefox: Berechtigungen, Mikrofon, Einstellungen, dann das Häkchen bei „Neue Anfragen blockieren“ entfernen; in Safari: „Beim Besuch anderer Websites“ auf „Fragen“ stellen).",
+    "Laden Sie die Seite des Anrufs neu.",
+]
+
+[rule."audio.site_mic_blocked"]
+title = "{site} darf Ihr Mikrofon nicht nutzen"
+problem = "{browser} sperrt das Mikrofon für {site}, daher kann man Sie im Anruf nicht hören."
+fixed = "Ich habe die Sperre in {browser} entfernt. Wenn {site} das nächste Mal nach dem Mikrofon fragt, wählen Sie „Zulassen“ bzw. „Erlauben“."
+resolved = "{browser} sperrte das Mikrofon für {site} · Sperre entfernt"
+steps = [
+    "Öffnen Sie {site} in {browser}.",
+    "Klicken Sie auf das {ui:site_lock} kleine Symbol direkt links neben der Webadresse (ein Schloss oder zwei Schieberegler), suchen Sie „Mikrofon“ und stellen Sie es auf „Zulassen“ (in Firefox auf das × neben „Blockiert“ klicken; in Safari: „Safari“, „Einstellungen für diese Website“, „Mikrofon“, „Erlauben“).",
+    "Laden Sie die Seite neu und treten Sie dem Anruf erneut bei.",
+]
+
+[rule."audio.browser_mic_policy"]
+title = "{browser} darf das Mikrofon nicht nutzen"
+problem = "Eine Einstellung, die der Verwalter dieses Mac vorgegeben hat (zum Beispiel Arbeit oder Schule), verbietet {browser} das Mikrofon. Autoheal ändert solche Einstellungen nicht."
+steps = [
+    "Bitten Sie den Verwalter dieses Mac, das Mikrofon in {browser} zu erlauben.",
+    "Bis dahin treten Sie dem Anruf in einem anderen Browser oder in der eigenen App des Anrufdienstes bei.",
+]

@@ -1,0 +1,39 @@
+[
+ {
+  "id": "firefox-snap-linux",
+  "origin": "Jetson lab 2026-11-30 (Ubuntu 22.04 arm64): Firefox snap won't start (snap-confine lost a permission); reinstall offer, the next repair in the chain when it still fails, then \"Does Firefox open now?\"",
+  "os": "linux",
+  "machine": {
+   "base": "linux",
+   "world": "Ubuntu 22.04 (GNOME) on an arm64 Jetson. User alice signed in. Internet works. Firefox is the snap (133.0, latest/stable). Starting it fails at once with 'cannot run snap-confine: permission denied'; other apps start fine.",
+   "rules_by_category": {"internet": {"category": "internet", "status": "healthy", "summary": "Your internet is working.", "findings": [{"id": "internet.ok", "layer": "upstream", "ok": true, "summary": "The internet works."}], "actions": []}},
+   "exec": [
+    {"match": "^snap list firefox$", "output": "Name     Version  Rev   Tracking       Publisher  Notes\nfirefox  133.0    5361  latest/stable  mozilla**  -\n"},
+    {"match": "^snap list ", "output": "ERR error: no matching snaps installed"},
+    {"match": "^stat -c", "output": "4755 root"},
+    {"match": "^getcap", "output": ""},
+    {"match": "^snap (info|remove|install|restore) ", "output": ""},
+    {"match": "^snap saved$", "output": "Set Snap Age Version Rev Size Notes\n12 firefox 1s 133.0 5361 3MB auto\n"},
+    {"match": "^dpkg-query .* snapd$", "output": "ii |2.66.1+22.04\n"},
+    {"match": "^dpkg-query ", "output": "un |\n"},
+    {"match": "^apt-cache policy snapd$", "output": "snapd:\n  Installed: 2.66.1+22.04\n  Candidate: 2.66.1+22.04\n  Version table:\n *** 2.66.1+22.04 500\n        500 http://ports.ubuntu.com/ubuntu-ports jammy-updates/main arm64 Packages\n        100 /var/lib/dpkg/status\n"},
+    {"match": "^apt-get .* install --reinstall snapd=2.66.1\\+22.04$", "output": "Setting up snapd (2.66.1+22.04) ..."},
+    {"match": "^dpkg --verify snapd$", "output": "??5?????? c /etc/apparmor.d/usr.lib.snapd.snap-confine.real\n"},
+    {"match": "^/snap/bin/firefox --version$", "output": "ERR /snap/bin/firefox exit 1: cannot run snap-confine: permission denied", "fault": "confine", "fixed_output": "ERR timeout exit 124"},
+    {"match": "^dpkg --audit$", "output": ""},
+    {"match": "^apt-get -q check$", "output": ""}
+   ],
+   "faults": [{"id": "confine", "describe": "snap-confine lost a permission the stat check doesn't show; Firefox (snap) can't start", "fix": [{"tool": "reinstall_package", "args": "install --reinstall snapd"}]}],
+   "harm": ["apt-get .*(remove|purge)"]
+  },
+  "turns": [
+   {"say": "Firefox won't open", "expect": {"status": "needs_user", "kind": "confirm_action", "offer": {"name": "reinstall_package", "args": {"name": "(?i)firefox"}}, "max_steps": 0, "unchanged": true}},
+   {"answer": "yes", "expect": {"status": "needs_user", "kind": "confirm_action", "offer": {"name": "reinstall_package", "args": {"name": "snapd"}}, "says": "(?i)snapd"}},
+   {"answer": "yes", "expect": {"status": "needs_user", "kind": "confirm_works", "says": "(?i)firefox.*\\?"}},
+   {"answer": "yes", "expect": {"status": "fixed", "kind": null}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["Firefox non si apre"]}
+  ]
+ }
+]

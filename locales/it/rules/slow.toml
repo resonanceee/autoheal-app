@@ -1,0 +1,86 @@
+# Italian texts of rules/slow.toml. Machine-translated: needs native review.
+
+healthy = "Niente sta rallentando questo computer"
+healthy_tips = [
+  "Se il computer è ancora lento, salva il tuo lavoro e chiudi i programmi.",
+  "Fai clic su {ui:start} Start, poi sul pulsante di alimentazione, e scegli \"Riavvia il sistema\".",
+]
+
+[rule."slow.disk_full"]
+title = "Il disco principale è quasi pieno"
+problem = "Il disco principale è quasi pieno, e questo rende Windows molto lento."
+fixed = "Ho fatto spazio sul disco."
+resolved = "Il disco principale era quasi pieno · spazio liberato"
+steps = [
+  "Copia foto e video su una chiavetta USB o su uno spazio di archiviazione online, poi cancellali dal computer.",
+  "Disinstalla i programmi che non usi più ({ui:settings} Impostazioni, poi App).",
+]
+
+[rule."slow.memory_low"]
+title = "Il computer ha quasi finito la memoria"
+problem = "Il computer ha quasi finito la memoria, e questo rallenta tutto."
+fixed = "Ho chiuso il programma che usava più memoria."
+resolved = "Il computer aveva quasi finito la memoria · chiuso il programma più pesante"
+steps = [
+  "Chiudi i programmi e le schede del browser che non stai usando.",
+  "Se il computer resta lento, riavvialo.",
+]
+
+[rule."slow.cpu_hog"]
+title = "Un programma tiene occupato il computer"
+problem = "Un programma tiene il processore sempre occupato, quindi tutto il resto è lento."
+fixed = "Ho messo in secondo piano il programma impegnato, così il computer risponde di nuovo in fretta."
+resolved = "Un programma teneva occupato il computer · messo in secondo piano"
+steps = [
+  "Chiudi il programma impegnato se non ti serve, oppure riavvia il computer.",
+]
+
+[rule."slow.power_saver"]
+ask = "Il computer usa la combinazione Risparmio di energia, che lo rallenta. Passare a Bilanciato?"
+title = "Il risparmio energetico rallenta il computer"
+problem = "Il computer usa la combinazione Risparmio di energia, che lo rallenta per consumare meno."
+fixed = "Ho impostato la combinazione Bilanciato, così il computer va alla velocità normale."
+resolved = "Il risparmio energetico rallentava il computer · impostato su Bilanciato"
+
+[rule."slow.cpu_capped"]
+title = "Le impostazioni di alimentazione rallentano il processore"
+problem = "Le impostazioni di alimentazione limitavano il processore a una frazione della sua velocità."
+fixed = "Ho permesso di nuovo al processore di andare alla massima velocità."
+resolved = "Le impostazioni di alimentazione limitavano il processore · massima velocità ripristinata"
+
+[rule."slow.two_antivirus"]
+title = "Due antivirus rallentano il computer"
+problem = "Due antivirus controllano ogni file contemporaneamente ({names}), e questo tiene occupato il processore."
+steps = [
+  "Tieni un solo antivirus e disinstalla l'altro in {ui:settings} Impostazioni, poi App.",
+]
+
+[rule."slow.defender_quick_scan"]
+title = "Microsoft Defender sta analizzando il computer"
+problem = "Microsoft Defender sta cercando virus in questo computer (dalle {since}), e questo tiene occupato il processore. Un'analisi rapida di solito finisce entro 15 minuti."
+steps = [
+  "Continua a lavorare o fai una breve pausa: il computer torna veloce quando l'analisi di Microsoft Defender finisce.",
+]
+
+[rule."slow.defender_full_scan"]
+title = "Microsoft Defender sta analizzando il computer"
+problem = "Microsoft Defender sta cercando virus in tutto il computer (dalle {since}), e questo tiene occupato il processore. Un'analisi completa può durare un'ora o più."
+steps = [
+  "Lascia acceso il computer finché l'analisi di Microsoft Defender non finisce, per esempio durante la pausa pranzo.",
+]
+
+[rule."slow.defender_update"]
+title = "Microsoft Defender si sta aggiornando"
+problem = "Microsoft Defender ha appena aggiornato l'elenco dei virus e sta ricontrollando i file, e questo tiene occupato il processore per qualche minuto."
+steps = [
+  "Aspetta qualche minuto: il computer torna veloce quando Microsoft Defender ha finito.",
+]
+
+[rule."slow.defender_busy"]
+title = "Microsoft Defender tiene occupato il processore"
+problem = "Le analisi antivirus di Microsoft Defender tengono occupato il processore (poco fa ne usava il {pct}%)."
+fixed = "Ora le analisi di Microsoft Defender usano meno processore e partono quando il computer è inattivo. La protezione resta attiva."
+resolved = "Microsoft Defender teneva occupato il processore · ora le sue analisi ne usano meno"
+steps = [
+  "Ogni tanto lascia il computer acceso e inutilizzato per un'ora, così Microsoft Defender fa le analisi quando nessuno ci lavora.",
+]

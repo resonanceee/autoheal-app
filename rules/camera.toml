@@ -1,0 +1,97 @@
+# Camera / webcam (category "camera"). Probes/fixes: crates/core/src/win/camera.rs. Lab faults: lab/cat.ps1.
+healthy = "The camera is on and apps can use it"
+healthy_tips = [
+  "If people still can't see you in a call, check that the app has picked the right camera in its own settings.",
+  "Make sure nothing covers the lens. Some laptops have a small sliding cover over it.",
+]
+
+[[rule]]
+id = "camera.missing"
+title = "Windows can't find your camera"
+fixes = ["scan_for_camera"]
+status = "needs_user"
+problem = "Windows can't find a camera."
+fixed = "Windows found the camera again."
+resolved = "Windows couldn't find the camera · found again"
+steps = [
+    "Some laptops have a camera key (often with a camera picture, on F8 or F10) or a small switch or cover next to the lens: press the key, alone or together with the Fn key, or slide the cover open.",
+    "For a USB camera, unplug it and plug it into another USB port.",
+    "If the camera is still missing, it may be switched off in the computer's setup screen (BIOS). Ask the shop or the computer maker's support to switch it back on there.",
+]
+
+[[rule]]
+id = "camera.disabled"
+title = "Your camera is turned off"
+fixes = ["enable_camera"]
+problem = "The camera is switched off in Windows, so apps can't use it."
+fixed = "I switched the camera back on."
+resolved = "The camera was switched off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "camera.driver_problem"
+title = "Your camera's driver isn't working"
+fixes = ["restart_camera", "rollback_driver"]
+problem = "The camera's driver isn't working, so apps can't use the camera."
+fixed = "I got the camera's driver working again."
+resolved = "The camera's driver wasn't working · fixed"
+steps = ["Restart the computer.", "If the camera still doesn't work, check the computer maker's support website for the camera driver."]
+
+[[rule]]
+id = "camera.blocked"
+title = "Apps aren't allowed to use the camera"
+fixes = ["allow_camera"]
+status = "needs_user"
+problem = "Windows privacy settings stop apps from using the camera."
+fixed = "I allowed apps to use the camera again."
+resolved = "Apps weren't allowed to use the camera · allowed again"
+steps = [
+    "Press the Windows key, type \"camera privacy\" and press Enter.",
+    "Turn on \"Camera access\", \"Let apps access your camera\" and \"Let desktop apps access your camera\".",
+]
+
+[[rule]]
+id = "camera.in_use"
+title = "Another app is using the camera"
+fixes = ["close_camera_app"]
+status = "needs_user"
+problem = "Another app is using the camera, so the app you want can't get it."
+fixed = "I closed the app that was holding the camera."
+resolved = "Another app was holding the camera · that app closed"
+steps = ["Close the other app that uses the camera (for example another video call or the Camera app), then try again."]
+
+# Web browsers (Chrome, Edge, Brave, Vivaldi, Opera, Firefox): {browser} and {site} come from the finding.
+[[rule]]
+id = "camera.browser_camera_off_for_all_sites"
+title = "{browser} blocks the camera for all websites"
+fixes = ["unblock_site_camera"]
+status = "needs_user"
+problem = "{browser} is set so that no website may use the camera, so people in web calls can't see you."
+fixed = "I set {browser} back to asking before a website uses the camera. When your call asks, choose Allow."
+resolved = "{browser} blocked the camera for every website · set back to ask"
+steps = [
+    "In {browser}, open Settings and search for \"camera\".",
+    "Choose \"Sites can ask to use your camera\" (in Firefox: Permissions, Camera, Settings, then untick \"Block new requests\").",
+    "Reload the call's page.",
+]
+
+[[rule]]
+id = "camera.site_camera_blocked"
+title = "{site} can't use your camera"
+fixes = ["unblock_site_camera"]
+status = "needs_user"
+problem = "{browser} is set to block the camera for {site}, so people in the call can't see you."
+fixed = "I removed the block in {browser}. The next time {site} asks to use the camera, choose Allow."
+resolved = "{browser} blocked the camera for {site} · block removed"
+steps = [
+    "Open {site} in {browser}.",
+    "In the call, click the camera icon with a red mark, or the {ui:site_lock} small icon just left of the web address (a lock or two sliders), find Camera and set it to Allow (in Firefox, click the × next to Blocked).",
+    "Reload the page and join the call again.",
+]
+
+[[rule]]
+id = "camera.browser_camera_policy"
+title = "{browser} isn't allowed to use the camera"
+status = "needs_user"
+problem = "A setting put on this computer by whoever manages it (for example work or school) stops {browser} from using the camera. Autoheal doesn't change those settings."
+steps = ["Ask whoever manages this computer to allow the camera in {browser}.", "Until then, join the call in another browser or in the call's own app."]

@@ -1,0 +1,127 @@
+# Sound and microphone (category "audio"), Linux. Same format as rules/internet.toml. Probes and fixes:
+# crates/core/src/linux/audio.rs (browsers: linux/browser.rs). Lab faults: lab/cat-linux.sh. `title` is the GUI's
+# flagged row; `resolved` the past-tense line once a fix cleared it.
+healthy = "Sound and microphone are working"
+healthy_tips = [
+    "If one app has no sound, check the volume inside that app.",
+    "If sound comes out of the wrong speakers or headphones, open {ui:settings} Settings, then {ui:sound} Sound, and choose the right ones under Output.",
+    "If others can't hear you, open {ui:settings} Settings, then {ui:sound} Sound, and choose the right microphone under Input.",
+]
+
+[[rule]]
+id = "audio.no_sound_card"
+title = "The computer can't find its sound hardware"
+status = "needs_user"
+problem = "The computer can't find any sound hardware, so there is no sound and no microphone. Usually its driver did not load."
+steps = ["Restart the computer.", "If there is still no sound, plug in USB or Bluetooth headphones, or ask whoever looks after this computer to check the sound driver."]
+
+[[rule]]
+id = "audio.service_stopped"
+title = "The sound service is off"
+fixes = ["restart_sound_service"]
+problem = "The sound service of your account has stopped, so programs can't play or record any sound."
+fixed = "I started the sound service again."
+resolved = "The sound service was off · started again"
+steps = ["Sign out and sign in again, or restart the computer."]
+
+[[rule]]
+id = "audio.no_speaker"
+title = "No speakers or headphones found"
+status = "needs_user"
+problem = "The computer can't find any working speakers or headphones."
+steps = ["Plug the speakers or headphones in again (or turn them on if they are wireless).", "If you use the monitor's speakers, check its cable is plugged in.", "Then open {ui:settings} Settings, {ui:sound} Sound, and pick your speakers or headphones under Output."]
+
+[[rule]]
+id = "audio.wrong_output"
+title = "Sound goes to the wrong output"
+fixes = ["choose_speakers"]
+status = "needs_user"
+problem = "The sound is going to an output that can't play it (one that is unplugged, or a dummy output), while {name} is available."
+fixed = "I sent the sound to {name}."
+resolved = "Sound went to the wrong output · switched to {name}"
+steps = ["Open {ui:settings} Settings, {ui:sound} Sound, and pick your speakers or headphones under Output."]
+
+[[rule]]
+id = "audio.speaker_muted"
+title = "Your sound is muted"
+fixes = ["unmute_speakers"]
+problem = "The sound is muted."
+fixed = "I unmuted the sound."
+resolved = "The sound was muted · unmuted"
+
+[[rule]]
+id = "audio.speaker_volume_low"
+title = "Your volume is all the way down"
+fixes = ["turn_up_speakers"]
+problem = "The volume is turned all the way down."
+fixed = "I turned the volume back up."
+resolved = "The volume was all the way down · turned back up"
+
+[[rule]]
+id = "audio.no_mic"
+title = "No microphone found"
+status = "needs_user"
+problem = "The computer can't find a working microphone."
+steps = ["Plug the headset or microphone in again (or turn it on if it is wireless).", "Then open {ui:settings} Settings, {ui:sound} Sound, pick the microphone under Input, and start the call again."]
+
+[[rule]]
+id = "audio.mic_muted"
+title = "Your microphone is muted"
+fixes = ["unmute_microphone"]
+problem = "The microphone is muted, so people in calls can't hear you."
+fixed = "I unmuted the microphone, so people can hear you again."
+resolved = "The microphone was muted · unmuted"
+
+[[rule]]
+id = "audio.mic_volume_low"
+title = "Your microphone is turned all the way down"
+fixes = ["turn_up_microphone"]
+problem = "The microphone is turned all the way down, so people in calls can't hear you."
+fixed = "I turned the microphone back up, so people can hear you again."
+resolved = "The microphone was all the way down · turned back up"
+
+[[rule]]
+id = "audio.mic_blocked"
+title = "Apps aren't allowed to use the microphone"
+fixes = ["allow_microphone"]
+status = "needs_user"
+problem = "The desktop's privacy settings stop apps from using the microphone, so people in calls can't hear you."
+fixed = "I allowed apps to use the microphone again. Restart the call app if it is open."
+resolved = "Apps weren't allowed to use the microphone · allowed again"
+steps = ["Open {ui:settings} Settings, then Privacy, then Microphone.", "Switch on \"Microphone Access\"."]
+
+# Web browsers (Chrome, Chromium, Edge, Brave, Vivaldi, Opera, Firefox): {browser} and {site} come from the finding.
+[[rule]]
+id = "audio.browser_mic_off_for_all_sites"
+title = "{browser} blocks the microphone for all websites"
+fixes = ["unblock_site_microphone"]
+status = "needs_user"
+problem = "{browser} is set so that no website may use the microphone, so people in web calls can't hear you."
+fixed = "I set {browser} back to asking before a website uses the microphone. When your call asks, choose Allow."
+resolved = "{browser} blocked the microphone for every website · set back to ask"
+steps = [
+    "In {browser}, open Settings and search for \"microphone\".",
+    "Choose \"Sites can ask to use your microphone\" (in Firefox: Permissions, Microphone, Settings, then untick \"Block new requests\").",
+    "Reload the call's page.",
+]
+
+[[rule]]
+id = "audio.site_mic_blocked"
+title = "{site} can't use your microphone"
+fixes = ["unblock_site_microphone"]
+status = "needs_user"
+problem = "{browser} is set to block the microphone for {site}, so people in the call can't hear you."
+fixed = "I removed the block in {browser}. The next time {site} asks to use the microphone, choose Allow."
+resolved = "{browser} blocked the microphone for {site} · block removed"
+steps = [
+    "Open {site} in {browser}.",
+    "Click the {ui:site_lock} small icon just left of the web address (a lock or two sliders), find Microphone and set it to Allow (in Firefox, click the × next to Blocked).",
+    "Reload the page and join the call again.",
+]
+
+[[rule]]
+id = "audio.browser_mic_policy"
+title = "{browser} isn't allowed to use the microphone"
+status = "needs_user"
+problem = "A setting put on this computer by whoever manages it (for example work or school) stops {browser} from using the microphone. Autoheal doesn't change those settings."
+steps = ["Ask whoever manages this computer to allow the microphone in {browser}.", "Until then, join the call in another browser or in the call's own app."]

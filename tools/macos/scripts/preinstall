@@ -1,0 +1,5 @@
+#!/bin/bash
+# Runs as root before the payload: an upgrade replaces the app, so quit the running menu-bar app first (it keeps no
+# state: runs live in the service). The service itself is restarted by postinstall.
+/usr/bin/pkill -x autoheal-app || true
+exit 0

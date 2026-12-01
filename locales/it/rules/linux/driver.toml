@@ -1,0 +1,69 @@
+# Italian texts of rules/linux/driver.toml. Machine-translated: needs native review.
+
+healthy = "Tutti i dispositivi hanno i driver caricati"
+healthy_tips = [
+  "Se un dispositivo ha iniziato a dare problemi dopo un aggiornamento del sistema, prima di tutto riavvia il computer.",
+  "Se è un dispositivo da collegare, scollegalo e ricollegalo, oppure prova un'altra porta USB.",
+]
+
+[rule."driver.blacklisted"]
+title = "Il driver di un dispositivo è disattivato"
+problem = "Un driver che serve al computer è disattivato da un file di impostazioni, quindi il suo dispositivo non funziona."
+fixed = "Ho caricato il driver, ora il dispositivo funziona di nuovo."
+resolved = "Il driver di un dispositivo era disattivato · caricato"
+steps = [
+  "Riavvia il computer.",
+  "Se il dispositivo ancora non funziona, chiedi a chi ha configurato questo computer: un file di impostazioni in /etc/modprobe.d disattiva il suo driver.",
+]
+
+[rule."driver.module_missing"]
+title = "Il driver di un dispositivo non è caricato"
+problem = "Il driver di un dispositivo non è caricato, quindi il dispositivo non funziona."
+fixed = "Ho caricato il driver del dispositivo, ora funziona di nuovo."
+resolved = "Il driver di un dispositivo non era caricato · caricato"
+steps = [
+  "Riavvia il computer.",
+  "Se il dispositivo ancora non funziona, scollegalo, aspetta 10 secondi e ricollegalo.",
+]
+
+[rule."driver.probe_failed"]
+title = "Il driver di un dispositivo non funziona"
+problem = "Il driver di un dispositivo è caricato ma non riesce ad avviare il dispositivo."
+fixed = "Ho fatto cercare di nuovo il dispositivo al computer e il driver l'ha preso in carico."
+resolved = "Il driver di un dispositivo non funzionava · sistemato"
+steps = [
+  "Riavvia il computer.",
+  "Se il dispositivo è collegato, scollegalo, aspetta 10 secondi e ricollegalo.",
+]
+
+[rule."driver.no_driver"]
+title = "Un dispositivo non ha driver"
+problem = "Non c'è nessun driver installato per uno dei dispositivi del computer, quindi non si può usare."
+steps = [
+  "Installa gli aggiornamenti di sistema rimasti e riavvia il computer.",
+  "Cerca un driver per Linux sul sito di assistenza del produttore del dispositivo, oppure chiedi a chi ha configurato questo computer.",
+]
+
+[rule."driver.network_problem"]
+title = "Il driver di rete non funziona"
+problem = "La scheda Wi-Fi o di rete non ha un driver funzionante."
+steps = [
+  "Apri Autoheal e scegli \"Internet o Wi-Fi\": quella riparazione può ricaricare il driver di rete.",
+  "Se la rete ancora non funziona, riavvia il computer.",
+]
+
+[rule."driver.load_failed"]
+title = "Un driver non si è caricato"
+problem = "Da quando il computer è stato acceso, un driver non è riuscito a caricarsi. Succede spesso subito dopo un aggiornamento del sistema, prima di riavviare."
+steps = [
+  "Riavvia il computer.",
+  "Se un driver non riesce di nuovo a caricarsi, installa gli aggiornamenti di sistema rimasti e riavvia ancora una volta.",
+]
+
+[rule."driver.dkms_failed"]
+title = "Un driver aggiunto non va con questa versione del sistema"
+problem = "Un driver aggiunto a questo computer non è stato ricompilato per la versione attuale del sistema, quindi il suo dispositivo potrebbe non funzionare."
+steps = [
+  "Installa gli aggiornamenti di sistema rimasti e riavvia il computer.",
+  "Se il dispositivo ancora non funziona, reinstalla il suo driver (per esempio il driver grafico in Software e aggiornamenti, Driver aggiuntivi).",
+]

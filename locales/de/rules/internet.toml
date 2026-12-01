@@ -1,0 +1,286 @@
+# German texts of rules/internet.toml. Machine-translated: needs native review.
+
+healthy = "Ihr Internet funktioniert"
+healthy_tips = [
+  "Wenn nur eine Website oder App nicht funktioniert, laden Sie die Seite neu oder schließen und öffnen Sie die App erneut.",
+  "Gehen Sie im WLAN näher an den Router.",
+  "Wenn das Internet trotzdem langsam ist oder immer wieder abbricht, starten Sie den Computer neu.",
+]
+
+[rule."wlan.location_off"]
+title = "Ortungsdienste aus, WLAN blockiert"
+problem = "Die Windows-Ortungsdienste sind ausgeschaltet, und Windows 11 blockiert das WLAN, solange sie aus sind."
+fixed = "Ich habe die Windows-Ortungsdienste wieder eingeschaltet, damit das WLAN funktioniert."
+resolved = "Die Windows-Ortungsdienste waren aus und blockierten das WLAN · wieder eingeschaltet"
+steps = [
+  "Klicken Sie auf {ui:start} Start, öffnen Sie {ui:settings} Einstellungen, wählen Sie „Datenschutz und Sicherheit“, dann „Position“, und schalten Sie „Ortungsdienste“ ein.",
+  "Starten Sie Autoheal dann noch einmal.",
+]
+
+[rule."wlan.service_stopped"]
+title = "Der WLAN-Dienst ist angehalten"
+problem = "Der Teil von Windows, der das WLAN steuert, ist angehalten."
+fixed = "Ich habe den Teil von Windows, der das WLAN steuert, wieder gestartet."
+resolved = "Der WLAN-Dienst war angehalten · wieder gestartet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."device.missing"]
+title = "Windows findet die WLAN-Hardware nicht"
+problem = "Windows findet die WLAN-Hardware nicht."
+fixed = "Ich habe dafür gesorgt, dass Windows die WLAN-Hardware wiederfindet."
+resolved = "Windows fand die WLAN-Hardware nicht · wiedergefunden"
+steps = [
+  "Starten Sie den Computer neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per USB-Kabel und schalten Sie in den Handy-Einstellungen „USB-Tethering“ ein.",
+]
+
+[rule."adapter.missing"]
+title = "Die WLAN-Verbindung fehlt"
+problem = "Die WLAN-Verbindung wird in Windows nicht angezeigt."
+fixed = "Ich habe dafür gesorgt, dass Windows die WLAN-Hardware wiederfindet."
+resolved = "Die WLAN-Verbindung fehlte · wiederhergestellt"
+steps = [
+  "Starten Sie den Computer neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per USB-Kabel und schalten Sie in den Handy-Einstellungen „USB-Tethering“ ein.",
+]
+
+[rule."device.disabled"]
+title = "Ihre WLAN-Hardware ist ausgeschaltet"
+problem = "Die WLAN-Hardware ist in Windows ausgeschaltet."
+fixed = "Ich habe die WLAN-Hardware wieder eingeschaltet."
+resolved = "Die WLAN-Hardware war ausgeschaltet · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."device.no_driver"]
+title = "Der WLAN-Treiber fehlt"
+problem = "Der WLAN-Treiber (die Software, die die WLAN-Hardware steuert) fehlt."
+fixed = "Ich habe den WLAN-Treiber wieder installiert."
+resolved = "Der WLAN-Treiber fehlte · wieder installiert"
+steps = [
+  "Starten Sie den Computer neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per USB-Kabel und schalten Sie in den Handy-Einstellungen „USB-Tethering“ ein.",
+]
+
+[rule."device.driver_error"]
+title = "Der WLAN-Treiber funktioniert nicht"
+problem = "Der WLAN-Treiber (die Software, die die WLAN-Hardware steuert) funktioniert nicht."
+fixed = "Ich habe den WLAN-Treiber wieder zum Laufen gebracht."
+resolved = "Der WLAN-Treiber funktionierte nicht · repariert"
+steps = [
+  "Starten Sie den Computer neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per USB-Kabel und schalten Sie in den Handy-Einstellungen „USB-Tethering“ ein.",
+]
+
+[rule."adapter.disabled"]
+title = "Ihre WLAN-Verbindung ist ausgeschaltet"
+problem = "Die WLAN-Verbindung ist in Windows ausgeschaltet."
+fixed = "Ich habe die WLAN-Verbindung wieder eingeschaltet."
+resolved = "Die WLAN-Verbindung war ausgeschaltet · wieder eingeschaltet"
+
+[rule."wlan.airplane_mode"]
+title = "Der Flugzeugmodus ist an"
+problem = "Der Flugzeugmodus ist an, daher ist das WLAN aus."
+fixed = "Der Flugzeugmodus hatte das WLAN ausgeschaltet. Ich habe das WLAN wieder eingeschaltet."
+resolved = "Der Flugzeugmodus hatte das WLAN ausgeschaltet · WLAN wieder eingeschaltet"
+steps = ["Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerksymbol und schalten Sie den „Flugzeugmodus“ aus."]
+
+[rule."wlan.radio_off"]
+title = "WLAN ist ausgeschaltet"
+problem = "Das WLAN ist ausgeschaltet."
+fixed = "Ich habe das WLAN wieder eingeschaltet."
+resolved = "Das WLAN war ausgeschaltet · wieder eingeschaltet"
+steps = ["Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerksymbol und schalten Sie das {ui:wifi} WLAN ein."]
+
+[rule."wlan.radio_hw_off"]
+title = "WLAN per Taste oder Schalter aus"
+problem = "Das WLAN ist mit einer Taste oder einem Schalter am Computer selbst ausgeschaltet."
+steps = [
+  "Drücken Sie die WLAN-Taste auf der Tastatur (sie zeigt oft eine Antenne oder ein Flugzeug) oder schieben Sie den WLAN-Schalter an der Seite des Computers um.",
+  "Starten Sie Autoheal dann noch einmal.",
+]
+
+[rule."fw.outbound_block"]
+title = "Eine Firewall-Einstellung sperrt das Internet"
+problem = "Eine Firewall-Einstellung sperrt das Internet im WLAN."
+fixed = "Ich habe die Firewall-Einstellung ausgeschaltet, die das Internet gesperrt hat."
+resolved = "Eine Firewall-Einstellung sperrte das Internet · ausgeschaltet"
+
+[rule."proxy.dead"]
+ask = "Webseiten laufen über einen Proxy (einen Zwischenserver), der nicht funktioniert. Den Proxy ausschalten?"
+title = "Ein defekter Proxy blockiert Webseiten"
+problem = "Webseiten werden über einen Proxy (einen Zwischenserver) geleitet, der nicht funktioniert."
+fixed = "Ich habe die defekte Proxy-Einstellung ausgeschaltet."
+resolved = "Ein defekter Proxy blockierte Webseiten · ausgeschaltet"
+
+[rule."wlan.scan_failed"]
+title = "Windows kann nicht nach WLANs suchen"
+problem = "Windows kann nicht nach WLAN-Netzwerken suchen."
+fixed = "Ich habe die WLAN-Hardware neu gestartet, damit sie wieder Netzwerke findet."
+resolved = "Windows konnte nicht nach WLANs suchen · WLAN-Hardware neu gestartet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."wlan.autoconnect_off"]
+title = "Ihr WLAN verbindet sich nicht selbst"
+problem = "Ihr WLAN-Netzwerk ist gespeichert, aber so eingestellt, dass es sich nicht von selbst verbindet."
+fixed = "Ich habe Ihr WLAN-Netzwerk auf automatisches Verbinden gestellt und die Verbindung hergestellt."
+resolved = "Das WLAN verband sich nicht von selbst · eingestellt und verbunden"
+
+[rule."wlan.auth_failed"]
+title = "Das WLAN-Passwort wird abgelehnt"
+problem = "Der Router akzeptiert das gespeicherte WLAN-Passwort nicht."
+fixed = "Ich habe das neue WLAN-Passwort gespeichert und die Verbindung hergestellt."
+resolved = "Das WLAN-Passwort wurde abgelehnt · neues gespeichert und verbunden"
+steps = ["Das Passwort steht oft auf einem Aufkleber am Router."]
+
+[rule."wlan.not_connected"]
+title = "Nicht mit Ihrem WLAN verbunden"
+problem = "Der Computer ist nicht mit Ihrem WLAN verbunden, obwohl es in der Nähe ist."
+fixed = "Ich habe die Verbindung zu Ihrem WLAN-Netzwerk hergestellt."
+resolved = "Das WLAN war nicht verbunden · verbunden"
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."wlan.no_profile"]
+wait = "Warten, bis das WLAN wieder verbunden ist…"
+title = "Ihr WLAN ist nicht gespeichert"
+problem = "Dieser Computer hat keine gespeicherten Einstellungen für Ihr WLAN-Netzwerk."
+fixed = "Ich habe die Verbindung zu Ihrem WLAN-Netzwerk hergestellt."
+resolved = "Ihr WLAN war nicht gespeichert · verbunden"
+steps = [
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+  "Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerksymbol und wählen Sie Ihr WLAN-Netzwerk.",
+]
+
+[rule."wlan.ssid_absent"]
+wait = "Warten, bis das WLAN wieder verbunden ist…"
+title = "Ihr WLAN ist außer Reichweite"
+problem = "Das WLAN-Netzwerk, das dieser Computer kennt, ist nicht in Reichweite. Mit dem Computer ist alles in Ordnung."
+fixed = "Ich habe die Verbindung zu Ihrem WLAN-Netzwerk hergestellt."
+resolved = "Ihr WLAN war außer Reichweite · verbunden"
+steps = [
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+  "Gehen Sie näher an den Router heran.",
+  "Wenn Sie einen neuen Router haben, klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerksymbol und wählen Sie sein WLAN-Netzwerk.",
+]
+
+[rule."ip.ipv4_unbound"]
+title = "Eine Internet-Grundeinstellung ist aus"
+problem = "Eine grundlegende Internet-Einstellung (IPv4) ist für das WLAN ausgeschaltet."
+fixed = "Ich habe die grundlegende Internet-Einstellung (IPv4) wieder eingeschaltet."
+resolved = "Eine Internet-Grundeinstellung (IPv4) war aus · wieder eingeschaltet"
+
+[rule."ip.static_bad"]
+title = "Das WLAN hat eine falsche Netzwerkadresse"
+problem = "Für das WLAN ist eine falsche feste Netzwerkadresse eingestellt."
+fixed = "Ich habe das WLAN so eingestellt, dass es seine Netzwerkadresse automatisch bezieht."
+resolved = "Das WLAN hatte eine falsche Netzwerkadresse · auf automatisch gestellt"
+
+[rule."ip.dhcp_failed"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Keine Netzwerkadresse vom Router"
+problem = "Der Router gibt diesem Computer keine Netzwerkadresse."
+fixed = "Der Router hat diesem Computer eine Netzwerkadresse gegeben."
+resolved = "Der Router gab keine Netzwerkadresse · Adresse erhalten"
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."ip.gateway_unreachable"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Der Router antwortet nicht"
+problem = "Der Computer ist im WLAN, aber der Router antwortet nicht. Mit dem Computer ist alles in Ordnung."
+fixed = "Der Router antwortet wieder."
+resolved = "Der Router antwortete nicht · antwortet wieder"
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."ip.route_hijack"]
+title = "Eine Netzwerkeinstellung sperrt das Internet"
+problem = "Eine Netzwerkeinstellung schickt den Internetverkehr in eine Sackgasse."
+fixed = "Ich habe die Netzwerkeinstellung entfernt, die den Internetverkehr in eine Sackgasse geschickt hat."
+resolved = "Eine Netzwerkeinstellung sperrte das Internet · entfernt"
+
+[rule."dns.unreachable"]
+ask = "Die von Hand eingetragenen DNS-Server auf diesem Computer antworten nicht, deshalb öffnen sich keine Webseiten. Durch funktionierende ersetzen?"
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Webseitennamen werden nicht gefunden"
+problem = "Der Dienst, der Webseitennamen in Adressen übersetzt (DNS), antwortet nicht."
+fixed = "Ich habe repariert, wie der Computer Webseitennamen nachschlägt (DNS)."
+resolved = "Die Namensauflösung (DNS) antwortete nicht · repariert"
+
+[rule."dns.hosts_hijack"]
+title = "Eine Einstellungsdatei leitet Webseiten um"
+problem = "Eine versteckte Einstellungsdatei schickt wichtige Webseiten an die falsche Stelle."
+fixed = "Ich habe die Zeilen entfernt, die Webseiten an die falsche Stelle geschickt haben (eine Kopie der Datei wurde aufbewahrt)."
+resolved = "Eine Einstellungsdatei leitete Webseiten falsch um · bereinigt"
+
+[rule."internet.captive_portal"]
+title = "Dieses WLAN verlangt eine Anmeldung"
+problem = "Dieses WLAN verlangt, dass Sie sich zuerst auf einer Webseite anmelden oder Bedingungen akzeptieren."
+steps = ["Öffnen Sie Ihren Browser. Es sollte eine Seite erscheinen, auf der Sie sich anmelden oder die Bedingungen akzeptieren."]
+
+[rule."internet.unreachable"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Internet hinter dem Router gestört"
+problem = "Ihr WLAN und Ihr Router funktionieren, aber das Internet hinter dem Router ist ausgefallen. Mit dem Computer ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn das Internet dann immer noch nicht geht, hat vielleicht Ihr Internetanbieter ein Problem. Sehen Sie auf seiner Störungsseite nach oder rufen Sie ihn vom Handy aus an.",
+]
+
+[rule."dns.router_failed"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Der Router kann Webseitennamen nicht nachschlagen"
+problem = "Der Dienst des Routers, der Webseitennamen in Adressen umwandelt (DNS), antwortet nicht, andere im Internet aber schon."
+fixed = "Ich habe repariert, wie der Computer Webseitennamen nachschlägt (DNS)."
+resolved = "Die Namensauflösung (DNS) des Routers antwortete nicht · repariert"
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."router.wan_down"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Ihr Router hat seine Internetleitung verloren"
+problem = "Der Router meldet, dass seine Verbindung zum Internetanbieter unterbrochen ist. Mit dem Computer und dem WLAN ist alles in Ordnung."
+steps = [
+  "Prüfen Sie, ob das Kabel vom Router zur Wanddose (Telefonleitung oder Glasfaser) an beiden Enden fest steckt.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn die Internet-Leuchte am Router aus oder rot bleibt, rufen Sie Ihren Internetanbieter vom Handy aus an: Die Leitung ist vielleicht gestört.",
+]
+
+[rule."router.upstream_down"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Ihr Internetanbieter lässt nichts durch"
+problem = "Der Router ist mit dem Internetanbieter verbunden, aber dahinter antwortet nichts. Mit dem Computer und dem Router ist alles in Ordnung."
+steps = [
+  "Warten Sie ein paar Minuten: Der Anbieter behebt die Störung vielleicht schon.",
+  "Sehen Sie auf der Störungsseite Ihres Anbieters nach oder rufen Sie ihn vom Handy aus an.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."router.unresponsive"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Ihr Router reagiert nicht mehr"
+problem = "Der Router ist im Netzwerk, reagiert aber nicht, deshalb kommt nichts durch. Mit dem Computer ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn der Router oft nicht mehr reagiert, wird er vielleicht zu heiß oder ist defekt: Bitten Sie Ihren Internetanbieter, ihn zu prüfen oder zu ersetzen.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Das WLAN-Signal ist hier schwach"
+problem = "Das WLAN-Signal des Routers ist dort, wo dieser Computer steht, schwach, deshalb kann das Internet langsam sein oder abbrechen."
+steps = [
+  "Gehen Sie näher an den Router, oder stellen Sie den Router höher an eine offene Stelle, weg von dicken Wänden und Metall.",
+  "In einer großen Wohnung bringt ein WLAN-Verstärker oder ein Mesh-System das Signal weiter.",
+]
+
+[rule."wlan.crowded_channel"]
+title = "Viele WLANs teilen sich Ihren Kanal"
+problem = "Viele WLANs in der Nähe nutzen denselben Funkkanal wie Ihres und bremsen sich gegenseitig aus."
+steps = [
+  "Wenn der Router ein zweites WLAN anbietet (oft mit \"5G\" oder \"5GHz\" im Namen), nutzen Sie es in der Nähe des Routers: Es ist viel weniger überlaufen.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."router.double_nat"]
+title = "Zwei Router sind hintereinander geschaltet"
+problem = "Ihr Internet funktioniert, läuft aber über zwei Router hintereinander (doppeltes NAT). Onlinespiele, Videoanrufe und der Zugriff von außen auf Geräte zu Hause können Probleme haben."
+steps = [
+  "Wenn Sie hinter dem Router des Anbieters einen eigenen Router angeschlossen haben, stellen Sie einen davon auf Bridge- oder Access-Point-Modus (siehe Handbuch), oder bitten Sie Ihren Anbieter darum.",
+  "Wenn alles funktioniert, was Sie nutzen, können Sie die beiden Router so lassen.",
+]

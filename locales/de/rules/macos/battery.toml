@@ -1,0 +1,69 @@
+# German texts of rules/macos/battery.toml. Machine-translated: needs native review.
+
+healthy = "Die Batterie ist in Ordnung und lädt normal"
+healthy_tips = [
+  "Wenn die Batterie schnell leer ist, verringern Sie die Bildschirmhelligkeit: Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum und ziehen Sie den Regler „Display“ nach links.",
+  "Beenden Sie Apps, die Sie nicht brauchen. Jede Batterie verliert mit dem Alter langsam an Kapazität.",
+]
+
+[rule."battery.none"]
+title = "Dieser Mac hat keine Batterie"
+problem = "Dieser Mac hat keine Batterie: Er läuft direkt über die Steckdose."
+steps = ["Desktop-Macs (iMac, Mac mini, Mac Studio, Mac Pro) haben keine Batterie, hier gibt es also nichts zu beheben."]
+
+[rule."battery.not_found"]
+title = "Die Batterie wird nicht gefunden"
+problem = "Der Mac findet seine Batterie nicht. Das bedeutet meist, dass die Batterie oder ihre Verbindung defekt ist. Autoheal kann keine Hardware reparieren."
+steps = [
+  "Schalten Sie den Mac aus, schließen Sie das Netzteil an, warten Sie eine Minute und schalten Sie ihn wieder ein.",
+  "Wenn die Batterie weiterhin fehlt, lassen Sie den Mac von Apple oder einem autorisierten Apple Service-Partner prüfen.",
+]
+
+[rule."battery.service"]
+title = "Ihre Batterie muss gewartet werden"
+problem = "Der Mac meldet, dass seine Batterie gewartet werden muss: Sie funktioniert nicht mehr richtig. Autoheal kann keine Hardware reparieren."
+steps = [
+  "Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Batterie“ und dann auf die Infotaste neben „Batteriezustand“, um die Details zu sehen.",
+  "Lassen Sie die Batterie von Apple oder einem autorisierten Apple Service-Partner austauschen. Bis dahin lassen Sie den Mac möglichst am Netzteil.",
+]
+
+[rule."battery.worn"]
+title = "Ihre Batterie ist verschlissen"
+problem = "Die Batterie ist verschlissen: Sie hält viel weniger Ladung als im Neuzustand, daher ist der Mac schnell leer. Autoheal kann keine Hardware reparieren."
+steps = [
+  "Eine neue Batterie behebt das: Lassen Sie sie von Apple oder einem autorisierten Apple Service-Partner austauschen.",
+  "Bis dahin lassen Sie den Mac möglichst am Netzteil und verringern Sie im Batteriebetrieb die Bildschirmhelligkeit.",
+]
+
+[rule."battery.charge_held"]
+title = "Die Batterie wird nicht voll geladen"
+problem = "Die Batterie hört absichtlich vor dem Vollladen auf: Eine Ladegrenze oder „Optimiertes Laden der Batterie“ hält sie bei etwa 80 %, damit sie länger hält."
+steps = [
+  "Um die Batterie einmalig voll zu laden, klicken Sie in der Menüleiste auf das Batteriesymbol und wählen Sie „Jetzt vollständig laden“ (falls vorhanden).",
+  "Um die Ladegrenze dauerhaft zu ändern, öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Batterie“, dann auf die Infotaste neben „Batteriezustand“, und ändern Sie „Ladegrenze“ oder schalten Sie „Optimiertes Laden der Batterie“ aus.",
+]
+
+[rule."battery.weak_charger"]
+title = "Ihr Netzteil ist zu schwach für diesen Mac"
+problem = "Das Netzteil kann dem Mac nicht genug Strom liefern, daher lädt die Batterie nicht oder wird sogar am Netzteil leerer."
+steps = [
+  "Verwenden Sie das Netzteil, das mit dem Mac geliefert wurde, oder eines mit mindestens so viel Watt, direkt am Mac angeschlossen (nicht über einen Hub oder einen Monitor).",
+  "Beenden Sie Apps, die Sie nicht brauchen, während der Mac lädt.",
+]
+
+[rule."battery.not_charging"]
+title = "Die Batterie lädt nicht"
+problem = "Der Mac hängt am Netzteil, aber die Batterie lädt nicht. Autoheal kann keine Hardware reparieren."
+steps = [
+  "Prüfen Sie das Netzteil: Stecken Sie das Kabel fest in die Steckdose und in den Mac, und probieren Sie eine andere Steckdose und einen anderen Anschluss am Mac.",
+  "Schalten Sie den Mac aus, lassen Sie ihn eine Minute am Netzteil und schalten Sie ihn wieder ein.",
+  "Wenn die Batterie immer noch nicht lädt, lassen Sie Netzteil und Batterie von Apple oder einem autorisierten Apple Service-Partner prüfen.",
+]
+
+[rule."battery.low_power_always"]
+ask = "Der Stromsparmodus ist so eingestellt, dass er immer an ist, auch am Netzteil, und bremst den Mac. Nur noch im Batteriebetrieb einschalten?"
+title = "Der Stromsparmodus ist dauerhaft an"
+problem = "Der Stromsparmodus ist so eingestellt, dass er immer an ist, auch am Netzteil, und bremst den Mac ohne Grund."
+fixed = "Der Stromsparmodus schaltet sich jetzt nur im Batteriebetrieb ein, nicht mehr am Netzteil."
+resolved = "Der Stromsparmodus war dauerhaft an · jetzt nur im Batteriebetrieb"
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Batterie“ und stellen Sie den Stromsparmodus auf „Nur bei Batteriebetrieb“."]

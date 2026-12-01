@@ -1,0 +1,94 @@
+# Printing (category "printer"). Probes: crates/core/src/win/printer.rs, decisions in crates/core/src/winlogic.rs.
+# Lab faults: lab/cat.ps1. Only the printers in use (the user's default, and any with documents waiting) are judged
+# and changed; `{name}` is that printer.
+healthy = "The printer is ready to print"
+healthy_tips = [
+  "If nothing prints, check that the printer is switched on.",
+  "Make sure the printer has paper and ink.",
+]
+
+[[rule]]
+id = "printer.spooler_stopped"
+title = "The printing service is off"
+fixes = ["start_spooler"]
+problem = "The Windows printing service is switched off, so nothing can be printed."
+fixed = "I switched the Windows printing service back on."
+resolved = "The printing service was off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "printer.none"
+title = "No printer is set up"
+problem = "No printer is set up on this computer."
+steps = ["Turn the printer on and connect it (cable, or the same WiFi as the computer).", "Open {ui:settings} Settings, then {ui:bluetooth} Bluetooth & devices, then Printers & scanners, and choose \"Add device\"."]
+
+[[rule]]
+id = "printer.paused"
+title = "Your printer is paused"
+fixes = ["resume_printer"]
+problem = "The printer \"{name}\" is paused, so documents wait and never print."
+fixed = "I resumed the printer \"{name}\", so waiting documents print now."
+resolved = "The printer \"{name}\" was paused · resumed"
+
+# The printer in use is switched off or out of reach: said, never "fixed" by turning "Use printer offline" off. With
+# other printers set up, the user may pick one of them instead.
+[[rule]]
+id = "printer.off"
+title = "Your printer is switched off"
+status = "needs_user"
+fixes = ["choose_default_printer"]
+problem = "The printer \"{name}\" is switched off or can't be reached, so documents can't get to it."
+fixed = "Documents now go to the printer you chose."
+resolved = "The printer \"{name}\" is switched off · another printer chosen"
+steps = ["Switch the printer \"{name}\" on and wait until it is ready.", "Check the printer's cable, or that the printer is on the same WiFi as the computer."]
+
+[[rule]]
+id = "printer.offline"
+title = "Your printer is set to offline"
+fixes = ["printer_online"]
+problem = "Windows is set to \"Use printer offline\" for \"{name}\", so it keeps documents instead of sending them to the printer."
+fixed = "I switched the printer \"{name}\" back online, so documents go to it again."
+resolved = "The printer \"{name}\" was set to offline · set back online"
+
+[[rule]]
+id = "printer.stuck_jobs"
+title = "A document is stuck in the print queue"
+fixes = ["clear_stuck_jobs"]
+problem = "A document is stuck in the print queue and blocks everything after it."
+fixed = "I removed the stuck document from the queue. Please print it again."
+resolved = "A document was stuck in the print queue · removed"
+steps = ["Turn the printer off, wait 10 seconds and turn it on again.", "Then print the document again."]
+
+[[rule]]
+id = "printer.default_wrong"
+title = "Documents go to the wrong printer"
+fixes = ["set_default_printer"]
+problem = "Documents are going to a \"save as file\" printer instead of your real printer."
+fixed = "I made your real printer the default again, and stopped Windows from changing it by itself."
+resolved = "Documents went to the wrong printer · real printer made default"
+steps = ["Open {ui:settings} Settings, then {ui:bluetooth} Bluetooth & devices, then Printers & scanners, pick your printer and choose \"Set as default\"."]
+
+# Two or more real printers (virtual ones such as Microsoft Print to PDF never count) and the user asked to use another
+# one: "Use a different printer" on a healthy result, or the AI's choose_default_printer. Never asked by itself while
+# the default printer works.
+[[rule]]
+id = "printer.choose"
+title = "Several printers are set up"
+status = "needs_user"
+fixes = ["choose_default_printer"]
+problem = "The printer is ready. Documents go to \"{name}\"."
+fixed = "Documents now go to the printer you chose."
+resolved = "Documents went to \"{name}\" · the printer you chose is the default now"
+steps = ["To pick the printer yourself: open {ui:settings} Settings, then {ui:bluetooth} Bluetooth & devices, then Printers & scanners, pick the printer and choose \"Set as default\"."]
+
+# Two or more real printers and the default is none of them (nothing set, a "save as file" printer, or a removed one):
+# asked straight away. With one real printer, printer.default_wrong sets it by itself.
+[[rule]]
+id = "printer.no_default"
+title = "No printer is chosen for your documents"
+status = "needs_user"
+fixes = ["choose_default_printer"]
+problem = "Documents don't go to any of your printers."
+fixed = "Documents now go to the printer you chose."
+resolved = "No printer was chosen for documents · the printer you chose is the default now"
+steps = ["To pick the printer yourself: open {ui:settings} Settings, then {ui:bluetooth} Bluetooth & devices, then Printers & scanners, pick the printer and choose \"Set as default\"."]

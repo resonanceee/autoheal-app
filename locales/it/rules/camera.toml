@@ -1,0 +1,86 @@
+# Italian texts of rules/camera.toml. Machine-translated: needs native review.
+
+healthy = "La fotocamera è attiva e le app possono usarla"
+healthy_tips = [
+  "Se nelle chiamate ancora non ti vedono, controlla che l'app abbia scelto la fotocamera giusta nelle sue impostazioni.",
+  "Controlla che niente copra l'obiettivo. Alcuni portatili hanno un piccolo sportellino scorrevole sopra.",
+]
+
+[rule."camera.missing"]
+title = "Windows non trova la fotocamera"
+problem = "Windows non trova una fotocamera."
+fixed = "Windows ha ritrovato la fotocamera."
+resolved = "Windows non trovava la fotocamera · ritrovata"
+steps = [
+  "Alcuni portatili hanno un tasto per la fotocamera (spesso con il disegno di una fotocamera, su F8 o F10) o un piccolo interruttore o sportellino vicino all'obiettivo: premi il tasto, da solo o insieme al tasto Fn, oppure apri lo sportellino.",
+  "Se è una fotocamera USB, staccala e collegala a un'altra porta USB.",
+  "Se la fotocamera manca ancora, potrebbe essere disattivata nella schermata di configurazione del computer (BIOS). Chiedi al negozio o all'assistenza del produttore del computer di riattivarla lì.",
+]
+
+[rule."camera.disabled"]
+title = "La fotocamera è disattivata"
+problem = "La fotocamera è disattivata in Windows, quindi le app non possono usarla."
+fixed = "Ho riattivato la fotocamera."
+resolved = "La fotocamera era disattivata · riattivata"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."camera.driver_problem"]
+title = "Il driver della fotocamera non funziona"
+problem = "Il driver della fotocamera non funziona, quindi le app non possono usare la fotocamera."
+fixed = "Ho rimesso in funzione il driver della fotocamera."
+resolved = "Il driver della fotocamera non funzionava · riparato"
+steps = [
+  "Riavvia il computer.",
+  "Se la fotocamera ancora non funziona, cerca il driver della fotocamera sul sito di assistenza del produttore del computer.",
+]
+
+[rule."camera.blocked"]
+title = "Le app non possono usare la fotocamera"
+problem = "Le impostazioni di privacy di Windows impediscono alle app di usare la fotocamera."
+fixed = "Ho permesso di nuovo alle app di usare la fotocamera."
+resolved = "Le app non potevano usare la fotocamera · di nuovo permesso"
+steps = [
+  "Premi il tasto Windows, scrivi \"privacy fotocamera\" e premi Invio.",
+  "Attiva \"Accesso alla fotocamera\", \"Consenti alle app di accedere alla fotocamera\" e \"Consenti alle app desktop di accedere alla fotocamera\".",
+]
+
+[rule."camera.in_use"]
+title = "Un'altra app sta usando la fotocamera"
+problem = "Un'altra app sta usando la fotocamera, quindi l'app che vuoi usare non può averla."
+fixed = "Ho chiuso l'app che occupava la fotocamera."
+resolved = "Un'altra app occupava la fotocamera · app chiusa"
+steps = [
+  "Chiudi l'altra app che usa la fotocamera (per esempio un'altra videochiamata o l'app Fotocamera), poi riprova.",
+]
+
+[rule."camera.browser_camera_off_for_all_sites"]
+title = "{browser} blocca la fotocamera per tutti i siti"
+problem = "{browser} è impostato in modo che nessun sito possa usare la fotocamera, quindi nelle chiamate sul web non ti vedono."
+fixed = "Ho rimesso {browser} in modo che chieda prima che un sito usi la fotocamera. Quando la chiamata lo chiede, scegli Consenti."
+resolved = "{browser} bloccava la fotocamera per tutti i siti · di nuovo chiede il permesso"
+steps = [
+  "In {browser}, apri Impostazioni e cerca \"camera\".",
+  "Scegli \"I siti possono chiedere di usare la videocamera\" (in Firefox: Permessi, Fotocamera, Impostazioni, poi togli la spunta a \"Blocca nuove richieste\").",
+  "Ricarica la pagina della chiamata.",
+]
+
+[rule."camera.site_camera_blocked"]
+title = "{site} non può usare la fotocamera"
+problem = "{browser} è impostato per bloccare la fotocamera su {site}, quindi nella chiamata non ti vedono."
+fixed = "Ho tolto il blocco in {browser}. La prossima volta che {site} chiede di usare la fotocamera, scegli Consenti."
+resolved = "{browser} bloccava la fotocamera su {site} · blocco tolto"
+steps = [
+  "Apri {site} in {browser}.",
+  "Nella chiamata, fai clic sull'icona della fotocamera con un segno rosso, oppure sulla {ui:site_lock} piccola icona subito a sinistra dell'indirizzo web (un lucchetto o due cursori), trova Videocamera (in Firefox: Fotocamera) e impostala su Consenti (in Firefox, fai clic sulla × accanto a Bloccato).",
+  "Ricarica la pagina e rientra nella chiamata.",
+]
+
+[rule."camera.browser_camera_policy"]
+title = "{browser} non può usare la fotocamera"
+problem = "Un'impostazione messa su questo computer da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare la fotocamera. Autoheal non cambia queste impostazioni."
+steps = [
+  "Chiedi a chi gestisce questo computer di consentire la fotocamera in {browser}.",
+  "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
+]

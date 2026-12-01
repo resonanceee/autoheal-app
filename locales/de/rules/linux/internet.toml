@@ -1,0 +1,216 @@
+# German texts of rules/linux/internet.toml. Machine-translated: needs native review.
+
+healthy = "Ihr Internet funktioniert"
+healthy_tips = [
+    "Wenn nur eine Website nicht geht, laden Sie sie neu oder versuchen Sie eine andere: Das Problem kann bei dieser Website liegen.",
+    "Wenn Seiten über WLAN langsam laden, gehen Sie näher an den Router.",
+    "Wenn das Internet trotzdem nicht geht, starten Sie den Computer neu.",
+]
+
+[rule."device.missing"]
+problem = "Der Computer findet seine Netzwerk-Hardware nicht."
+fixed = "Ich habe dafür gesorgt, dass der Computer die Netzwerk-Hardware wiederfindet."
+steps = [
+  "Starten Sie den Computer neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per USB-Kabel und schalten Sie in den Handy-Einstellungen „USB-Tethering“ ein.",
+]
+
+[rule."device.no_driver"]
+problem = "Der WLAN-Treiber (die Software, die die WLAN-Hardware steuert) ist nicht geladen."
+fixed = "Ich habe den WLAN-Treiber geladen."
+steps = [
+  "Starten Sie den Computer neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per USB-Kabel und schalten Sie in den Handy-Einstellungen „USB-Tethering“ ein.",
+]
+
+[rule."wlan.radio_hw_off"]
+problem = "Das WLAN ist mit einer Taste oder einem Schalter am Computer selbst ausgeschaltet."
+steps = [
+  "Drücken Sie die WLAN-Taste auf der Tastatur (sie zeigt oft eine Antenne oder ein Flugzeug) oder schieben Sie den WLAN-Schalter an der Seite des Computers um.",
+  "Starten Sie Autoheal dann noch einmal.",
+]
+
+[rule."wlan.radio_off"]
+problem = "Das WLAN ist ausgeschaltet."
+fixed = "Ich habe das WLAN wieder eingeschaltet."
+steps = ["Öffnen Sie das {ui:system_menu} Netzwerkmenü (meist in einer Ecke oben oder unten auf dem Bildschirm) und schalten Sie das {ui:wifi} WLAN ein."]
+
+[rule."net.manager_stopped"]
+problem = "Der Teil des Systems, der das Netzwerk steuert (NetworkManager), ist angehalten."
+fixed = "Ich habe den Teil des Systems, der das Netzwerk steuert, wieder gestartet."
+steps = ["Starten Sie den Computer neu."]
+
+[rule."adapter.disabled"]
+problem = "Die Netzwerkverbindung ist ausgeschaltet."
+fixed = "Ich habe die Netzwerkverbindung wieder eingeschaltet."
+
+[rule."net.unmanaged"]
+problem = "Der Netzwerkdienst ist so eingestellt, dass er diese Netzwerkverbindung nicht verwaltet."
+fixed = "Ich habe den Netzwerkdienst diese Verbindung wieder verwalten lassen."
+
+[rule."link.no_carrier"]
+wait = "Warten auf die Kabelverbindung…"
+problem = "Es ist kein Netzwerkkabel eingesteckt, oder das andere Ende ist ausgeschaltet."
+steps = [
+  "Prüfen Sie, ob das Netzwerkkabel an beiden Enden fest eingesteckt ist.",
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+]
+
+[rule."fw.outbound_block"]
+problem = "Eine Firewall-Einstellung sperrt das Internet."
+fixed = "Ich habe die Firewall-Einstellung ausgeschaltet, die das Internet gesperrt hat."
+
+[rule."proxy.dead"]
+ask = "Webseiten laufen über einen Proxy (einen Zwischenserver), der nicht funktioniert. Den Proxy ausschalten?"
+problem = "Webseiten werden über einen Proxy (einen Zwischenserver) geleitet, der nicht funktioniert."
+fixed = "Ich habe die defekte Proxy-Einstellung ausgeschaltet."
+steps = ["Melden Sie sich ab und wieder an und versuchen Sie es dann erneut."]
+
+[rule."wlan.autoconnect_off"]
+problem = "Ihr WLAN-Netzwerk ist gespeichert, aber so eingestellt, dass es sich nicht von selbst verbindet."
+fixed = "Ich habe Ihr WLAN-Netzwerk auf automatisches Verbinden gestellt und die Verbindung hergestellt."
+
+[rule."net.autoconnect_off"]
+problem = "Ihre Kabelverbindung ist gespeichert, aber so eingestellt, dass sie sich nicht von selbst verbindet."
+fixed = "Ich habe Ihre Kabelverbindung auf automatisches Verbinden gestellt und die Verbindung hergestellt."
+
+[rule."net.not_connected"]
+problem = "Der Computer nutzt seine Kabel-Netzwerkverbindung nicht."
+fixed = "Ich habe die Kabel-Netzwerkverbindung wieder hergestellt."
+
+[rule."wlan.not_connected"]
+problem = "Der Computer ist nicht mit Ihrem WLAN verbunden, obwohl es in der Nähe ist."
+fixed = "Ich habe die Verbindung zu Ihrem WLAN-Netzwerk hergestellt."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."wlan.no_profile"]
+wait = "Warten, bis das WLAN wieder verbunden ist…"
+problem = "Dieser Computer hat keine gespeicherten Einstellungen für Ihr WLAN-Netzwerk."
+fixed = "Ich habe die Verbindung zu Ihrem WLAN-Netzwerk hergestellt."
+steps = [
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+  "Öffnen Sie das {ui:system_menu} Netzwerkmenü (meist in einer Ecke oben oder unten auf dem Bildschirm) und wählen Sie Ihr WLAN-Netzwerk.",
+]
+
+[rule."wlan.ssid_absent"]
+wait = "Warten, bis das WLAN wieder verbunden ist…"
+problem = "Das WLAN-Netzwerk, das dieser Computer kennt, ist nicht in Reichweite. Mit dem Computer ist alles in Ordnung."
+steps = [
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+  "Gehen Sie näher an den Router heran.",
+  "Wenn Sie einen neuen Router haben, öffnen Sie das {ui:system_menu} Netzwerkmenü und wählen Sie sein WLAN-Netzwerk.",
+]
+
+[rule."ip.static_bad"]
+problem = "Für die Netzwerkverbindung ist eine falsche feste Netzwerkadresse eingestellt."
+fixed = "Ich habe die Netzwerkverbindung so eingestellt, dass sie ihre Adresse automatisch bezieht."
+
+[rule."ip.dhcp_failed"]
+wait = "Warten, bis das Internet wieder da ist…"
+problem = "Der Router gibt diesem Computer keine Netzwerkadresse."
+fixed = "Der Router hat diesem Computer eine Netzwerkadresse gegeben."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."ip.gateway_unreachable"]
+wait = "Warten, bis das Internet wieder da ist…"
+problem = "Der Computer ist verbunden, aber der Router antwortet nicht. Mit dem Computer ist alles in Ordnung."
+fixed = "Der Router antwortet wieder."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."ip.route_hijack"]
+problem = "Eine Netzwerkeinstellung schickt den Internetverkehr in eine Sackgasse."
+fixed = "Ich habe die Netzwerkeinstellung entfernt, die den Internetverkehr in eine Sackgasse geschickt hat."
+
+[rule."dns.unreachable"]
+ask = "Die von Hand eingetragenen DNS-Server auf diesem Computer antworten nicht, deshalb öffnen sich keine Webseiten. Durch funktionierende ersetzen?"
+wait = "Warten, bis das Internet wieder da ist…"
+problem = "Der Dienst, der Webseitennamen in Adressen übersetzt (DNS), antwortet nicht."
+fixed = "Ich habe repariert, wie der Computer Webseitennamen nachschlägt (DNS)."
+
+[rule."dns.hosts_hijack"]
+problem = "Eine versteckte Einstellungsdatei schickt wichtige Webseiten an die falsche Stelle."
+fixed = "Ich habe die Zeilen entfernt, die Webseiten an die falsche Stelle geschickt haben (eine Kopie der Datei wurde aufbewahrt)."
+
+[rule."internet.captive_portal"]
+problem = "Dieses Netzwerk verlangt, dass Sie sich zuerst auf einer Webseite anmelden oder Bedingungen akzeptieren."
+steps = ["Öffnen Sie Ihren Browser. Es sollte eine Seite erscheinen, auf der Sie sich anmelden oder die Bedingungen akzeptieren."]
+
+[rule."internet.captive_portal_url"]
+problem = "Dieses Netzwerk verlangt, dass Sie sich zuerst auf einer Webseite anmelden oder Bedingungen akzeptieren."
+steps = [
+  "Öffnen Sie Ihren Browser. Es sollte eine Seite erscheinen, auf der Sie sich anmelden oder die Bedingungen akzeptieren.",
+  "Wenn keine Seite erscheint, geben Sie diese Adresse im Browser ein: {portal_url}",
+]
+
+[rule."internet.unreachable"]
+wait = "Warten, bis das Internet wieder da ist…"
+problem = "Ihr Netzwerk und Ihr Router funktionieren, aber das Internet hinter dem Router ist ausgefallen. Mit dem Computer ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn das Internet dann immer noch nicht geht, hat vielleicht Ihr Internetanbieter ein Problem. Sehen Sie auf seiner Störungsseite nach oder rufen Sie ihn vom Handy aus an.",
+]
+
+[rule."dns.router_failed"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Der Router kann Webseitennamen nicht nachschlagen"
+problem = "Der Dienst des Routers, der Webseitennamen in Adressen umwandelt (DNS), antwortet nicht, andere im Internet aber schon."
+fixed = "Ich habe repariert, wie der Computer Webseitennamen nachschlägt (DNS)."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."router.wan_down"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Ihr Router hat seine Internetleitung verloren"
+problem = "Der Router meldet, dass seine Verbindung zum Internetanbieter unterbrochen ist. Mit dem Computer und dem Netzwerk ist alles in Ordnung."
+steps = [
+  "Prüfen Sie, ob das Kabel vom Router zur Wanddose (Telefonleitung oder Glasfaser) an beiden Enden fest steckt.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn die Internet-Leuchte am Router aus oder rot bleibt, rufen Sie Ihren Internetanbieter vom Handy aus an: Die Leitung ist vielleicht gestört.",
+]
+
+[rule."router.upstream_down"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Ihr Internetanbieter lässt nichts durch"
+problem = "Der Router ist mit dem Internetanbieter verbunden, aber dahinter antwortet nichts. Mit dem Computer und dem Router ist alles in Ordnung."
+steps = [
+  "Warten Sie ein paar Minuten: Der Anbieter behebt die Störung vielleicht schon.",
+  "Sehen Sie auf der Störungsseite Ihres Anbieters nach oder rufen Sie ihn vom Handy aus an.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."router.unresponsive"]
+wait = "Warten, bis das Internet wieder da ist…"
+title = "Ihr Router reagiert nicht mehr"
+problem = "Der Router ist im Netzwerk, reagiert aber nicht, deshalb kommt nichts durch. Mit dem Computer ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn der Router oft nicht mehr reagiert, wird er vielleicht zu heiß oder ist defekt: Bitten Sie Ihren Internetanbieter, ihn zu prüfen oder zu ersetzen.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Das WLAN-Signal ist hier schwach"
+problem = "Das WLAN-Signal des Routers ist dort, wo dieser Computer steht, schwach, deshalb kann das Internet langsam sein oder abbrechen."
+steps = [
+  "Gehen Sie näher an den Router, oder stellen Sie den Router höher an eine offene Stelle, weg von dicken Wänden und Metall.",
+  "In einer großen Wohnung bringt ein WLAN-Verstärker oder ein Mesh-System das Signal weiter.",
+]
+
+[rule."wlan.crowded_channel"]
+title = "Viele WLANs teilen sich Ihren Kanal"
+problem = "Viele WLANs in der Nähe nutzen denselben Funkkanal wie Ihres und bremsen sich gegenseitig aus."
+steps = [
+  "Wenn der Router ein zweites WLAN anbietet (oft mit \"5G\" oder \"5GHz\" im Namen), nutzen Sie es in der Nähe des Routers: Es ist viel weniger überlaufen.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."router.double_nat"]
+title = "Zwei Router sind hintereinander geschaltet"
+problem = "Ihr Internet funktioniert, läuft aber über zwei Router hintereinander (doppeltes NAT). Onlinespiele, Videoanrufe und der Zugriff von außen auf Geräte zu Hause können Probleme haben."
+steps = [
+  "Wenn Sie hinter dem Router des Anbieters einen eigenen Router angeschlossen haben, stellen Sie einen davon auf Bridge- oder Access-Point-Modus (siehe Handbuch), oder bitten Sie Ihren Anbieter darum.",
+  "Wenn alles funktioniert, was Sie nutzen, können Sie die beiden Router so lassen.",
+]
+
+[rule."internet.nm_check_blocked"]
+title = "Das Netzwerksymbol zeigt ein Fragezeichen"
+problem = "Das Fragezeichen am Netzwerksymbol kommt von der eigenen Internetprüfung des Computers, die dieses Netzwerk blockiert. Ihr Internet funktioniert."
+steps = ["Sie müssen nichts tun. Das Fragezeichen kann bleiben, solange Sie dieses Netzwerk nutzen."]

@@ -1,0 +1,115 @@
+# Italian texts of rules/linux/audio.toml. Machine-translated: needs native review.
+
+healthy = "Audio e microfono funzionano"
+healthy_tips = [
+  "Se un'app non ha audio, controlla il volume dentro quell'app.",
+  "Se l'audio esce dagli altoparlanti o dalle cuffie sbagliati, apri {ui:settings} Impostazioni, poi {ui:sound} Audio, e scegli quelli giusti in Uscita.",
+  "Se gli altri non ti sentono, apri {ui:settings} Impostazioni, poi {ui:sound} Audio, e scegli il microfono giusto in Ingresso.",
+]
+
+[rule."audio.no_sound_card"]
+title = "Il computer non trova la scheda audio"
+problem = "Il computer non trova nessuna scheda audio, quindi non ci sono né audio né microfono. Di solito il suo driver non si è caricato."
+steps = [
+  "Riavvia il computer.",
+  "Se l'audio manca ancora, collega delle cuffie USB o Bluetooth, oppure chiedi a chi si occupa di questo computer di controllare il driver audio.",
+]
+
+[rule."audio.service_stopped"]
+title = "Il servizio audio è spento"
+problem = "Il servizio audio del tuo account si è fermato, quindi i programmi non possono riprodurre né registrare suoni."
+fixed = "Ho riavviato il servizio audio."
+resolved = "Il servizio audio era spento · riavviato"
+steps = [
+  "Esci e accedi di nuovo, oppure riavvia il computer.",
+]
+
+[rule."audio.no_speaker"]
+title = "Nessun altoparlante o cuffia trovati"
+problem = "Il computer non trova altoparlanti o cuffie funzionanti."
+steps = [
+  "Ricollega gli altoparlanti o le cuffie (oppure accendili, se sono senza fili).",
+  "Se usi gli altoparlanti del monitor, controlla che il suo cavo sia collegato.",
+  "Poi apri {ui:settings} Impostazioni, {ui:sound} Audio, e scegli i tuoi altoparlanti o le cuffie in Uscita.",
+]
+
+[rule."audio.wrong_output"]
+title = "L'audio va all'uscita sbagliata"
+problem = "L'audio va a un'uscita che non può riprodurlo (una scollegata o un'uscita fittizia), mentre {name} è disponibile."
+fixed = "Ho mandato l'audio a {name}."
+resolved = "L'audio andava all'uscita sbagliata · passato a {name}"
+steps = [
+  "Apri {ui:settings} Impostazioni, {ui:sound} Audio, e scegli i tuoi altoparlanti o le tue cuffie in Uscita.",
+]
+
+[rule."audio.speaker_muted"]
+title = "L'audio è disattivato"
+problem = "L'audio è disattivato."
+fixed = "Ho riattivato l'audio."
+resolved = "L'audio era disattivato · riattivato"
+
+[rule."audio.speaker_volume_low"]
+title = "Il volume è al minimo"
+problem = "Il volume è abbassato del tutto."
+fixed = "Ho rialzato il volume."
+resolved = "Il volume era al minimo · rialzato"
+
+[rule."audio.no_mic"]
+title = "Nessun microfono trovato"
+problem = "Il computer non trova un microfono funzionante."
+steps = [
+  "Ricollega le cuffie con microfono o il microfono (oppure accendilo, se è senza fili).",
+  "Poi apri {ui:settings} Impostazioni, {ui:sound} Audio, scegli il microfono in Ingresso e riavvia la chiamata.",
+]
+
+[rule."audio.mic_muted"]
+title = "Il microfono è disattivato"
+problem = "Il microfono è disattivato, quindi nelle chiamate non ti sentono."
+fixed = "Ho riattivato il microfono, ora ti sentono di nuovo."
+resolved = "Il microfono era disattivato · riattivato"
+
+[rule."audio.mic_volume_low"]
+title = "Il microfono è al minimo"
+problem = "Il microfono è abbassato del tutto, quindi nelle chiamate non ti sentono."
+fixed = "Ho rialzato il microfono, ora ti sentono di nuovo."
+resolved = "Il microfono era al minimo · rialzato"
+
+[rule."audio.mic_blocked"]
+title = "Le app non possono usare il microfono"
+problem = "Le impostazioni di privacy del desktop impediscono alle app di usare il microfono, quindi nelle chiamate non ti sentono."
+fixed = "Ho consentito di nuovo alle app di usare il microfono. Se l'app delle chiamate è aperta, riavviala."
+resolved = "Le app non potevano usare il microfono · consentito di nuovo"
+steps = [
+  "Apri {ui:settings} Impostazioni, poi Privacy, poi Microfono.",
+  "Attiva \"Accesso al microfono\".",
+]
+
+[rule."audio.browser_mic_off_for_all_sites"]
+title = "{browser} blocca il microfono per tutti i siti"
+problem = "{browser} è impostato in modo che nessun sito possa usare il microfono, quindi nelle chiamate sul web non ti sentono."
+fixed = "Ho reimpostato {browser} perché chieda prima che un sito usi il microfono. Quando la chiamata lo chiede, scegli Consenti."
+resolved = "{browser} bloccava il microfono per tutti i siti · torna a chiedere"
+steps = [
+  "In {browser}, apri Impostazioni e cerca \"microfono\".",
+  "Scegli \"I siti possono chiedere di usare il microfono\" (in Firefox: Permessi, Microfono, Impostazioni, poi togli la spunta da \"Blocca nuove richieste\").",
+  "Ricarica la pagina della chiamata.",
+]
+
+[rule."audio.site_mic_blocked"]
+title = "{site} non può usare il microfono"
+problem = "{browser} è impostato per bloccare il microfono su {site}, quindi nella chiamata non ti sentono."
+fixed = "Ho tolto il blocco in {browser}. La prossima volta che {site} chiede di usare il microfono, scegli Consenti."
+resolved = "{browser} bloccava il microfono su {site} · blocco tolto"
+steps = [
+  "Apri {site} in {browser}.",
+  "Fai clic sulla {ui:site_lock} piccola icona subito a sinistra dell'indirizzo web (un lucchetto o due cursori), trova Microfono e impostalo su Consenti (in Firefox, fai clic sulla × accanto a Bloccato).",
+  "Ricarica la pagina e rientra nella chiamata.",
+]
+
+[rule."audio.browser_mic_policy"]
+title = "{browser} non può usare il microfono"
+problem = "Un'impostazione messa su questo computer da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare il microfono. Autoheal non modifica queste impostazioni."
+steps = [
+  "Chiedi a chi gestisce questo computer di consentire il microfono in {browser}.",
+  "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
+]

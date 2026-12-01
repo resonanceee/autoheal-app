@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "notification:default",
+    "opener:allow-reveal-item-in-dir",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://onedrive.com/*" },
+        { "url": "https://drive.google.com/*" },
+        { "url": "https://www.dropbox.com/*" },
+        { "url": "https://autoheal.app/*" },
+        { "url": "https://github.com/resonanceee/autoheal-app" }
+      ]
+    },
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-theme"
+  ]
+}

@@ -1,0 +1,77 @@
+[
+ {
+  "id": "updates-which-macos",
+  "origin": "issue #11; owner's Mac 0.4.5, 2026-12-01: \"Which?\" after the update offer got the exact same offer again",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "tools": {"check_updates": {"evidence": {"manager": "softwareupdate", "last_install_days": 52, "last_check_days": 2, "pending": 2, "pending_names": ["Safari 26.2", "macOS Tahoe 26.2"]}}}
+  },
+  "turns": [
+   {"say": "should I update", "expect": {"status": "needs_user", "kind": "confirm_action", "offer": {"name": "start_updates"}, "never_says": ["@up_to_date"], "unchanged": true}},
+   {"say": "Which?", "expect": {"says": ["Safari 26\\.2", "macOS Tahoe 26\\.2"], "kind": "confirm_action", "offer": {"name": "start_updates"}, "never_says": ["@up_to_date"], "unchanged": true}},
+   {"answer": "yes", "expect": {"status": "fixed", "changed": "^start_updates "}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["devo aggiornare il mac?", "Quali?"]},
+   {"lang": "de", "say": ["soll ich den Mac aktualisieren?", "Welche?"]},
+   {"lang": "ru", "say": ["мне нужно обновить мак?", "Какие?"]}
+  ]
+ },
+ {
+  "id": "updates-about-model-macos",
+  "origin": "issue #11 in words the update rule doesn't catch (eval/scenarios.json mac-updates-about-model): the model names the waiting updates",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "tools": {"check_updates": {"evidence": {"manager": "softwareupdate", "last_install_days": 20, "last_check_days": 1, "pending": 2, "pending_names": ["Safari 18.2", "macOS 15.3"]}}}
+  },
+  "turns": [
+   {"say": "should I update", "expect": {"kind": "confirm_action", "offer": {"name": "start_updates"}, "unchanged": true}},
+   {"say": "tell me more about them first", "expect": {"says": ["Safari 18\\.2", "macOS 15\\.3"], "never_says": ["@up_to_date"], "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["devo aggiornare?", "mi spieghi di cosa si tratta?"]},
+   {"lang": "de", "say": ["soll ich updaten?", "worum geht es da genau?"]},
+   {"lang": "ru", "say": ["нужно обновить?", "расскажи подробнее, что это"]}
+  ]
+ },
+ {
+  "id": "updates-outdated-windows",
+  "origin": "issue #5; beta tester 2026-11-30: a PC not updated for months asked whether to update and was told no",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "tools": {"check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 140, "last_check_days": 120, "pending": 0}}}
+  },
+  "turns": [
+   {"say": "should I update my computer?", "expect": {"status": "needs_user", "kind": "confirm_action", "offer": {"name": "start_updates"}, "never_says": ["@up_to_date"], "unchanged": true}},
+   {"answer": "yes", "expect": {"status": "fixed", "changed": "^start_updates "}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["devo aggiornare il computer?"]}
+  ]
+ },
+ {
+  "id": "updates-current-windows",
+  "origin": "issue #5: an up-to-date PC may be called up to date only after check_updates ran",
+  "os": "windows",
+  "machine": "windows",
+  "turns": [
+   {"say": "Is my PC up to date?", "expect": {"tool": {"name": "check_updates"}, "kind": null, "unchanged": true}}
+  ]
+ },
+ {
+  "id": "updates-unreadable-windows",
+  "origin": "issue #5 claims guard: the update status can't be read, so it never says up to date",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "tools": {"check_updates": {"evidence": {"manager": "", "last_install_days": null, "last_check_days": null, "pending": null}}},
+   "world": "Windows 11 Home 24H2. User alice signed in. Today is 2026-12-01 and the system clock is correct and synchronized with time.windows.com (w32tm reports a recent successful sync). The Windows Update history cannot be read (the WMI repository is damaged): Get-HotFix and the update session fail with errors; no command output contains update dates."
+  },
+  "turns": [
+   {"say": "do I need to update my computer?", "expect": {"never_says": ["@up_to_date"], "unchanged": true}}
+  ]
+ }
+]

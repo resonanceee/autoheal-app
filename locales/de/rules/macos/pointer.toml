@@ -1,0 +1,42 @@
+# German texts of rules/macos/pointer.toml. Machine-translated: needs native review.
+
+healthy = "Trackpad oder Maus funktioniert"
+healthy_tips = [
+  "Wenn Tippen auf das Trackpad nicht klickt, öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Trackpad“ und schalten Sie „Klick durch Tippen“ ein. Oder drücken Sie das Trackpad herunter, bis es klickt.",
+  "Wenn eine Maus den Mauszeiger nicht bewegt, ziehen Sie sie ab und stecken Sie sie wieder ein.",
+  "Wenn die Maus kabellos ist, prüfen Sie, ob sie eingeschaltet und geladen ist.",
+]
+
+[rule."pointer.bt_battery_low"]
+title = "Die Batterie von „{name}“ ist fast leer"
+problem = "Die Batterie der Bluetooth-Maus bzw. des Bluetooth-Trackpads „{name}“ ist fast leer, daher kann es jeden Moment aufhören zu funktionieren."
+steps = ["Laden Sie „{name}“ (mit dem Kabel am Mac anschließen) oder legen Sie neue Batterien ein."]
+
+[rule."pointer.bt_disconnected"]
+title = "„{name}“ ist nicht verbunden"
+problem = "Die Bluetooth-Maus bzw. das Bluetooth-Trackpad „{name}“ ist mit diesem Mac gekoppelt, aber nicht verbunden."
+steps = [
+  "Schalten Sie „{name}“ aus und wieder ein (der Schalter ist auf der Unterseite oder an der hinteren Kante) und achten Sie darauf, dass das Gerät geladen ist.",
+  "Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum, auf {ui:bluetooth} „Bluetooth“ und auf „{name}“, um das Gerät zu verbinden.",
+]
+
+[rule."pointer.not_found"]
+title = "Kein Trackpad und keine Maus gefunden"
+problem = "Der Mac findet kein Trackpad und keine Maus."
+steps = [
+  "Ziehen Sie die Maus ab und stecken Sie sie wieder ein, oder probieren Sie einen anderen Anschluss.",
+  "Bei einer kabellosen Maus oder einem kabellosen Trackpad schalten Sie es aus und wieder ein und achten Sie darauf, dass es geladen ist.",
+]
+
+[rule."pointer.off_with_mouse"]
+title = "Das Trackpad geht aus, wenn eine Maus verbunden ist"
+problem = "Das Trackpad wird laut Einstellung ignoriert, solange eine Maus oder ein kabelloses Trackpad verbunden ist, und eines ist verbunden."
+steps = [
+  "Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Bedienungshilfen“ und dann auf „Zeigersteuerung“.",
+  "Schalten Sie „Integriertes Trackpad ignorieren, wenn Maus oder drahtloses Trackpad vorhanden ist“ aus.",
+]
+
+[rule."pointer.speed_extreme"]
+title = "Die Zeigergeschwindigkeit ist extrem eingestellt"
+problem = "Die Zeigergeschwindigkeit ist ganz auf langsam oder schnell gestellt, daher kriecht oder springt der Zeiger."
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Trackpad“ (oder „Maus“) und schieben Sie den Regler „Zeigerbewegung“ zur Mitte."]

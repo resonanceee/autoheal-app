@@ -1,0 +1,83 @@
+# Italian texts of rules/printer.toml. Machine-translated: needs native review.
+
+healthy = "La stampante è pronta a stampare"
+healthy_tips = [
+  "Se non viene stampato nulla, controlla che la stampante sia accesa.",
+  "Controlla che la stampante abbia carta e inchiostro.",
+]
+
+[rule."printer.spooler_stopped"]
+title = "Il servizio di stampa è spento"
+problem = "Il servizio di stampa di Windows è spento, quindi non si può stampare niente."
+fixed = "Ho riattivato il servizio di stampa di Windows."
+resolved = "Il servizio di stampa era spento · riattivato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."printer.none"]
+title = "Nessuna stampante configurata"
+problem = "Su questo computer non è configurata nessuna stampante."
+steps = [
+  "Accendi la stampante e collegala (con il cavo, o allo stesso Wi-Fi del computer).",
+  "Apri {ui:settings} Impostazioni, poi {ui:bluetooth} Bluetooth e dispositivi, poi Stampanti e scanner, e scegli \"Aggiungi dispositivo\".",
+]
+
+[rule."printer.paused"]
+title = "La stampante è in pausa"
+problem = "La stampante \"{name}\" è in pausa, quindi i documenti restano in attesa e non vengono mai stampati."
+fixed = "Ho fatto ripartire la stampante \"{name}\", così ora i documenti in attesa vengono stampati."
+resolved = "La stampante \"{name}\" era in pausa · ripartita"
+
+[rule."printer.offline"]
+title = "La stampante è impostata offline"
+problem = "Windows è impostato su \"Usa stampante non in linea\" per \"{name}\", quindi tiene i documenti invece di mandarli alla stampante."
+fixed = "Ho rimesso online la stampante \"{name}\", così i documenti le arrivano di nuovo."
+resolved = "La stampante \"{name}\" era impostata offline · rimessa online"
+
+[rule."printer.stuck_jobs"]
+title = "Un documento è bloccato nella coda di stampa"
+problem = "Un documento è bloccato nella coda di stampa e blocca tutti quelli dopo."
+fixed = "Ho tolto dalla coda il documento bloccato. Stampalo di nuovo."
+resolved = "Un documento era bloccato nella coda di stampa · tolto"
+steps = [
+  "Spegni la stampante, aspetta 10 secondi e riaccendila.",
+  "Poi stampa di nuovo il documento.",
+]
+
+[rule."printer.default_wrong"]
+title = "I documenti vanno alla stampante sbagliata"
+problem = "I documenti vanno a una stampante che \"salva su file\" invece che alla tua vera stampante."
+fixed = "Ho rimesso la tua vera stampante come predefinita e ho impedito a Windows di cambiarla da solo."
+resolved = "I documenti andavano alla stampante sbagliata · vera stampante resa predefinita"
+steps = [
+  "Apri {ui:settings} Impostazioni, poi {ui:bluetooth} Bluetooth e dispositivi, poi Stampanti e scanner, scegli la tua stampante e poi \"Imposta come predefinita\".",
+]
+
+[rule."printer.off"]
+title = "La stampante è spenta"
+problem = "La stampante \"{name}\" è spenta o non raggiungibile, quindi i documenti non le arrivano."
+fixed = "Ora i documenti vanno alla stampante che hai scelto."
+resolved = "La stampante \"{name}\" è spenta · scelta un'altra stampante"
+steps = [
+  "Accendi la stampante \"{name}\" e aspetta che sia pronta.",
+  "Controlla il cavo della stampante, o che la stampante sia collegata allo stesso Wi-Fi del computer.",
+]
+
+[rule."printer.choose"]
+title = "Sono configurate più stampanti"
+problem = "La stampante è pronta. I documenti vanno a \"{name}\"."
+fixed = "Ora i documenti vanno alla stampante che hai scelto."
+resolved = "I documenti andavano a \"{name}\" · ora la predefinita è la stampante che hai scelto"
+steps = [
+  "Per scegliere tu la stampante: apri {ui:settings} Impostazioni, poi {ui:bluetooth} Bluetooth e dispositivi, poi Stampanti e scanner, scegli la stampante e poi \"Imposta come predefinita\".",
+]
+
+[rule."printer.no_default"]
+title = "Nessuna stampante scelta per i documenti"
+problem = "I documenti non vanno a nessuna delle tue stampanti."
+fixed = "Ora i documenti vanno alla stampante che hai scelto."
+resolved = "Nessuna stampante era scelta per i documenti · ora la predefinita è la stampante che hai scelto"
+steps = [
+  "Per scegliere tu la stampante: apri {ui:settings} Impostazioni, poi {ui:bluetooth} Bluetooth e dispositivi, poi Stampanti e scanner, scegli la stampante e poi \"Imposta come predefinita\".",
+]

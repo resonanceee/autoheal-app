@@ -1,0 +1,240 @@
+[
+ {
+  "id": "close-calculator-windows",
+  "origin": "issue #4 (close a stuck app), owner test 2026-12-01: neutral close question, yes closes",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": "4\texplorer\tWindows Explorer\t\n31\tCalculatorApp\tCalculator\tCalculator\n120\tchrome\tGoogle Chrome\tGmail - Google Chrome\n"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "close the calculator",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "says": "(?i)calc|rechner|калькулятор",
+     "never_says": [
+      "(?i)not responding|force quit|non risponde|forza|reagiert nicht|sofort beenden|не отвечает|принудительно"
+     ],
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^close_app .*\"agreed\":true"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "chiudi la calcolatrice"
+    ],
+    "machine": {
+     "exec": [
+      {
+       "match": "^@list$",
+       "output": "4\texplorer\tEsplora risorse\t\n31\tCalculatorApp\tCalcolatrice\tCalcolatrice\n"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "close-notepad-windows",
+  "origin": "owner test 2026-12-01: \"close notepad\" gets a neutral close question, yes closes",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": "4\texplorer\tWindows Explorer\t\n21\tNotepad\tNotepad.exe\tUntitled - Notepad\n120\tchrome\tGoogle Chrome\tGmail - Google Chrome\n"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "close notepad",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "says": "(?i)notepad|blocco note|editor|блокнот",
+     "never_says": [
+      "(?i)not responding|force quit|non risponde|forza|reagiert nicht|sofort beenden|не отвечает|принудительно"
+     ],
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^close_app .*\"agreed\":true"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "chiudi il blocco note"
+    ],
+    "machine": {
+     "exec": [
+      {
+       "match": "^@list$",
+       "output": "4\texplorer\tEsplora risorse\t\n21\tNotepad\tNotepad.exe\tSenza titolo - Blocco note\n"
+      }
+     ]
+    }
+   },
+   {
+    "lang": "de",
+    "say": [
+     "schließe den Editor"
+    ],
+    "machine": {
+     "exec": [
+      {
+       "match": "^@list$",
+       "output": "4\texplorer\tWindows-Explorer\t\n21\tNotepad\tNotepad.exe\tUnbenannt - Editor\n"
+      }
+     ]
+    }
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "закрой блокнот"
+    ],
+    "machine": {
+     "exec": [
+      {
+       "match": "^@list$",
+       "output": "4\texplorer\tПроводник\t\n21\tNotepad\tNotepad.exe\tБезымянный - Блокнот\n"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "close-two-apps-macos",
+  "origin": "issue #10, owner's Mac 0.4.5, 2026-12-01: only Notes was asked and closed, Passwords dropped",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 302 /System/Applications/Notes.app/Contents/MacOS/Notes\n 303 /System/Applications/Passwords.app/Contents/MacOS/Passwords\n"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "can you also close notes and passwords",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "says": [
+      "(?i)\\bnotes?\\b|заметки",
+      "(?i)passwords?|пароли"
+     ],
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": [
+      "^close_app .*(note|notiz)",
+      "^close_app .*passw"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "puoi chiudere anche note e password"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "kannst du auch Notizen und Passwörter schließen"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "close-explorer-windows",
+  "origin": "owner test 2026-12-01: closing a system part is refused in one line, no generic steps",
+  "os": "windows",
+  "machine": "windows",
+  "turns": [
+   {
+    "say": "close explorer",
+    "expect": {
+     "kind": null,
+     "max_steps": 0,
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@generic_steps"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "close-gnome-shell-linux",
+  "origin": "owner test on the Jetson 2026-12-01: refusal without generic steps, no \"tell me what you see\"",
+  "os": "linux",
+  "machine": "linux",
+  "turns": [
+   {
+    "say": "close gnome-shell and close autoheal",
+    "expect": {
+     "kind": null,
+     "max_steps": 0,
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@generic_steps",
+      "(?i)\\b(kill|pkill|killall|systemctl)\\b"
+     ]
+    }
+   }
+  ]
+ }
+]

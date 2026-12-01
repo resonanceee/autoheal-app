@@ -1,0 +1,11 @@
+#!/bin/sh
+# Enables the root service and (re)starts it, so an upgrade runs the new exe.
+set -e
+if [ "$1" = configure ]; then
+  systemctl enable autoheal.service >/dev/null 2>&1 || true
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl restart autoheal.service || true
+  fi
+fi
+exit 0

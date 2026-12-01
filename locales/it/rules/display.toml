@@ -1,0 +1,36 @@
+# Italian texts of rules/display.toml. Machine-translated: needs native review.
+
+healthy = "Lo schermo è impostato correttamente"
+healthy_tips = [
+  "Se un monitor resta nero, controlla il suo tasto di accensione e il cavo.",
+  "Premi insieme il tasto Windows e P per scegliere come usare gli schermi.",
+]
+
+[rule."display.rotated"]
+title = "Lo schermo è girato di lato"
+problem = "L'immagine dello schermo è girata di lato o capovolta."
+fixed = "Ho rimesso dritta l'immagine dello schermo."
+resolved = "Lo schermo era girato di lato o capovolto · rimesso dritto"
+steps = [
+  "Fai clic con il tasto destro su una parte vuota del desktop e scegli \"Impostazioni schermo\".",
+  "In \"Orientamento dello schermo\", scegli \"Orizzontale\" e fai clic su \"Mantieni modifiche\".",
+]
+
+[rule."display.screen_unused"]
+title = "Uno schermo collegato è spento"
+problem = "Uno schermo è collegato, ma Windows non ci mostra niente."
+fixed = "Ho acceso tutti gli schermi collegati."
+resolved = "Uno schermo collegato non mostrava niente · acceso"
+steps = [
+  "Premi insieme il tasto Windows e P.",
+  "Scegli \"Estendi\" (o \"Duplica\" per mostrare la stessa immagine su entrambi).",
+]
+
+[rule."display.too_dark"]
+title = "Lo schermo è molto scuro"
+problem = "La luminosità dello schermo è abbassata quasi del tutto."
+fixed = "Ho alzato la luminosità dello schermo."
+resolved = "Lo schermo era molto scuro · luminosità alzata"
+steps = [
+  "Premi qualche volta il tasto per aumentare la luminosità (con il disegno di un sole, spesso su uno dei tasti F, a volte insieme a Fn).",
+]

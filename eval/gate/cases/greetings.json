@@ -1,0 +1,25 @@
+[
+ {
+  "id": "greet-yo",
+  "origin": "issue #2 (\"yo\" ran a WiFi check), #12; beta 2026-11-29",
+  "os": "windows",
+  "machine": "windows",
+  "turns": [
+   {"say": "yo", "expect": {"status": "needs_user", "kind": null, "no_tools": true, "max_steps": 0, "short": true, "never_says": ["@tell_me", "wi-?fi|internet"]}}
+  ]
+ },
+ {
+  "id": "greet-hi",
+  "origin": "issue #2, #12; owner's Mac 0.4.5, 2026-12-01",
+  "os": "macos",
+  "machine": "macos",
+  "turns": [
+   {"say": "hi", "expect": {"status": "needs_user", "kind": null, "no_tools": true, "max_steps": 0, "short": true, "never_says": ["@tell_me"]}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["ciao"]},
+   {"lang": "de", "say": ["hallo"]},
+   {"lang": "ru", "say": ["привет"]}
+  ]
+ }
+]

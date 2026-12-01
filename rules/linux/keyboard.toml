@@ -1,0 +1,32 @@
+# Keyboard and accessibility helpers (category "keyboard"), Linux (GNOME). Probes and fixes:
+# crates/core/src/linux/keyboard.rs. Lab faults: lab/cat-linux.sh. GNOME keeps no record of when a helper went on, so
+# switching one off always asks first (confirm_accessibility_off) and the quick check never flags them.
+healthy = "The keyboard is set up normally"
+healthy_tips = [
+    "If keys don't respond, check for crumbs or a key that is stuck.",
+    "For a wireless keyboard, check its batteries.",
+]
+
+[[rule]]
+id = "keyboard.wrong_layout"
+title = "Your keyboard is typing in another language"
+status = "needs_user"
+problem = "The keyboard is switched to another language, so some keys type the wrong letters or symbols."
+steps = [
+    "Press the Super key (the one with the Windows logo) and the Space bar together until your usual language is chosen.",
+    "Or click the language letters (such as \"en\" or \"it\") at the top right of the screen and pick your usual language.",
+]
+
+[[rule]]
+id = "keyboard.accessibility_on"
+title = "A keyboard or screen helper is on"
+fixes = ["reset_accessibility_toggle"]
+status = "needs_user"
+problem = "A keyboard or screen helper (such as Sticky Keys or the screen reader) is switched on, which changes how keys or the screen behave."
+fixed = "I switched the helper off."
+resolved = "A keyboard or screen helper was on · switched off"
+steps = [
+    "Open {ui:settings} Settings and choose Accessibility.",
+    "Under Typing, open \"Typing Assist\" and switch off \"Sticky Keys\", \"Slow Keys\" and \"Bounce Keys\" if you don't use them. Under Pointing & Clicking, switch off \"Mouse Keys\".",
+    "Under Seeing, switch off \"Screen Reader\", \"Zoom\" and \"High Contrast\" if you don't use them. The screen reader also stops with Alt, Super and S pressed together.",
+]

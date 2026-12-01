@@ -1,0 +1,8 @@
+#!/bin/sh
+# On remove (not upgrade): stop and disable the service. Upgrades keep it running until postinst restarts it.
+set -e
+if [ "$1" = remove ]; then
+  [ -d /run/systemd/system ] && systemctl stop autoheal.service || true
+  systemctl disable autoheal.service >/dev/null 2>&1 || true
+fi
+exit 0

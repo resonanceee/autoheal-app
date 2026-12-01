@@ -1,0 +1,49 @@
+[package]
+name = "autoheal-app"
+version = "0.4.6"
+description = "Autoheal desktop app"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+# Standalone: keeps this crate out of any root workspace the engine crates may define.
+[workspace]
+
+[lib]
+# The `_lib` suffix avoids a lib/bin name clash on Windows (rust-lang/cargo#8519).
+name = "autoheal_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+krilla = { version = "0.8.2", default-features = false, features = ["simple-text"] }
+tauri-plugin-opener = "2.7.3"
+ttf-parser = "0.25"
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros"] }
+# Speech to text in the chat box, on this computer (stt.rs).
+whisper-rs = "0.16"
+cpal = "0.18"
+ureq = "3"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+window-vibrancy = "0.8"
+
+# Already in the tree through tauri; only the "Reduce transparency" getter is used.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2.5.5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

@@ -1,0 +1,61 @@
+# Touchpad and mouse (category "pointer"). Probes: crates/core/src/win/pointer.rs. Lab faults: lab/cat.ps1.
+healthy = "The touchpad is on and working"
+healthy_tips = [
+  "If a mouse doesn't move the pointer, unplug it and plug it in again.",
+  "For a wireless mouse, check its batteries and its small USB receiver.",
+]
+
+[[rule]]
+id = "pointer.no_touchpad"
+title = "Windows can't find the touchpad"
+fixes = ["scan_for_touchpad"]
+status = "needs_user"
+problem = "Windows can't find the touchpad."
+fixed = "Windows found the touchpad again."
+resolved = "Windows couldn't find the touchpad · found again"
+steps = [
+    "If this is a desktop computer, unplug the mouse and plug it in again, or try another USB port (for a wireless mouse, check its batteries).",
+    "On a laptop, look for a key with a touchpad picture (often F5, F6 or F9) and press it, alone or together with the Fn key.",
+    "If the touchpad still does nothing, it may be switched off in the computer's setup screen (BIOS). Ask the shop or the computer maker's support to switch it back on there.",
+]
+
+[[rule]]
+id = "pointer.touchpad_disabled"
+title = "Your touchpad is turned off"
+fixes = ["enable_touchpad"]
+problem = "The touchpad is switched off in Windows, so the pointer doesn't move."
+fixed = "I switched the touchpad back on."
+resolved = "The touchpad was switched off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "pointer.touchpad_driver_problem"
+title = "The touchpad's driver isn't working"
+fixes = ["enable_touchpad_driver", "restart_touchpad"]
+problem = "The touchpad's driver has stopped working, so the pointer doesn't move."
+fixed = "I got the touchpad's driver working again."
+resolved = "The touchpad's driver wasn't working · fixed"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "pointer.touchpad_off"
+title = "The touchpad is off in Settings"
+fixes = ["turn_on_touchpad"]
+status = "needs_user"
+problem = "The touchpad is turned off in Windows Settings, so the pointer doesn't move."
+fixed = "I turned the touchpad back on."
+resolved = "The touchpad was off in Settings · turned back on"
+steps = [
+    "Press the Windows key, type \"touchpad\" and press Enter.",
+    "Press Tab until the \"Touchpad\" switch is highlighted, then press the Space bar to turn it on.",
+]
+
+[[rule]]
+id = "pointer.off_with_mouse"
+title = "The touchpad turns off with a mouse plugged in"
+status = "needs_user"
+problem = "The touchpad turns itself off while a mouse is connected, and a mouse (or its small USB receiver) is plugged in."
+steps = [
+    "Unplug the mouse or its small USB receiver, then try the touchpad.",
+    "To use both: press the Windows key, type \"touchpad\", press Enter, open \"Touchpad\" and tick \"Leave touchpad on when a mouse is connected\".",
+]

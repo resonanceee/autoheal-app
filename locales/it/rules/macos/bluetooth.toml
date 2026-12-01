@@ -1,0 +1,35 @@
+# Italian texts of rules/macos/bluetooth.toml. Machine-translated: needs native review.
+
+healthy = "Il Bluetooth è attivo e funziona"
+healthy_tips = [
+  "Spegni e riaccendi cuffie, auricolari o altoparlante, e assicurati che siano carichi.",
+  "Fai clic sull'icona di {ui:control_center} Centro di Controllo nella barra dei menu, fai clic su {ui:bluetooth} Bluetooth e scegli le cuffie o l'altoparlante.",
+  "Se le cuffie o l'altoparlante si connettono ma non c'è audio, apri {ui:settings} Impostazioni di Sistema, poi {ui:sound} Suono, e sceglili in \"Uscita\".",
+]
+
+[rule."bluetooth.no_adapter"]
+title = "Il Mac non trova il Bluetooth"
+problem = "Il Mac non trova il suo hardware Bluetooth."
+steps = [
+  "Spegni il Mac, aspetta 30 secondi e riaccendilo.",
+  "Se il Bluetooth manca ancora, fai controllare il Mac da Apple o da un fornitore di servizi autorizzato Apple.",
+]
+
+[rule."bluetooth.service_stopped"]
+title = "Il servizio Bluetooth è spento"
+problem = "Il servizio Bluetooth non è in esecuzione, quindi i dispositivi Bluetooth non possono connettersi."
+fixed = "Ho riavviato il servizio Bluetooth."
+resolved = "Il servizio Bluetooth era spento · riavviato"
+steps = ["Riavvia il Mac."]
+
+[rule."bluetooth.not_responding"]
+title = "Il Bluetooth non risponde più"
+problem = "Il servizio Bluetooth non risponde più, quindi i dispositivi Bluetooth non possono connettersi."
+fixed = "Ho riavviato il servizio Bluetooth. I tuoi dispositivi Bluetooth si riconnettono in pochi secondi."
+resolved = "Il Bluetooth non rispondeva più · riavviato"
+steps = ["Riavvia il Mac."]
+
+[rule."bluetooth.off"]
+title = "Il Bluetooth è disattivato"
+problem = "Il Bluetooth è disattivato, quindi cuffie, mouse e tastiere non possono connettersi."
+steps = ["Fai clic sull'icona di {ui:control_center} Centro di Controllo nella barra dei menu (due piccoli interruttori), poi fai clic su {ui:bluetooth} Bluetooth e attivalo."]

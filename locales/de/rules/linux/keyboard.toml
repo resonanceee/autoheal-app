@@ -1,0 +1,26 @@
+# German texts of rules/linux/keyboard.toml. Machine-translated: needs native review.
+
+healthy = "Die Tastatur ist normal eingestellt"
+healthy_tips = [
+    "Wenn Tasten nicht reagieren, prüfen Sie auf Krümel oder eine klemmende Taste.",
+    "Prüfen Sie bei einer kabellosen Tastatur die Batterien.",
+]
+
+[rule."keyboard.wrong_layout"]
+title = "Tastatur schreibt in anderer Sprache"
+problem = "Die Tastatur ist auf eine andere Sprache umgestellt, daher schreiben manche Tasten falsche Buchstaben oder Zeichen."
+steps = [
+    "Drücken Sie die Super-Taste (die mit dem Windows-Logo) und die Leertaste gleichzeitig, bis Ihre gewohnte Sprache ausgewählt ist.",
+    "Oder klicken Sie oben rechts auf dem Bildschirm auf das Sprachkürzel (wie „de“ oder „en“) und wählen Sie Ihre gewohnte Sprache.",
+]
+
+[rule."keyboard.accessibility_on"]
+title = "Eine Tastatur- oder Bildschirmhilfe ist an"
+problem = "Eine Tastatur- oder Bildschirmhilfe (wie Klebrige Tasten oder der Bildschirmleser) ist eingeschaltet und ändert, wie sich Tasten oder der Bildschirm verhalten."
+fixed = "Ich habe die Hilfe ausgeschaltet."
+resolved = "Eine Tastatur- oder Bildschirmhilfe war an · ausgeschaltet"
+steps = [
+    "Öffnen Sie {ui:settings} Einstellungen und wählen Sie „Barrierefreiheit“.",
+    "Öffnen Sie unter „Eingabe“ die „Eingabehilfe“ und schalten Sie „Klebrige Tasten“, „Langsame Tasten“ und „Springende Tasten“ aus, wenn Sie sie nicht nutzen. Schalten Sie unter „Zeigen und Klicken“ die „Maustasten“ aus.",
+    "Schalten Sie unter „Sehen“ den „Bildschirmleser“, „Zoom“ und „Hoher Kontrast“ aus, wenn Sie sie nicht nutzen. Der Bildschirmleser lässt sich auch mit Alt, Super und S gleichzeitig beenden.",
+]

@@ -1,0 +1,72 @@
+# Battery (category "battery"), Linux. Probes: crates/core/src/linux/battery.rs (sysfs power-supply class; the
+# plausibility and wear judgements are shared with Windows in crates/core/src/winlogic.rs). Lab: lab/cat-linux.sh.
+# Hardware outcomes (no battery found, unreadable, worn out, not charging) end with the user: a plain explanation that
+# Autoheal can't fix hardware, and what to do.
+healthy = "The battery is healthy and charging normally"
+healthy_tips = [
+    "If the battery runs out quickly, click the {ui:system_menu} network, sound or battery icons at the top right of the screen and lower the brightness.",
+    "Close programs you don't need.",
+    "Keep in mind that every battery slowly loses capacity with age.",
+]
+
+[[rule]]
+id = "battery.none"
+title = "This computer has no battery"
+status = "needs_user"
+problem = "This computer has no battery: it runs straight from the power socket."
+steps = [
+    "Desktop computers have no battery, so there is nothing to fix here.",
+    "If this is a laptop, the battery may be loose or dead: have it checked by the laptop maker's service or a repair shop.",
+]
+
+[[rule]]
+id = "battery.not_found"
+title = "The battery can't be found"
+status = "needs_user"
+problem = "The computer can't find the laptop's battery. This usually means the battery is loose, faulty, or not compatible with this laptop. Autoheal can't fix hardware."
+steps = [
+    "Shut the laptop down and unplug the charger. If the battery can be taken out, take it out and put it back firmly.",
+    "Check that the battery's model number is on the laptop maker's list of batteries for your laptop model (on the maker's support website). If you still have the original battery, try it instead.",
+    "Have the battery checked by the laptop maker's service or a repair shop.",
+]
+
+[[rule]]
+id = "battery.unreadable"
+title = "The computer can't read your battery"
+status = "needs_user"
+problem = "The computer can't read this battery properly. This usually means the battery isn't compatible with this laptop or is faulty. Autoheal can't fix hardware."
+steps = [
+    "Restart the computer with the charger plugged in.",
+    "Check that the battery's model number is on the laptop maker's list of batteries for your laptop model (on the maker's support website). If you still have the original battery, put it back in and see if the problem goes away.",
+    "Have the battery checked by the laptop maker's service or a repair shop.",
+]
+
+[[rule]]
+id = "battery.worn"
+title = "Your battery is worn out"
+status = "needs_user"
+problem = "The battery is worn out: it holds less than half of the charge it held when it was new, so the laptop runs out quickly. Autoheal can't fix hardware."
+steps = [
+    "A new battery fixes this. Buy one that the laptop maker lists for your laptop model.",
+    "Until then, keep the laptop plugged in when you can.",
+]
+
+[[rule]]
+id = "battery.not_charging"
+title = "The battery isn't charging"
+status = "needs_user"
+problem = "The laptop is plugged in, but the battery isn't charging. Autoheal can't fix hardware."
+steps = [
+    "Check the charger: push it firmly into the wall socket and the laptop, and try another socket.",
+    "Some laptops have a battery-care setting that stops charging early. If you want a full charge, switch it off in {ui:settings} Settings, Power, or in the laptop's setup screen.",
+    "If the battery still doesn't charge, the charger or the battery may be faulty: have them checked by the laptop maker's service or a repair shop.",
+]
+
+[[rule]]
+id = "battery.saver_on"
+title = "Power saver is on with a charged battery"
+fixes = ["balanced_power"]
+problem = "Power saver is on although the battery isn't low. That dims the screen and slows the computer down."
+fixed = "I switched the power mode to Balanced. Power saver still comes on by itself when the battery runs low."
+resolved = "Power saver was on with a charged battery · set to Balanced"
+steps = ["Open {ui:settings} Settings, Power, and choose Balanced under Power Mode."]

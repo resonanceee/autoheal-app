@@ -1,0 +1,69 @@
+# German texts of rules/linux/driver.toml. Machine-translated: needs native review.
+
+healthy = "Alle Geräte haben ihre Treiber geladen"
+healthy_tips = [
+    "Wenn ein Gerät nach einem Systemupdate Probleme macht, starten Sie zuerst den Computer neu.",
+    "Wenn das Gerät eingesteckt wird, ziehen Sie es ab und stecken Sie es wieder ein, oder versuchen Sie einen anderen USB-Anschluss.",
+]
+
+[rule."driver.blacklisted"]
+title = "Ein Gerätetreiber ist abgeschaltet"
+problem = "Ein Treiber, den der Computer braucht, ist durch eine Einstellungsdatei abgeschaltet, daher funktioniert sein Gerät nicht."
+fixed = "Ich habe den Treiber geladen, das Gerät funktioniert wieder."
+resolved = "Ein Gerätetreiber war abgeschaltet · geladen"
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn das Gerät immer noch nicht funktioniert, fragen Sie die Person, die diesen Computer eingerichtet hat: Eine Einstellungsdatei in /etc/modprobe.d schaltet seinen Treiber ab.",
+]
+
+[rule."driver.module_missing"]
+title = "Ein Gerätetreiber ist nicht geladen"
+problem = "Der Treiber eines Geräts ist nicht geladen, daher funktioniert das Gerät nicht."
+fixed = "Ich habe den Treiber des Geräts geladen, es funktioniert wieder."
+resolved = "Ein Gerätetreiber war nicht geladen · geladen"
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn das Gerät immer noch nicht funktioniert, ziehen Sie es ab, warten Sie 10 Sekunden und stecken Sie es wieder ein.",
+]
+
+[rule."driver.probe_failed"]
+title = "Ein Gerätetreiber funktioniert nicht"
+problem = "Der Treiber eines Geräts ist geladen, kann das Gerät aber nicht starten."
+fixed = "Ich habe den Computer das Gerät neu suchen lassen, und sein Treiber hat es übernommen."
+resolved = "Ein Gerätetreiber funktionierte nicht · repariert"
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn das Gerät eingesteckt ist, ziehen Sie es ab, warten Sie 10 Sekunden und stecken Sie es wieder ein.",
+]
+
+[rule."driver.no_driver"]
+title = "Ein Gerät hat keinen Treiber"
+problem = "Für eines der Geräte des Computers ist kein Treiber installiert, daher kann es nicht genutzt werden."
+steps = [
+    "Installieren Sie die ausstehenden Systemupdates und starten Sie den Computer neu.",
+    "Suchen Sie auf der Support-Website des Geräteherstellers nach einem Linux-Treiber, oder fragen Sie die Person, die diesen Computer eingerichtet hat.",
+]
+
+[rule."driver.network_problem"]
+title = "Der Netzwerktreiber funktioniert nicht"
+problem = "Die WLAN- oder Netzwerk-Hardware hat keinen funktionierenden Treiber."
+steps = [
+    "Öffnen Sie Autoheal und wählen Sie „Internet oder WLAN“: Diese Reparatur kann den Netzwerktreiber neu laden.",
+    "Wenn das Netzwerk immer noch nicht funktioniert, starten Sie den Computer neu.",
+]
+
+[rule."driver.load_failed"]
+title = "Ein Treiber ließ sich nicht laden"
+problem = "Seit dem Start des Computers ließ sich ein Treiber nicht laden. Das passiert oft direkt nach einem Systemupdate, vor einem Neustart."
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn ein Treiber wieder nicht geladen werden kann, installieren Sie die ausstehenden Systemupdates und starten Sie noch einmal neu.",
+]
+
+[rule."driver.dkms_failed"]
+title = "Zusatztreiber passt nicht zur Systemversion"
+problem = "Ein Treiber, der diesem Computer hinzugefügt wurde, ist nicht für die aktuelle Systemversion neu erstellt worden, daher funktioniert sein Gerät vielleicht nicht."
+steps = [
+    "Installieren Sie die ausstehenden Systemupdates und starten Sie den Computer neu.",
+    "Wenn das Gerät immer noch nicht funktioniert, installieren Sie seinen Treiber neu (zum Beispiel den Grafiktreiber unter „Anwendungen & Aktualisierungen“, „Zusätzliche Treiber“).",
+]

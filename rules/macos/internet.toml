@@ -1,0 +1,275 @@
+# Internet (Wi-Fi) decision tree, macOS. Same format as rules/internet.toml.
+# Probes: crates/core/src/macos/probes.rs. Fixes: crates/core/src/macos/fixes.rs. Lab plan: lab/README-macos.md.
+
+healthy = "Your internet is working"
+healthy_tips = [
+  "If only one website or app fails, reload it or try another one. That site may be down.",
+  "If you use Wi-Fi and the internet is slow, move closer to the router.",
+  "If the internet still fails, restart the Mac: click the {ui:apple_menu} Apple menu and choose Restart.",
+]
+
+# --- This Mac: hardware, settings ---------------------------------------------
+
+[[rule]]
+id = "adapter.missing"
+os_limit = false
+status = "needs_user"
+problem = "macOS can't see the Wi-Fi hardware."
+steps = [
+  "Restart the Mac.",
+  "To get online meanwhile, connect your phone with its cable and turn on \"Personal Hotspot\" in the phone's settings.",
+]
+
+[[rule]]
+id = "adapter.no_service"
+os_limit = false
+fixes = ["add_wifi_service"]
+problem = "Wi-Fi is missing from the Mac's Network settings."
+fixed = "I added Wi-Fi back to the Network settings."
+steps = ["Open {ui:settings} System Settings, then Network, click the \"...\" button and choose \"Add Service\", then pick Wi-Fi."]
+
+[[rule]]
+id = "adapter.disabled"
+os_limit = false
+maybe_deliberate = true
+fixes = ["enable_wifi_service"]
+problem = "Wi-Fi is switched off in the Mac's Network settings."
+fixed = "I switched Wi-Fi back on in the Network settings."
+steps = ["Open {ui:settings} System Settings, then Network, click {ui:wifi} Wi-Fi and make sure it is not set to inactive."]
+
+[[rule]]
+id = "wlan.radio_off"
+os_limit = false
+maybe_deliberate = true
+fixes = ["radio_on"]
+problem = "Wi-Fi is switched off."
+fixed = "I switched Wi-Fi back on."
+steps = ["Click the {ui:wifi} Wi-Fi icon at the top right of the screen and switch Wi-Fi on."]
+
+[[rule]]
+id = "fw.outbound_block"
+fixes = ["disable_packet_filter"]
+problem = "A firewall setting blocks the internet on Wi-Fi."
+fixed = "I turned off the firewall setting that blocked the internet."
+
+[[rule]]
+id = "proxy.dead"
+# Someone set this proxy: the watcher only flags it; a click asks first.
+maybe_deliberate = true
+fixes = ["disable_proxy"]
+ask = "Web pages go through a proxy (a go-between server) that does not work. Turn the proxy off?"
+problem = "Web pages are sent through a proxy (a go-between server) that does not work."
+fixed = "I turned off the broken proxy setting."
+
+# --- Joining the Wi-Fi network ----------------------------------------------------
+
+[[rule]]
+id = "wlan.not_connected"
+os_limit = false
+fixes = ["connect_wifi"]
+problem = "The Mac is not connected to your Wi-Fi, even though it is nearby."
+fixed = "I connected to your Wi-Fi network."
+steps = [
+  "Click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose your network.",
+  "If the Mac does not join your Wi-Fi by itself next time: {ui:settings} System Settings, {ui:wifi} Wi-Fi, click \"Details\" next to your network and switch on \"Automatically join\".",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "wlan.no_profile"
+os_limit = false
+status = "needs_user"
+problem = "This Mac has no saved Wi-Fi network."
+steps = [
+  "Check the router is plugged in and its lights are on.",
+  "Click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose your Wi-Fi network.",
+]
+
+[[rule]]
+id = "wlan.ssid_absent"
+os_limit = false
+status = "not_your_fault"
+problem = "The Wi-Fi networks this Mac knows are not in range. The Mac is fine."
+steps = [
+  "Check the router is plugged in and its lights are on.",
+  "Move closer to the router.",
+  "If you got a new router, click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose its network.",
+]
+
+# --- Network address and routing -----------------------------------------------------
+
+[[rule]]
+id = "ip.ipv4_off"
+fixes = ["use_dhcp"]
+problem = "A basic internet setting (IPv4) is switched off for Wi-Fi."
+fixed = "I switched the basic internet setting (IPv4) back on."
+
+[[rule]]
+id = "ip.static_bad"
+fixes = ["use_dhcp"]
+problem = "Wi-Fi is set to a wrong fixed network address."
+fixed = "I set Wi-Fi to get its network address automatically."
+
+[[rule]]
+id = "ip.dhcp_failed"
+os_limit = false
+fixes = ["renew_dhcp"]
+status = "not_your_fault"
+problem = "The router doesn't give this Mac a network address."
+fixed = "The router gave this Mac a network address."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.gateway_unreachable"
+os_limit = false
+fixes = ["renew_dhcp"]
+status = "not_your_fault"
+problem = "The Mac is on Wi-Fi but the router does not answer. The Mac is fine."
+fixed = "The router answers again."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.route_hijack"
+fixes = ["remove_bad_routes"]
+problem = "A network setting sends internet traffic to a dead end."
+fixed = "I removed the network setting that sent internet traffic to a dead end."
+
+# --- Website names -------------------------------------------------------------------------
+
+[[rule]]
+id = "dns.unreachable"
+# DNS servers the user typed into Network settings (evidence `manual`) are only flagged by the watcher; a click asks
+# first.
+maybe_deliberate_if = "manual"
+ask = "The DNS servers typed in on this Mac do not answer, so websites won't open. Replace them with working ones?"
+fixes = ["reset_dns", "use_public_dns"]
+problem = "The service that turns website names into addresses (DNS) does not answer."
+fixed = "I fixed how the Mac looks up website names (DNS)."
+
+[[rule]]
+id = "dns.router_failed"
+os_limit = false
+# As dns.unreachable: DNS the user typed in (evidence `manual`) is only flagged by the watcher.
+maybe_deliberate_if = "manual"
+title = "The router can't look up website names"
+fixes = ["reset_dns", "use_public_dns"]
+problem = "The router's service that turns website names into addresses (DNS) does not answer, but other ones on the internet do."
+fixed = "I fixed how the Mac looks up website names (DNS)."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "dns.hosts_hijack"
+fixes = ["clean_hosts"]
+problem = "A hidden settings file sends important websites to the wrong place."
+fixed = "I removed the lines that sent websites to the wrong place (a copy of the file was kept)."
+
+# --- Beyond the router -------------------------------------------------------------------
+
+[[rule]]
+id = "internet.captive_portal"
+os_limit = false
+status = "needs_user"
+problem = "This Wi-Fi wants you to sign in or accept terms on a web page first."
+steps = ["Open Safari. A page should appear asking you to sign in or accept the terms."]
+
+[[rule]]
+id = "internet.unreachable"
+os_limit = false
+requires = ["ip.ok", "ip.gateway"]
+status = "not_your_fault"
+problem = "Your Wi-Fi and router work, but the internet behind the router is down. The Mac is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the internet still does not work, your internet provider may have a problem. Check their status page or call them from your phone.",
+]
+
+[[rule]]
+id = "ip.vpn_blocking"
+os_limit = false
+status = "needs_user"
+problem = "Wi-Fi and the internet work, but a VPN app on this Mac takes the internet traffic and does not pass it on."
+steps = [
+  "Open your VPN app and disconnect it (or quit it), then try again.",
+  "If you need the VPN, sign in to it again or ask whoever gave it to you.",
+]
+
+# --- The router itself (crates/core/src/router.rs) ----------------------------------------
+# What the router says without a password (UPnP), and whether it answers at all. The first three take the place of
+# internet.unreachable when the internet is down; the last three come after a working internet check.
+
+[[rule]]
+id = "router.wan_down"
+os_limit = false
+requires = ["ip.ok", "ip.gateway"]
+title = "Your router has lost its internet line"
+status = "not_your_fault"
+problem = "The router reports that its connection to the internet provider is down. The Mac and the Wi-Fi are fine."
+steps = [
+  "Check that the cable from the router to the wall socket (phone line or fiber) is plugged in firmly at both ends.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the router's internet light stays off or red, call your internet provider from your phone: the line may be down.",
+]
+
+[[rule]]
+id = "router.upstream_down"
+os_limit = false
+requires = ["ip.ok", "ip.gateway"]
+title = "Your internet provider isn't letting traffic through"
+status = "not_your_fault"
+problem = "The router is connected to the internet provider, but nothing past it answers. The Mac and the router are fine."
+steps = [
+  "Wait a few minutes: the provider may already be fixing a fault.",
+  "Check your provider's status page or call them from your phone.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "router.unresponsive"
+os_limit = false
+requires = ["ip.ok", "ip.gateway"]
+title = "Your router has stopped responding"
+status = "not_your_fault"
+problem = "The router is on the network but does not respond, so nothing gets through it. The Mac is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the router stops responding often, it may be overheating or failing: ask your internet provider to check or replace it.",
+]
+
+[[rule]]
+id = "wlan.weak_signal"
+advisory = true
+requires = ["internet.ok"]
+os_limit = false
+title = "The Wi-Fi signal is weak here"
+status = "needs_user"
+problem = "The Wi-Fi signal from the router is weak where this Mac is, so the internet can be slow or drop."
+steps = [
+  "Move closer to the router, or put the router higher up in an open spot, away from thick walls and metal.",
+  "For a big home, a Wi-Fi extender or a mesh system brings the signal further.",
+]
+
+[[rule]]
+id = "wlan.crowded_channel"
+advisory = true
+requires = ["internet.ok"]
+os_limit = false
+title = "Many Wi-Fi networks share your channel"
+status = "needs_user"
+problem = "Many nearby Wi-Fi networks use the same radio channel as yours, so they slow each other down."
+steps = [
+  "If the router offers a second Wi-Fi network (often named with \"5G\" or \"5GHz\"), use it when you are near the router: it is much less crowded.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "router.double_nat"
+advisory = true
+os_limit = false
+requires = ["internet.ok"]
+title = "Two routers are connected in a row"
+status = "not_your_fault"
+problem = "Your internet works, but it goes through two routers in a row (double NAT). Online games, video calls and reaching home devices from outside can have trouble."
+steps = [
+  "If you added your own router behind the provider's one, set one of them to bridge or access point mode (see its manual), or ask your provider to do it.",
+  "If everything you use works, you can leave the two routers as they are.",
+]

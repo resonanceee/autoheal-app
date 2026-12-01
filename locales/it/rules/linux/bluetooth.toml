@@ -1,0 +1,66 @@
+# Italian texts of rules/linux/bluetooth.toml. Machine-translated: needs native review.
+
+healthy = "Il Bluetooth è attivo e funziona"
+healthy_tips = [
+  "Spegni e riaccendi cuffie, auricolari o altoparlante, e assicurati che siano carichi.",
+  "Metti le cuffie, gli auricolari o l'altoparlante in modalità di associazione, di solito tenendo premuto il tasto di accensione o Bluetooth finché una luce lampeggia.",
+  "Apri {ui:settings} Impostazioni, poi {ui:bluetooth} Bluetooth, e collega da lì le cuffie o l'altoparlante.",
+  "Se le cuffie o l'altoparlante si collegano ma non c'è audio, apri {ui:settings} Impostazioni, poi {ui:sound} Audio, e sceglili in Uscita.",
+]
+
+[rule."bluetooth.no_adapter"]
+title = "Il computer non trova il Bluetooth"
+problem = "Il computer non trova nessun adattatore Bluetooth."
+steps = [
+  "Non tutti i computer hanno il Bluetooth. Su un computer fisso si può aggiungere con un piccolo adattatore Bluetooth USB.",
+  "Su un portatile, cerca un tasto con un aereo o il simbolo del senza fili e premilo, da solo o insieme al tasto Fn, poi riavvia il computer.",
+  "Se il Bluetooth manca ancora, potrebbe essere disattivato nella schermata di configurazione del computer (BIOS). Chiedi al negozio o all'assistenza del produttore di riattivarlo lì.",
+]
+
+[rule."bluetooth.driver_problem"]
+title = "Il driver Bluetooth non è caricato"
+problem = "L'adattatore Bluetooth c'è, ma il suo driver non è caricato, quindi niente può collegarsi via Bluetooth."
+fixed = "Ho caricato il driver Bluetooth."
+resolved = "Il driver Bluetooth non era caricato · caricato"
+steps = [
+  "Riavvia il computer.",
+  "Se il Bluetooth manca ancora, scollega l'adattatore Bluetooth USB e collegalo a un'altra porta USB.",
+]
+
+[rule."bluetooth.service_stopped"]
+title = "Il servizio Bluetooth è spento"
+problem = "Il servizio Bluetooth è spento, quindi i dispositivi Bluetooth non possono collegarsi."
+fixed = "Ho riattivato il servizio Bluetooth."
+resolved = "Il servizio Bluetooth era spento · riattivato"
+steps = [
+  "Riavvia il computer.",
+  "Se il Bluetooth resta spento, chiedi a chi si occupa di questo computer di riattivare il servizio Bluetooth (bluetooth).",
+]
+
+[rule."bluetooth.airplane_mode"]
+title = "La modalità aereo ha spento il Bluetooth"
+problem = "La modalità aereo è attiva e ha spento il Bluetooth."
+fixed = "Ho riattivato il Bluetooth. La modalità aereo è ancora attiva, quindi il Wi-Fi resta spento finché non la disattivi."
+resolved = "La modalità aereo aveva spento il Bluetooth · riattivato"
+steps = [
+  "Fai clic sulle {ui:system_menu} icone di rete, audio o batteria in alto a destra dello schermo.",
+  "Fai clic su {ui:bluetooth} \"Bluetooth\" in modo che sia evidenziato (la modalità aereo può restare attiva).",
+]
+
+[rule."bluetooth.off"]
+title = "Il Bluetooth è spento"
+problem = "Il Bluetooth è spento."
+fixed = "Ho riattivato il Bluetooth. Le cuffie o gli altri dispositivi Bluetooth possono collegarsi di nuovo."
+resolved = "Il Bluetooth era spento · riattivato"
+steps = [
+  "Fai clic sulle {ui:system_menu} icone di rete, audio o batteria in alto a destra dello schermo.",
+  "Fai clic su {ui:bluetooth} \"Bluetooth\" in modo che sia evidenziato.",
+]
+
+[rule."bluetooth.radio_hw_off"]
+title = "Il Bluetooth è spento da un tasto o interruttore"
+problem = "Il Bluetooth è spento con un tasto o un interruttore del computer."
+steps = [
+  "Cerca un tasto con un aereo o il simbolo del senza fili e premilo, da solo o insieme al tasto Fn.",
+  "Alcuni portatili hanno un piccolo interruttore del senza fili sul lato o sul davanti: spostalo su acceso.",
+]

@@ -1,0 +1,69 @@
+# Bluetooth (category "bluetooth"), Linux. Same format as rules/internet.toml. Probes and fixes:
+# crates/core/src/linux/bluetooth.rs. Lab faults: lab/cat-linux.sh. Only the computer's own Bluetooth is checked; one
+# headphone or speaker that won't pair or play gets the healthy steps.
+healthy = "Bluetooth is on and working"
+healthy_tips = [
+    "Switch the headphones, earbuds or speaker off and on again, and make sure they are charged.",
+    "Put the headphones, earbuds or speaker in pairing mode, usually by holding the power or Bluetooth button until a light flashes.",
+    "Open {ui:settings} Settings, then {ui:bluetooth} Bluetooth, and connect your headphones or speaker there.",
+    "If your headphones or speaker connect but there is no sound, open {ui:settings} Settings, then {ui:sound} Sound, and choose them under Output.",
+]
+
+[[rule]]
+id = "bluetooth.no_adapter"
+title = "The computer can't find Bluetooth"
+status = "needs_user"
+problem = "The computer can't find any Bluetooth hardware."
+steps = [
+    "Not every computer has Bluetooth. On a desktop computer, a small USB Bluetooth adapter adds it.",
+    "On a laptop, look for a key with an airplane or wireless picture and press it, alone or together with the Fn key, then restart the computer.",
+    "If Bluetooth is still missing, it may be switched off in the computer's setup screen (BIOS). Ask the shop or the computer maker's support to switch it back on there.",
+]
+
+[[rule]]
+id = "bluetooth.driver_problem"
+title = "The Bluetooth driver isn't loaded"
+fixes = ["load_bluetooth_driver"]
+problem = "The Bluetooth hardware is there, but its driver isn't loaded, so nothing can connect over Bluetooth."
+fixed = "I loaded the Bluetooth driver."
+resolved = "The Bluetooth driver wasn't loaded · loaded"
+steps = ["Restart the computer.", "If Bluetooth is still missing, unplug the USB Bluetooth adapter and plug it into another USB port."]
+
+[[rule]]
+id = "bluetooth.service_stopped"
+title = "The Bluetooth service is off"
+fixes = ["start_bluetooth_service"]
+problem = "The Bluetooth service is switched off, so Bluetooth devices can't connect."
+fixed = "I switched the Bluetooth service back on."
+resolved = "The Bluetooth service was off · switched back on"
+steps = ["Restart the computer.", "If Bluetooth stays off, ask whoever looks after this computer to switch the Bluetooth service (bluetooth) back on."]
+
+[[rule]]
+id = "bluetooth.airplane_mode"
+maybe_deliberate = true
+title = "Airplane mode switched Bluetooth off"
+fixes = ["bluetooth_on"]
+status = "needs_user"
+problem = "Airplane mode is on, and it has switched Bluetooth off."
+fixed = "I switched Bluetooth back on. Airplane mode is still on, so WiFi stays off until you turn airplane mode off."
+resolved = "Airplane mode had switched Bluetooth off · switched back on"
+steps = ["Click the {ui:system_menu} network, sound or battery icons at the top right of the screen.", "Click {ui:bluetooth} \"Bluetooth\" so it is highlighted (airplane mode can stay on)."]
+
+[[rule]]
+id = "bluetooth.off"
+maybe_deliberate = true
+title = "Bluetooth is switched off"
+fixes = ["bluetooth_on"]
+status = "needs_user"
+problem = "Bluetooth is switched off."
+fixed = "I switched Bluetooth back on. Your headphones or other Bluetooth devices can connect again."
+resolved = "Bluetooth was switched off · switched back on"
+steps = ["Click the {ui:system_menu} network, sound or battery icons at the top right of the screen.", "Click {ui:bluetooth} \"Bluetooth\" so it is highlighted."]
+
+[[rule]]
+id = "bluetooth.radio_hw_off"
+maybe_deliberate = true
+title = "Bluetooth is off with a key or switch"
+status = "needs_user"
+problem = "Bluetooth is switched off with a key or switch on the computer."
+steps = ["Look for a key with an airplane or wireless picture and press it, alone or together with the Fn key.", "Some laptops have a small wireless switch on the side or front: slide it on."]

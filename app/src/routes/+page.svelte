@@ -1,0 +1,1199 @@
+<script lang="ts">
+  import "@fontsource-variable/inter/wght.css";
+  import { onMount, tick } from "svelte";
+  import { fade, slide } from "svelte/transition";
+  import * as api from "$lib/api";
+  import { save, shortWhen } from "$lib/report";
+  import { catText, lang, languages, osName, setLang, t, type Lang } from "$lib/strings.svelte";
+  import { look, looks, setLook, type Look } from "$lib/theme.svelte";
+  import { iconFor } from "$lib/icons";
+  import { newer } from "$lib/version";
+  import { scenarios, settings } from "$lib/mock";
+  import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
+  import { Run, checkRows, pastLine, pastOutcome, pastState, printerChoices, shortLine, stepRows } from "$lib/run.svelte";
+  import Lamp from "$lib/Lamp.svelte";
+  import StatusDot from "$lib/StatusDot.svelte";
+  import Icon from "$lib/Icon.svelte";
+  import Rows from "$lib/Rows.svelte";
+  import History from "$lib/History.svelte";
+  import Tips from "$lib/Tips.svelte";
+  import Changes from "$lib/Changes.svelte";
+  import Chat, { type Turn } from "$lib/Chat.svelte";
+  import Tour from "$lib/Tour.svelte";
+  import Logo from "$lib/Logo.svelte";
+  import HelperSetup from "$lib/HelperSetup.svelte";
+  import Recover from "$lib/Recover.svelte";
+  import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
+  import { demoRecover } from "$lib/demo-content";
+
+  type Nav = "fix" | "chat" | "past" | "settings";
+  const allTiles = ["internet", "slow", "audio", "printer", "pointer", "bluetooth"] as const;
+  // Linux: the assistant is new there, so Ask Autoheal and "Still not working" only show while the service says it can
+  // run (`status.online`: key set up, internet up) rather than shown and then refused. Never used to pick rows.
+  const linux = document.documentElement.dataset.os === "linux";
+  // Recover a deleted file: the service has it on Windows only.
+  const windows = document.documentElement.dataset.os === "windows";
+  // Rows: the main categories the service supports (`status.categories`), in this fixed order, so their number keys
+  // 1-N never change. Until the service answers (or an older one without the field): Linux internet only, else all.
+  let tiles = $state<readonly (typeof allTiles)[number][]>(linux ? ["internet"] : allTiles);
+  const LONG_RUN_MS = 30_000;
+  // The website's demo (lib/Demo.svelte): no tour; the rows and the result's buttons work, and with no visitor it plays
+  // itself. Whatever would leave the scripted fixes (sidebar, chat, saving a file) is out; Recover searches made-up files.
+  const demo = import.meta.env.VITE_AUTOHEAL_DEMO === "1";
+  if (demo) demoSetup();
+
+  let nav = $state<Nav>("fix");
+  /** The History entry a result's "Details" link opens (its run_id); null: History as usual. */
+  let pastFocus = $state<string | null>(null);
+  let online = $state(false);
+  let testBuild = $state(false); // a UX-test build (key baked in): Settings says so
+  /** Why the assistant can't run ("not_set_up" | "offline" | "unreachable" | "limit_reached") as the service says;
+   *  "" when it can or doesn't say. */
+  let why = $state("");
+  /** The service's own sentence for "limit_reached" (when the questions reset), already in the user's language. */
+  let note = $state("");
+  // Beta: Ask Autoheal needs an invite code; the chat then shows only the code form (never with an own OpenRouter key).
+  const invite = $derived(why === "invite_required" || why === "code_disabled");
+  const assistant = $derived(!demo && (!linux || online || invite));
+  // The service's state as Settings shows it: "Running" only after it answered `status`.
+  let helper = $state<"checking" | "pipe" | "mock" | "none">("checking");
+  // The service's per-user preferences; null when it keeps none (older service, or not reachable).
+  let prefs = $state<api.Prefs | null>(null);
+  const loadPrefs = () => api.getPrefs().then((p) => (prefs = p));
+  async function setBrightness(on: boolean) {
+    try {
+      prefs = await api.setPrefs({ auto_brightness: on });
+    } catch {
+      await loadPrefs(); // the switch shows what the service really kept
+    }
+  }
+  // Beta: off stops sharing Ask Autoheal conversations and deletes what this computer shared.
+  async function setShare(on: boolean) {
+    try {
+      prefs = await api.setPrefs({ share_chats: on });
+    } catch {
+      await loadPrefs();
+    }
+  }
+  // Settings > Licenses: Autoheal's license and the third-party notices (app/static, made by tools/licenses.sh).
+  let notices = $state<string | null>(null);
+  async function toggleNotices() {
+    if (notices !== null) return void (notices = null);
+    const texts = await Promise.all(["LICENSE.txt", "THIRD_PARTY_LICENSES.txt"].map((f) => fetch(f).then((r) => r.text())));
+    notices = texts.join("\n\n");
+  }
+  // A flagged row's ×. The service dismisses a possible problem for good (Settings lists it) and hides a true one, or
+  // the watcher's internet flag (one key whatever the cause), until it clears; `forGood` mirrors that for the wording.
+  const forGood = (f: api.Flag) => !!f.maybe_deliberate && f.root_cause !== "internet.down";
+  let hid = $state<{ f: api.Flag; forGood: boolean; error?: string } | null>(null);
+  let hidTimer: ReturnType<typeof setTimeout> | undefined;
+  async function hide(f: api.Flag) {
+    try {
+      prefs = await api.dismiss(f);
+      clearFlags(f.category, f.root_cause);
+      hid = { f, forGood: forGood(f) };
+    } catch (e) {
+      hid = { f, forGood: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    clearTimeout(hidTimer);
+    hidTimer = setTimeout(() => {
+      if (document.activeElement?.closest(".hid")) focusHeading();
+      hid = null;
+    }, 10_000);
+    await tick();
+    document.querySelector<HTMLElement>(".hid button")?.focus();
+  }
+  /** Undo right after hiding, or "Show again" in Settings: the service sends the flag again while it is still up. */
+  async function showAgain(f: { category: string; root_cause: string }) {
+    hid = null;
+    try {
+      prefs = await api.dismiss(f, true);
+    } catch {
+      await loadPrefs();
+    }
+    await refreshStatus();
+    await tick();
+    (document.querySelector<HTMLElement>(".dismissed .btn") ?? document.querySelector<HTMLElement>(".pane h1"))?.focus();
+  }
+  let text = $state("");
+  let fixRun = $state<Run | null>(null);
+  let recover = $state(false);
+  let turns = $state<Turn[]>([]);
+  // Ask Autoheal messages typed while a run is going: sent one by one, in order, as runs end (`sendQueued`).
+  let queued = $state<{ id: number; text: string }[]>([]);
+  let queueNo = 0;
+  let active = $state<Run | null>(null);
+  let recent = $state<api.Result[]>([]);
+  let banner = $state<{ tone: "ok" | "calm"; text: string } | null>(null);
+  // The first scan (once per machine, read-only): asked the first time the service answers, while the tour may still
+  // be open; its one line waits on the home screen until answered or dismissed.
+  let scan = $state<api.Result | null>(null);
+  let scanAsked = false;
+  let checkedAt = $state(Date.now());
+  let now = $state(Date.now());
+  let answer = $state("");
+  // Height of the result's buttons (more than one line when long labels wrap in a narrow window).
+  let footH = $state(0);
+  let showAnswer = $state(false);
+  let dev = $state({ scenario: settings.scenario, online: settings.online });
+  let flags = $state<api.Flag[]>([]);
+  let showAllSpawned = $state(false);
+  let tour = $state(false);
+  let runNo = 0;
+  // The Ask Autoheal conversation follow-ups continue (the service remembers it, in memory, for a while).
+  const newConvo = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  let convo = newConvo();
+  const TOUR_KEY = "autoheal.tourSeen";
+  // "Not what you needed? Tell Autoheal" carries a one-line hint until the user has used it once.
+  const TELL_KEY = "autoheal.tellUsed";
+  // Updates: autoheal.app/version.json at start and every 24 h. "Update available" until dismissed for that version;
+  // below its `min`, or when the proxy refuses this version, only "Update required". A failed check never blocks.
+  const UPDATE_KEY = "autoheal.updateDismissed";
+  let running = $state("");
+  let release = $state<api.Release | null>(null);
+  let skipped = $state<string | null>(null);
+  const update = $derived(!!release && newer(release.version, running) && release.version !== skipped);
+  const required = $derived(!demo && ((!!release?.min && newer(release.min, running)) || why === "update_required"));
+  async function checkUpdate() {
+    try {
+      release = await api.latestRelease(document.documentElement.dataset.os ?? "");
+    } catch {} // offline or bad JSON: keep what is known
+  }
+  function skipUpdate() {
+    skipped = release!.version;
+    try {
+      localStorage.setItem(UPDATE_KEY, skipped);
+    } catch {}
+    focusHeading();
+  }
+  let firstTell = $state(true);
+  try {
+    firstTell = localStorage.getItem(TELL_KEY) !== "1";
+  } catch {} // private mode: keep the hint
+  const reduceMotion = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Background-detected problems: a main row turns yellow in place (rows and number keys never move); any other
+  // category gets a temporary row above the list, without a number key. More than MAX_SPAWNED fold into one row.
+  const MAX_SPAWNED = 3;
+  const isTile = (c: string) => (tiles as readonly string[]).includes(c);
+  const flagKey = (f: api.Flag) => `${f.category}/${f.root_cause}`;
+  const rowFlags = $derived(new Map(flags.filter((f) => isTile(f.category)).reverse().map((f) => [f.category, f]))); // oldest wins
+  const spawned = $derived(flags.filter((f) => !isTile(f.category) && f.category !== "freeform"));
+  const shownSpawned = $derived(showAllSpawned || spawned.length <= MAX_SPAWNED ? spawned : spawned.slice(0, MAX_SPAWNED));
+  // One source of truth for the health card and the tray: a run in progress, else the flags up right now. A finished
+  // run's outcome stays on its result screen, in the chat and in history; it never lingers as a global status.
+  const health = $derived<api.TrayState>(active ? "fixing" : flags.length ? "problem" : "ok");
+  // Every flag may be the user's choice (WiFi switched off): the card and the tray say "possible problem".
+  const maybe = $derived(flags.length > 0 && flags.every((f) => f.maybe_deliberate));
+  $effect(() => api.setTray(health, flags.length, maybe));
+  // Another language: the service answers in it from now on, and what it said before (flags, recent fixes) is asked
+  // for again in it. The app's own words switch by themselves (`t`).
+  let langShown = lang.current;
+  $effect(() => {
+    if (lang.current === langShown) return;
+    langShown = lang.current;
+    api.setLocale(lang.current).then(() => {
+      refreshStatus();
+      refreshRecent();
+    });
+  });
+
+  // Rows already there when the window opens just appear; only later changes animate.
+  let settled = $state(false);
+  const motion = $derived({ duration: reduceMotion || !settled ? 0 : 220 });
+
+  function addFlag(f: api.Flag) {
+    const i = flags.findIndex((o) => flagKey(o) === flagKey(f));
+    if (i >= 0) flags[i] = f;
+    else flags.push(f);
+    checkedAt = Date.now();
+  }
+
+  /** No root_cause: every flag of that category. */
+  function clearFlags(category: string, rootCause?: string) {
+    flags = flags.filter((f) => f.category !== category || (rootCause !== undefined && f.root_cause !== rootCause));
+    if (spawned.length <= MAX_SPAWNED) showAllSpawned = false;
+    checkedAt = Date.now();
+  }
+
+  async function showAll() {
+    showAllSpawned = true;
+    await tick();
+    document.querySelector<HTMLElement>(`[data-spawn="${MAX_SPAWNED}"]`)?.focus();
+  }
+
+  // Move focus to the pane's heading so screen readers announce the new screen.
+  async function focusHeading() {
+    await tick();
+    if (demo && !document.hasFocus()) return; // the self-playing demo must not pull focus into its frame
+    document.querySelector<HTMLElement>(".pane h1")?.focus();
+  }
+
+  // Number keys pick a tile on the home screen: someone whose touchpad is dead can reach it in one key press.
+  function onKey(e: KeyboardEvent) {
+    const el = e.target as HTMLElement | null;
+    if (tour || e.ctrlKey || e.altKey || e.metaKey || nav !== "fix" || fixRun || recover || active || el?.closest("input, textarea, select, [contenteditable]")) return;
+    const c = tiles[Number(e.key) - 1];
+    if (c) {
+      e.preventDefault();
+      start({ category: c }, false);
+    }
+  }
+
+  function go(n: Nav) {
+    nav = n;
+    pastFocus = null;
+    if (n === "fix") recover = false;
+    if (n === "settings") checkHelper();
+    if (n === "fix" && fixRun && !fixRun.active) fixRun = null;
+    focusHeading();
+  }
+
+  async function start(p: api.RunParams, inChat = p.category === "freeform", said?: string): Promise<Run | undefined> {
+    if (active) return;
+    const run = new Run(p);
+    if (inChat) {
+      if (said) turns.push({ me: said });
+      turns.push({ run });
+      nav = "chat";
+    } else {
+      fixRun = run;
+      recover = false;
+      nav = "fix";
+      answer = "";
+      showAnswer = false;
+      focusHeading();
+    }
+    active = run;
+    banner = null;
+    const my = ++runNo;
+    const timer = setTimeout(() => (run.longRun = true), LONG_RUN_MS);
+    try {
+      const r = await api.run(p, (next) => {
+        if (my !== runNo) return;
+        if (run.step) run.steps.push(run.step);
+        run.step = next.step;
+        run.pct = next.pct;
+      });
+      if (my !== runNo) return; // stopped meanwhile
+      if (run.step) run.steps.push(run.step);
+      run.step = "";
+      run.result = r;
+      if (r.status === "fixed" || r.status === "healthy") clearFlags(p.category);
+      checkedAt = Date.now();
+      if (document.hidden) api.notify(catText(p.category).label, r.summary);
+      refreshRecent();
+      if (!inChat) focusHeading();
+    } catch (e) {
+      if (my !== runNo) return;
+      console.error(e);
+      run.error = true;
+      if (!inChat) focusHeading();
+    } finally {
+      clearTimeout(timer);
+      if (active === run) active = null;
+      sendQueued();
+    }
+    return run;
+  }
+
+  function firstScan() {
+    if (scanAsked || demo) return;
+    scanAsked = true;
+    api.firstScan().then((r) => {
+      scan = r;
+      if (r) refreshRecent();
+    }, () => {}); // an older service has none; a failed one is in History
+  }
+
+  /** "Fix them?": yes runs the usual fix of each category with a real problem, one after another. A result that isn't
+   *  fixed or fine (a question, a restart, a failure, Stop) stays on screen and ends it; the rest stay flagged. */
+  async function fixScan(yes: boolean) {
+    const cats = yes && scan ? scanFixes(scan) : [];
+    scan = null;
+    for (const c of cats) if (!(await start({ category: c }, false))?.good) break;
+    if (!cats.length) focusHeading();
+  }
+
+  /** The next queued message, once nothing runs, the assistant is reachable and no question waits for an answer. */
+  function sendQueued() {
+    const last = turns.at(-1);
+    const asking = !!last && "run" in last && last.run.result?.status === "needs_user" && !last.run.calm;
+    if (active || !online || asking) return;
+    const next = queued.shift();
+    if (next) ask(next.text, false);
+  }
+
+  function stop() {
+    if (!active) return;
+    runNo++;
+    api.cancel();
+    active.stopped = true;
+    if (active === fixRun) {
+      fixRun = null;
+      banner = { tone: "calm", text: t.stopped };
+      focusHeading();
+    }
+    active = null;
+    sendQueued();
+  }
+
+  /** Answer a needs_user question; in the chat the answer also shows as the user's message (never a secret). */
+  function reply(run: Run, kind: string, value: string, inChat: boolean) {
+    const said = value === "yes" ? t.yes : value === "no" ? t.no : kind.includes("password") ? t.chatSecret : value;
+    // An answer goes to whoever asked; it is not another "still not working" (the conversation keeps that context).
+    const { escalate: _e, run_id: _r, ...params } = run.params;
+    // A question the assistant asked through a category's tool (which printer to use) goes back to that category's
+    // rules; its own data-loss question goes back to the assistant.
+    const asker = run.result?.category;
+    const category = params.category === "freeform" && asker && asker !== "freeform" && kind !== "confirm_data_loss" ? asker : params.category;
+    // `run_id`: the run that asked, so History shows how the question ended instead of "Waiting for you".
+    start({ ...params, category, run_id: run.result?.run_id, answer: { [kind]: value } }, inChat, said);
+  }
+
+  /** "Still not working" on a result: the assistant starts from everything that run checked and changed, in the chat.
+   *  From a result screen that result opens a new conversation and shows as its context. */
+  function stillBroken(run: Run, fromChat: boolean) {
+    const r = run.result!;
+    firstTell = false;
+    try {
+      localStorage.setItem(TELL_KEY, "1");
+    } catch {} // private mode: the hint just shows again next time
+    if (!online) {
+      run.note = note || (why === "not_set_up" ? t.stillNotSetUp : t.stillOffline);
+      return;
+    }
+    if (!fromChat) {
+      convo = newConvo();
+      turns.push({ prior: r });
+    }
+    start({ category: "freeform", text: run.params.text, escalate: true, run_id: r.run_id, conversation_id: convo }, true, t.chatStill);
+  }
+
+  /** A new problem typed on the home screen starts a new conversation; the chat box continues the current one. */
+  function ask(s: string, fresh: boolean) {
+    if (fresh) convo = newConvo();
+    start({ category: "freeform", text: s, conversation_id: convo }, true, s);
+  }
+
+  /** "New chat", and closing the window: the thread goes and the service forgets the conversations (they only carry
+   *  context). Never while the chat is running something: then it waits for the next close. Queued messages always go. */
+  function clearChat() {
+    queued = [];
+    if (active && turns.some((x) => "run" in x && x.run === active)) return;
+    turns = [];
+    convo = newConvo();
+    api.forgetChats();
+  }
+
+  async function saveRun(run: Run) {
+    try {
+      run.saved = await save(run.result!);
+      run.note = t.saved;
+    } catch {
+      run.saved = "";
+      run.note = t.saveFailed;
+    }
+  }
+
+  async function undoRun(run: Run) {
+    run.undo = "busy";
+    try {
+      const back = await api.rollback(run.result!.run_id);
+      // The service replies with the updated result (actions now rolled_back); keep ours if it sent none.
+      if (back?.actions) run.result = back;
+      run.undo = "done";
+      run.note = t.undone;
+      refreshRecent();
+    } catch {
+      run.undo = "idle";
+      run.note = t.undoFailed;
+    }
+  }
+
+  async function restart(run: Run) {
+    try {
+      await api.restart();
+    } catch {
+      run.note = t.restartFailed;
+    }
+  }
+
+  /** A result's "Details": its History entry, opened and focused there (History focuses it, not the heading). */
+  function showDetails(r: api.Result) {
+    pastFocus = r.run_id;
+    nav = "past";
+  }
+
+  function done() {
+    fixRun = null;
+    focusHeading();
+  }
+
+  async function refreshStatus() {
+    try {
+      const st = await api.status();
+      online = st.online;
+      testBuild = !!st.test_build;
+      why = st.assistant && st.assistant !== "ready" ? st.assistant : "";
+      note = st.limit?.summary ?? "";
+      // Prefs (the rows' × and the brightness switch) come from the service too: not there yet when the window opened
+      // before it (the macOS app sets its helper up after starting, a login item can start before the service).
+      if (!prefs) loadPrefs();
+      flags = st.flagged ?? [];
+      if (st.categories) tiles = allTiles.filter((c) => st.categories!.includes(c));
+      showAllSpawned = false;
+      checkedAt = Date.now();
+      helper = api.isMock() ? "mock" : "pipe";
+      firstScan();
+    } catch {
+      online = false;
+      helper = "none";
+    }
+  }
+
+  /** Whether the assistant can run, kept live (a key set up or the internet back while the window is open): on focus,
+   *  back from the tray, and every minute while the window shows. One status call; rows and flags are left alone.
+   *  Skipped while something runs, so a slow answer then can't hide Ask Autoheal mid-conversation. */
+  async function recheck() {
+    if (active || !settled) return;
+    try {
+      const st = await api.status();
+      online = st.online;
+      why = st.assistant && st.assistant !== "ready" ? st.assistant : "";
+      note = st.limit?.summary ?? "";
+    } catch {
+      online = false;
+    }
+  }
+  const shown = () => document.visibilityState === "visible" && recheck();
+
+  /** Settings asks the service again each time it opens: the state shown is what the service answers now. */
+  async function checkHelper() {
+    helper = "checking";
+    try {
+      online = (await api.status()).online;
+      helper = api.isMock() ? "mock" : "pipe";
+      loadPrefs();
+    } catch {
+      online = false;
+      helper = "none";
+    }
+  }
+
+  const refreshRecent = () => api.history().then((h) => (recent = h.slice(0, 3)), () => {});
+
+  /** The health card's "show me": go home and put focus on the first flagged row (temporary rows come first). */
+  async function showFlag() {
+    if (!flags.length) return;
+    if (nav !== "fix" || (fixRun && !fixRun.active)) go("fix");
+    await tick();
+    document.querySelector<HTMLElement>(".cats .cat.flagged")?.focus();
+  }
+
+  /** Beta: binds this computer to an invite code. "" when it worked (status then says the assistant is ready), else the error. */
+  async function redeem(code: string) {
+    const r = await api.redeem(code).catch(() => ({ error: "unreachable" }));
+    if (r.error) return r.error;
+    await refreshStatus();
+    return "";
+  }
+
+  function closeTour() {
+    tour = false;
+    try {
+      localStorage.setItem(TOUR_KEY, "1");
+    } catch {} // private mode: the tour just shows again next time
+    focusHeading();
+  }
+
+  onMount(() => {
+    try {
+      tour = !demo && localStorage.getItem(TOUR_KEY) !== "1";
+    } catch {
+      tour = !demo;
+    }
+    try {
+      skipped = localStorage.getItem(UPDATE_KEY);
+    } catch {}
+    api.appVersion().then((v) => (running = v), () => {});
+    checkUpdate();
+    // lib.rs reports the material behind the page; only Mica / vibrancy may show through (app.html).
+    api.windowEffect().then((e) => (document.documentElement.dataset.effect = e), () => {});
+    api.setLocale(lang.current).then(refreshStatus).then(async () => {
+      await tick();
+      settled = true;
+      refreshRecent();
+    });
+    api.onTrayFix((c) => start({ category: c }));
+    // Left click on the tray icon: the window is open; with something flagged, show it.
+    api.onTrayOpen(showFlag);
+    api.onTrayOpen(recheck);
+    api.onWindowClosed(clearChat);
+    api.onServiceEvent((e) => {
+      if (e.event === "flagged") {
+        const { event: _, ...f } = e;
+        addFlag(f);
+        if (!prefs) loadPrefs(); // the service came up after the window: its row needs the ×
+        return;
+      }
+      if (e.event === "cleared") {
+        clearFlags(e.category, e.root_cause);
+        return;
+      }
+      const r = e.result;
+      banner = { tone: "ok", text: t.bgFixedBanner(r.summary) };
+      const fixed = r.status === "fixed";
+      // Not fixed: the service raises a flag for it, and the flag is what turns the tray amber.
+      api.notify(fixed ? t.notifyFixedTitle : t.notifyProblemTitle, r.summary);
+      refreshRecent();
+    });
+    const tickTimer = setInterval(() => (now = Date.now()), 30_000);
+    const statusTimer = setInterval(shown, 60_000);
+    const updateTimer = setInterval(checkUpdate, 86_400_000);
+    return () => (clearInterval(tickTimer), clearInterval(statusTimer), clearInterval(updateTimer));
+  });
+
+  const navItems = $derived(
+    [
+      { id: "fix", icon: "wrench", label: t.nav.fix },
+      { id: "chat", icon: "chat", label: t.nav.chat },
+      { id: "past", icon: "clock", label: t.nav.past },
+    ].filter((n) => assistant || n.id !== "chat") as { id: Nav; icon: "wrench" | "chat" | "clock"; label: string }[],
+  );
+</script>
+
+<svelte:window onkeydown={onKey} onfocus={recheck} />
+<svelte:document onvisibilitychange={shown} />
+
+<!-- "Not what you needed? Tell Autoheal" on a result; until it was used once, a second line says what happens. -->
+{#snippet tell(run: Run)}
+  <button class="btn tell" onclick={() => stillBroken(run, false)}>
+    <span>{t.tellAutoheal}{#if firstTell}<small>{t.describeLabel}</small>{/if}</span>
+  </button>
+{/snippet}
+
+<!-- A result's quiet way to its long explanation and checks (History); none when it has neither, or in the demo. -->
+{#snippet details(r: api.Result)}
+  {#if !demo && (r.details || r.findings.length)}<button class="link to-details" onclick={() => showDetails(r)}>{t.details}</button>{/if}
+{/snippet}
+
+<div class="app" class:demo inert={tour || required}>
+  <!-- macOS overlay title bar: the traffic lights sit here; the strip drags the window. -->
+  <div class="chrome" data-tauri-drag-region><span class="title" data-tauri-drag-region><Logo size={19} />{t.appName}</span></div>
+
+  <aside class="side" inert={demo}>
+    <nav aria-label={t.nav.label}>
+      {#each navItems as n}
+        <button class="nav" class:on={nav === n.id} aria-current={nav === n.id ? "page" : undefined} onclick={() => go(n.id)}>
+          <Icon name={n.icon} />{n.label}
+        </button>
+      {/each}
+    </nav>
+    <div class="spacer"></div>
+    {#if update}
+      <div class="update">
+        <button class="link" onclick={() => api.openDownload(release!.url)}>{t.updateAvailable}</button>
+        <button class="x" aria-label={t.dismiss} title={t.dismiss} onclick={skipUpdate}><Icon name="x" /></button>
+      </div>
+    {/if}
+    {#if health === "problem"}
+      <button class="health" onclick={showFlag} aria-describedby="health-hint">
+        <b><StatusDot state="problem" />{t.healthFlagged(flags.length, maybe)}</b>
+        <small id="health-hint">{t.healthFlaggedHint(flags.length, maybe)}</small>
+      </button>
+    {:else}
+      <div class="health" role="status">
+        <b><StatusDot state={health} />{t.health[active ? "fixing" : "ok"]}</b>
+        <small>{t.checkedAgo(Math.floor((now - checkedAt) / 60_000))}</small>
+      </div>
+    {/if}
+    <button class="nav" class:on={nav === "settings"} aria-current={nav === "settings" ? "page" : undefined} onclick={() => go("settings")}>
+      <Icon name="gear" />{t.nav.settings}
+    </button>
+  </aside>
+
+  <main class="pane">
+    {#if nav === "fix" && recover}
+      <Recover onback={() => { recover = false; focusHeading(); }} start={demo ? demoRecover[lang.current].query : ""} />
+    {:else if nav === "fix" && !fixRun}
+      <div class="scroll">
+        {#if banner}
+          <div class="banner {banner.tone}" role="status">
+            <Lamp tone={banner.tone} size={30} />
+            <p>{banner.text}</p>
+            <button class="btn" onclick={() => (banner = null)}>{t.dismiss}</button>
+          </div>
+        {/if}
+        {#if scan && !active}
+          {@const found = scanFound(scan).length}
+          {@const fix = scanFixable(scan).length}
+          <div class="banner {found ? 'calm' : 'ok'}" role="status" transition:slide={motion}>
+            <Lamp tone={found ? "ask" : "ok"} size={30} />
+            <p>{t.firstScan(found)}{#if fix} {t.fixThem(fix, found)}{/if}</p>
+            {#if fix}
+              <button class="btn primary" onclick={() => fixScan(true)}>{t.yes}</button>
+              <button class="btn" onclick={() => fixScan(false)}>{t.no}</button>
+            {:else}
+              <button class="btn" onclick={() => fixScan(false)}>{t.dismiss}</button>
+            {/if}
+            {#if found}<button class="link" onclick={() => showDetails(scan!)}>{t.details}</button>{/if}
+          </div>
+        {/if}
+        {#if hid}
+          <div class="banner calm hid" role="status" transition:slide={motion}>
+            <p>{hid.error ?? t.hidden(hid.forGood)}</p>
+            {#if !hid.error}<button class="btn" onclick={() => showAgain(hid!.f)}>{t.undoHide}</button>{/if}
+          </div>
+        {/if}
+        <h1 tabindex="-1">{t.homeTitle}</h1>
+        {#if active}<p class="sub" role="status">{t.busy}</p>{/if}
+        <!-- Windows Settings-style list. Hints are for assistive tech only (aria-describedby); the one visible
+             subtitle is a flagged row's reason, because that is real status. Temporary rows for problems in other
+             categories come first (also in Tab order) and have no number key, so 1-6 never move. -->
+        {#if spawned.length}
+          <h2 class="label eyebrow" id="noticed" transition:slide={motion}>{t.noticedLabel}</h2>
+          <div class="group cats" role="group" aria-labelledby="noticed" transition:slide={motion}>
+          {#each shownSpawned as f, i (flagKey(f))}
+            <div class="line" transition:slide={motion}>
+              <button class="cat flagged" data-spawn={i} onclick={() => start({ category: f.category }, false)} disabled={!!active}>
+                <span class="tile"><Icon name={iconFor(f.category)} /><i class="dot" aria-hidden="true"></i></span>
+                <span class="what">
+                  <b>{f.title}</b>
+                  {#if f.maybe_deliberate}<small>{t.flagReason(f.summary, true)}</small>
+                  {:else if f.summary && f.summary !== f.title}<small>{f.summary}</small>{/if}
+                </span>
+              </button>
+              {#if prefs?.dismissed}
+                <button class="x" aria-label={t.hideLabel(f.title, forGood(f))} title={t.hideLabel(f.title, forGood(f))} onclick={() => hide(f)}><Icon name="x" /></button>
+              {/if}
+            </div>
+          {/each}
+          {#if shownSpawned.length < spawned.length}
+            <button class="cat more" transition:slide={motion} onclick={showAll}>
+              <span class="tile"><Icon name="chevron" /></span>
+              <span class="what"><b>{t.moreProblems(spawned.length - shownSpawned.length)}</b></span>
+            </button>
+          {/if}
+          </div>
+        {/if}
+        <div class="group cats">
+          {#each tiles as c}
+            {@const f = rowFlags.get(c)}
+            <div class="line">
+            <button
+              id="cat-{c}"
+              class="cat"
+              class:flagged={!!f}
+              onclick={() => start({ category: c }, false)}
+              disabled={!!active}
+              aria-keyshortcuts={String(tiles.indexOf(c) + 1)}
+              aria-describedby="hint-{c}"
+            >
+              <span class="tile"><Icon name={c} />{#if f}<i class="dot" aria-hidden="true" transition:fade={motion}></i>{/if}</span>
+              <span class="what">
+                <b>{t.categories[c].label}</b>
+                {#if f}<small transition:slide={motion}>{t.flagReason(f.summary, f.maybe_deliberate)}</small>{/if}
+              </span>
+              <kbd aria-hidden="true">{tiles.indexOf(c) + 1}</kbd>
+            </button>
+            {#if f && prefs?.dismissed}
+              <button class="x" aria-label={t.hideLabel(f.title, forGood(f))} title={t.hideLabel(f.title, forGood(f))} onclick={() => hide(f)} transition:fade={motion}><Icon name="x" /></button>
+            {/if}
+            </div>
+          {/each}
+        </div>
+        <!-- Recover sits in its own one-row group under the main list, not in it: it isn't a problem to fix, and the
+             main rows and their number keys 1-6 never move. No number key. -->
+        {#if windows}
+          <div class="group cats">
+            <button class="cat" onclick={() => { recover = true; focusHeading(); }} disabled={!!active}>
+              <span class="tile"><Icon name="recover" /></span>
+              <span class="what"><b>{t.recover.title}</b></span>
+            </button>
+          </div>
+        {/if}
+        <div hidden>
+          {#each tiles as c}<span id="hint-{c}">{t.categories[c].hint}</span>{/each}
+        </div>
+        {#if recent.length}
+          <div class="labelrow"><h2 class="label">{t.recently}</h2>{#if !demo}<button class="link" onclick={() => go("past")}>{t.seeAll}</button>{/if}</div>
+          <Rows
+            label={t.recently}
+            rows={recent.map((r) => ({ state: pastState(r), text: pastLine(r), end: `${t.outcome[pastOutcome(r)]} · ${shortWhen(r)}` }))}
+          />
+        {/if}
+      </div>
+      {#if online && !demo}
+        <form class="float glass" onsubmit={(e) => { e.preventDefault(); if (text.trim() && !active) { ask(text.trim(), true); text = ""; } }}>
+          <label class="sr-only" for="describe">{t.describeLabel}</label>
+          <input id="describe" bind:value={text} placeholder={t.describePlaceholder} autocomplete="off" disabled={!!active} />
+          <button class="go" aria-label={t.describeSubmit} disabled={!text.trim() || !!active}><Icon name="arrow" /></button>
+        </form>
+      {/if}
+    {:else if nav === "fix" && fixRun}
+      {@const run = fixRun}
+      {@const r = run.result}
+      <!-- Ends with steps only the user can do (no question): what's wrong in one line first, then the steps. -->
+      {@const userSteps = r?.status === "needs_user" && !r.needs_user && !run.calm}
+      <!-- A fix Autoheal offers shows only its one-line question; the why and the checks are behind Details. -->
+      {@const offer = r?.status === "needs_user" && !!r.needs_user?.kind.startsWith("confirm_") && !run.calm}
+      <!-- Healthy with tips: the short line is the heading (a longer answer goes under the usual one), the tips fold under it.
+           A fixed result's tips (what advisory rules found: a weak WiFi signal) fold under it the same way. -->
+      {@const tips = (r?.status === "healthy" || r?.status === "fixed") && r.tips?.length ? r.tips : null}
+      {@const head = !!tips && r!.status === "healthy" && shortLine(r!.summary)}
+      <!-- Room under the content for the buttons, also when their labels wrap onto more lines (narrow window). -->
+      <div class="scroll" style:--below-capsule={footH > 58 ? `${footH + 18}px` : null}>
+        <div class="result" class:solo={userSteps}>
+          {#if !userSteps}<div class="hero">
+            <Lamp tone={run.tone} />
+            <h1 tabindex="-1">
+              {#if run.error}{t.errorTitle}
+              {:else if !r}{catText(run.category).working}…
+              {:else if run.undo === "done"}{t.undoneTitle}
+              {:else if run.calm}{t.declinedTitle}
+              {:else if r.status === "fixed"}{catText(run.category).fixed}
+              {:else if r.status === "healthy"}{head ? r.summary : t.healthyTitle}
+              {:else if r.status === "not_your_fault"}{t.notYourFaultTitle}
+              {:else if r.status === "needs_user"}{t.needsUserTitle}
+              {:else if r.status === "needs_reboot"}{t.rebootTitle}
+              {:else}{t.failedTitle}{/if}
+            </h1>
+            {#if !head && !offer}<p>
+              {#if run.error}{t.errorHint}
+              {:else if !r}{run.longRun ? t.workingLong : t.workingLead}
+              {:else if run.undo === "done"}{t.undone}
+              {:else if run.calm && r.status !== "failed"}{t.declinedLead}
+              {:else}{r.summary}{/if}
+            </p>{/if}
+            {#if !r && !run.error}
+              <p class="step" aria-live="polite">{run.step}</p>
+            {/if}
+          </div>{/if}
+
+          <div class="detail">
+            {#if r && userSteps}
+              <h1 tabindex="-1" class="lead">{r.summary}</h1>
+              <Rows rows={stepRows(r.steps_for_user)} label={t.userStepsTitle(r.steps_for_user.length)} />
+              {#if r.os_limit}<p class="hint limit"><Icon name="lock" />{t.osLimit(osName)}</p>{/if}
+            {:else if !r && !run.error}
+              {#if run.progressRows.length}
+                <h2 class="label">{t.stepsTitle}</h2>
+                <Rows small rows={run.progressRows.slice(-6)} label={t.stepsTitle} />
+              {/if}
+            {:else if r && run.calm}
+              {#if run.applied.length}<Changes {run} />{/if}
+            {:else if r?.status === "needs_user" && r.needs_user}
+              {@const need = r.needs_user}
+              {#if need.options?.length}
+                <!-- A choice (which printer to use): one button per option, the answer is its name. -->
+                <div class="group ask" role="group" aria-labelledby="question">
+                  <p id="question" class="question">{need.prompt}</p>
+                  <div class="choices">
+                    {#each need.options as o}
+                      <button class="btn choice" onclick={() => reply(run, need.kind, o, false)}><Icon name={iconFor(run.category)} />{o}</button>
+                    {/each}
+                  </div>
+                  <div class="actions"><button class="btn" onclick={done}>{t.cancel}</button></div>
+                </div>
+              {:else if need.kind.startsWith("confirm_")}
+                <div class="group ask" role="group" aria-labelledby="question">
+                  <p id="question" class="question">{need.prompt}</p>
+                  <div class="actions">
+                    <button class="btn primary" onclick={() => reply(run, need.kind, "yes", false)}>{t.yes}</button>
+                    <button class="btn" onclick={() => reply(run, need.kind, "no", false)}>{t.no}</button>
+                  </div>
+                </div>
+                {@render details(r)}
+              {:else}
+                {@const secret = need.kind.includes("password")}
+                <form class="group ask" onsubmit={(e) => { e.preventDefault(); if (answer) reply(run, need.kind, answer, false); }}>
+                  <label for="answer" class="question">{need.prompt}</label>
+                  <input id="answer" class="field" type={secret && !showAnswer ? "password" : "text"} bind:value={answer} autocomplete="off" />
+                  {#if secret}<label class="check"><input type="checkbox" bind:checked={showAnswer} /> {t.showPassword}</label>{/if}
+                  <div class="actions">
+                    <button class="btn primary" disabled={!answer}>{t.continue}</button>
+                    <button type="button" class="btn" onclick={done}>{t.cancel}</button>
+                  </div>
+                </form>
+              {/if}
+            {:else if r}
+              {#if (r.status === "fixed" || r.status === "failed") && run.applied.length}
+                <Changes {run} onundo={() => undoRun(run)} />
+              {/if}
+              {#if r.status === "fixed"}{@render details(r)}{/if}
+              {#if r.status === "needs_reboot"}
+                {#if run.applied.length}<Changes {run} />{/if}
+                <p class="hint">{t.rebootHint}</p>
+              {/if}
+              {#if r.steps_for_user.length}
+                <h2 class="label">{t.notYourFaultSteps}</h2><Rows rows={stepRows(r.steps_for_user)} />
+              {/if}
+              {#if r.status === "not_your_fault"}<p class="hint">{t.providerHint}</p>{/if}
+              {#if tips}<Tips category={r.category} {tips} onstill={assistant && online ? () => stillBroken(run, false) : undefined} hint={firstTell} />{/if}
+              {#if r.findings.length && r.status !== "needs_reboot" && r.status !== "fixed"}
+                <h2 class="label">{t.stepsTitle}</h2><Rows small rows={checkRows(r, 4)} />
+              {/if}
+              <!-- Other real printers set up, the default works: switching is offered, never asked. Answering "" to the
+                   choice asks the question ("Which printer do you want to use?"). -->
+              {#if (r.status === "healthy" || r.status === "fixed") && printerChoices(r).length > 1 && !demo}
+                <button class="link other" onclick={() => start({ category: run.category, answer: { choose_printer: "" } }, false)}>
+                  <Icon name="printer" />{t.otherPrinter}
+                </button>
+              {/if}
+              {#if r.status === "healthy" && !tips}<p class="hint">{t.healthyHint}</p>{/if}
+            {/if}
+            {#if run.note && run.undo !== "done"}<p class="note" role="status">{run.note}{#if run.saved && run.note === t.saved} <button class="btn" onclick={() => api.revealFile(run.saved).catch(console.error)}>{t.showInFolder}</button>{/if}</p>{/if}
+          </div>
+        </div>
+      </div>
+
+      {#if !r || r.status !== "needs_user" || run.calm || userSteps}
+        <div class="float end glass" bind:clientHeight={footH}>
+          {#if run.error}
+            <button class="btn" onclick={done}>{t.back}</button>
+            <button class="btn primary" onclick={() => start(run.params, false)}>{t.tryAgain}</button>
+          {:else if !r}
+            <button class="btn" onclick={stop}>{t.stop}</button>
+          {:else if r.status === "needs_reboot" && !run.calm}
+            <button class="btn" onclick={done}>{t.later}</button>
+            <button class="btn primary" onclick={() => restart(run)}>{t.restartNow}</button>
+          {:else if r.status === "not_your_fault" || userSteps}
+            {#if assistant}{@render tell(run)}{/if}
+            <button class="btn" onclick={done}>{t.done}</button>
+            <button class="btn primary" onclick={() => start({ category: run.category, text: run.params.text }, false)}>{t.checkAgain}</button>
+          {:else}
+            <!-- Done first in weight; then the way on when this wasn't what the user needed; Undo sits with the changes.
+                 The website demo has no "Tell Autoheal" (`assistant` is false there) and no Save report. -->
+            {#if !demo}<button class="link" onclick={() => saveRun(run)}>{t.saveReport}</button>{/if}
+            {#if !run.calm && run.undo !== "done" && assistant && !tips}{@render tell(run)}{/if}
+            <button class="btn primary" onclick={done}>{t.done}</button>
+          {/if}
+        </div>
+      {/if}
+    {:else if nav === "chat"}
+      <Chat
+        {turns}
+        {queued}
+        {online}
+        {why}
+        {note}
+        busy={!!active}
+        onredeem={async (code) => {
+          const err = await redeem(code);
+          if (!err) await tick().then(() => document.getElementById("reply")?.focus());
+          return err;
+        }}
+        onnew={() => { clearChat(); document.getElementById("reply")?.focus(); }}
+        onsend={(s) => (active ? queued.push({ id: ++queueNo, text: s }) : ask(s, false))}
+        onunqueue={(id) => (queued = queued.filter((q) => q.id !== id))}
+        onreply={(run, kind, value) => reply(run, kind, value, true)}
+        onstop={stop}
+        onundo={async (run) => { await undoRun(run); turns.push({ ai: run.note }); }}
+        onsave={saveRun}
+        onrestart={restart}
+        onretry={(run) => { const { answer: _, ...again } = run.params; start(again, true); }}
+        onworks={() => { api.chatClick(convo, "done"); turns.push({ me: t.chatWorks }, { ai: t.chatGlad }); }}
+        onstill={(run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
+        onlist={() => go("fix")}
+        ondetails={demo ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
+      />
+    {:else if nav === "past"}
+      <div class="scroll">
+        <h1 tabindex="-1">{t.historyTitle}</h1>
+        <History focus={pastFocus} />
+      </div>
+    {:else}
+      <div class="scroll">
+        <h1 tabindex="-1">{t.settingsTitle}</h1>
+        <dl class="group settings">
+          <div><dt>{t.settingsHelper}</dt><dd>{t.helperState[helper]}</dd></div>
+          {#if assistant}<div><dt>{t.settingsInternet}</dt><dd>{t.internetState(online)}</dd></div>{/if}
+          {#if prefs}
+            <div>
+              <dt><label for="auto-brightness">{t.settingsBrightness}</label></dt>
+              <dd>
+                <input id="auto-brightness" class="switch" type="checkbox" role="switch" aria-describedby="brightness-hint"
+                  checked={prefs.auto_brightness} onchange={(e) => setBrightness(e.currentTarget.checked)} />
+                <span id="brightness-hint" hidden>{t.settingsBrightnessHint}</span>
+              </dd>
+            </div>
+            {#if assistant && prefs.share_chats !== undefined}
+              <div>
+                <dt><label for="share-chats">{t.settingsShare}</label></dt>
+                <dd>
+                  <input id="share-chats" class="switch" type="checkbox" role="switch"
+                    checked={prefs.share_chats} onchange={(e) => setShare(e.currentTarget.checked)} />
+                </dd>
+              </div>
+            {/if}
+          {/if}
+          <div>
+            <dt><label for="language">{t.settingsLanguage}</label></dt>
+            <dd>
+              <select id="language" value={lang.current} onchange={(e) => setLang(e.currentTarget.value as Lang)}>
+                {#each Object.entries(languages) as [code, l]}<option value={code} lang={code}>{l.name}</option>{/each}
+              </select>
+            </dd>
+          </div>
+          <div>
+            <dt><label for="look">{t.settingsLook}</label></dt>
+            <dd>
+              <select id="look" value={look.current} onchange={(e) => setLook(e.currentTarget.value as Look)}>
+                {#each looks as l}<option value={l}>{t.looks[l]}</option>{/each}
+              </select>
+            </dd>
+          </div>
+          <div><dt>{t.settingsVersion}</dt><dd>{running}{testBuild ? " · Test build" : ""}</dd></div>
+          <div><dt>{t.settingsTour}</dt><dd><button class="btn" onclick={() => (tour = true)}>{t.showTour}</button></dd></div>
+          <div>
+            <dt>{t.settingsLicense}</dt>
+            <dd class="license">AGPL-3.0-or-later{#if api.LINKS.source}<button class="btn" onclick={() => api.openLink("source")}>{t.sourceCode}</button>{/if}</dd>
+          </div>
+          <div>
+            <dt>{t.settingsLicenses}</dt>
+            <dd><button class="btn" aria-expanded={notices !== null} aria-controls="notices" onclick={toggleNotices}>{t.licensesToggle(notices !== null)}</button></dd>
+          </div>
+        </dl>
+        {#if notices !== null}
+          <pre id="notices" class="group notices">{notices}</pre>
+        {/if}
+        {#if prefs?.dismissed?.length}
+          <h2 class="label" id="dismissed-label">{t.settingsDismissed}</h2>
+          <div class="group settings dismissed" role="list" aria-labelledby="dismissed-label">
+            {#each prefs.dismissed as d (d.category + "/" + d.root_cause)}
+              <div role="listitem">
+                <span>{d.title}</span>
+                <button class="btn" aria-label="{t.showAgain}: {d.title}" onclick={() => showAgain(d)}>{t.showAgain}</button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        {#if import.meta.env.DEV && helper === "mock"}
+          <h2 class="label">Demo controls (dev only)</h2>
+          <div class="group dev">
+            <label>Scenario
+              <select bind:value={dev.scenario} onchange={() => { settings.scenario = dev.scenario; refreshStatus(); }}>
+                {#each scenarios as s}<option>{s}</option>{/each}
+              </select>
+            </label>
+            <label><input type="checkbox" bind:checked={dev.online} onchange={() => { settings.online = dev.online; refreshStatus(); }} /> Online</label>
+            <button class="btn" onclick={api.simulateServiceEvent}>Simulate background fix</button>
+            <button class="btn" onclick={api.simulateFlag}>Simulate new problem</button>
+            <button class="btn" onclick={api.simulateTrayOpen}>Simulate tray click</button>
+            <span class="traypeek" data-tray={health}><StatusDot state={health} />Tray: {t.trayTip(health, flags.length, maybe)}</span>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </main>
+</div>
+
+{#if required}
+  <div class="required" data-tauri-drag-region>
+    <Logo size={48} />
+    <h1>{t.updateRequired}</h1>
+    <!-- svelte-ignore a11y_autofocus -->
+    <button class="btn primary" autofocus onclick={() => api.openDownload(release?.url ?? api.DOWNLOAD)}>{t.download}</button>
+  </div>
+{:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} sharing={prefs?.share_chats} onprefs={loadPrefs} tray={document.documentElement.dataset.os} invite={invite ? why : ""} onredeem={redeem} onclose={closeTour} />{/if}
+<HelperSetup onchange={refreshStatus} />
+{#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
+
+<style>
+  .app {
+    --top: 8px;
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    grid-template-rows: var(--top) 1fr;
+    min-width: 720px;
+  }
+  :global([data-material][data-os="windows"]) .app { --top: 0px; }
+  :global([data-material][data-os="macos"]) .app { --top: 38px; }
+  .chrome {
+    grid-column: 1 / -1;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding-left: 84px;
+    font-size: 13px;
+    user-select: none;
+  }
+  :global([data-material][data-os="macos"]) .chrome { display: flex; }
+  .chrome .title { display: inline-flex; align-items: baseline; gap: 8px; padding: 2px 8px; margin-left: -8px; border-radius: 8px; background: var(--chrome-bg); }
+
+  .side { grid-area: 2 / 1; padding: 6px 10px 14px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  nav { display: grid; gap: 2px; }
+  .nav {
+    display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 8px 12px; border-radius: var(--r);
+    background: var(--nav-bg); border: 1px solid transparent; text-align: left; position: relative; font-size: 15px;
+  }
+  .nav :global(.ic) { color: var(--w-sub); }
+  /* Hover and selection lie over the item's backplate (dark under see-through glass; transparent otherwise). */
+  .nav:hover { background: linear-gradient(var(--hair), var(--hair)), var(--nav-bg); }
+  /* Light: glass selection. Dark (Graphite): a plain 6% fill like Windows Settings (tokens in app.html). */
+  .nav.on {
+    background: linear-gradient(var(--nav-on-bg), var(--nav-on-bg)), var(--nav-bg); border-color: var(--nav-on-border); box-shadow: var(--nav-on-shadow);
+    -webkit-backdrop-filter: var(--nav-on-blur); backdrop-filter: var(--nav-on-blur);
+  }
+  .nav.on :global(.ic) { color: var(--acc); }
+  :global([data-os="windows"]) .nav.on::before {
+    content: ""; position: absolute; left: -1px; top: calc(50% - var(--pill-h) / 2); height: var(--pill-h); width: 3px; border-radius: 3px; background: var(--acc);
+  }
+  .spacer { flex: 1; }
+  .health {
+    margin: 0 2px 8px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; display: grid; gap: 2px; text-align: left;
+    background: var(--health-bg); border: 1px solid var(--health-border); box-shadow: inset 0 1px 0 var(--health-spec);
+  }
+  button.health:hover { background: var(--row-hover); }
+  .health b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .health small { color: var(--w-sub); }
+  .update { display: flex; align-items: center; margin: 0 2px 4px; }
+  .update .link { flex: 1; text-align: left; padding: 8px 10px; }
+  .update .x { position: static; }
+  /* Below version.json's `min`: the whole window, nothing else to do but download. */
+  .required {
+    position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 18px;
+    background: var(--surface); color: var(--w-fg);
+  }
+
+  /* The main panel floats on the base layer: inset right and bottom, all corners round. */
+  .pane {
+    grid-area: 2 / 2; position: relative; min-height: 0; margin: 0 8px 8px 0; overflow: hidden;
+    background: var(--pane); border: 1px solid var(--card-stroke); border-radius: calc(var(--r) + 4px);
+    box-shadow: var(--pane-shadow), inset 0 1px 0 var(--edge);
+  }
+  :global([data-os="windows"]) .pane { border-radius: 8px; }
+  :global([data-os="macos"]) .pane { border-radius: 12px; }
+  /* Vertical only: a horizontal bar (even for a moment, e.g. during a row's slide) would add a scroll corner. */
+  .scroll { height: 100%; overflow: hidden auto; padding: 26px 30px 0; display: grid; grid-auto-rows: max-content; gap: 16px; align-content: start; }
+  /* Room under "Recently" (or the last row) for the capsule, so the end of the list scrolls clear of it. */
+  .scroll::after { content: ""; height: var(--below-capsule); }
+  h1 { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+  h1:focus { outline: none; }
+  .sub { color: var(--w-sub); margin: -8px 0 0; }
+
+  /* Category list (review variant B): one line per row; hover and pressed are quiet fills, never an outline. */
+  .cats { display: grid; }
+  .cat {
+    display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 16px; text-align: left;
+    background: none; border: 0; border-radius: 0;
+  }
+  .cats > * + * { border-top: 1px solid var(--hair); }
+  /* A flagged row's quiet ×, beside the row's own button (a button can't hold another). */
+  .line { position: relative; display: grid; }
+  .line:has(.x) .cat { padding-right: 56px; }
+  .x {
+    position: absolute; right: 12px; top: calc(50% - 16px); width: 32px; height: 32px; border-radius: 8px;
+    display: grid; place-items: center; background: none; border: 0; color: var(--w-sub);
+  }
+  .x:hover { background: var(--row-press); color: var(--w-fg); }
+  .x :global(.ic) { width: 16px; height: 16px; }
+  .cat:hover:not(:disabled) { background: var(--row-hover); }
+  .cat:active:not(:disabled) { background: var(--row-press); color: var(--w-sub); }
+  .cat:focus-visible { outline-offset: -3px; border-radius: var(--r); } /* .group clips rings drawn outside */
+  .cat:disabled { opacity: 0.55; cursor: not-allowed; }
+  .what { flex: 1; display: grid; min-width: 0; }
+  .cat b { font-weight: 600; font-size: 16.5px; }
+  .cat small { color: var(--warn); font-size: 14px; }
+  .tile {
+    position: relative; width: 40px; height: 40px; border-radius: 10px; background: var(--acc-soft); color: var(--acc); display: grid; place-items: center; flex: none;
+    transition: background-color 0.22s, color 0.22s;
+  }
+  .flagged .tile { background: var(--warn-soft); color: var(--warn); }
+  .more b { font-weight: 500; font-size: 15px; color: var(--w-sub); }
+  .more .tile { background: none; color: var(--w-sub); }
+  .more .tile :global(.ic) { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: reduce) {
+    .tile { transition: none; }
+  }
+  .dot { position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+  kbd {
+    min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--hair);
+    background: var(--key-bg); color: var(--w-sub); font: 600 12px/20px var(--f-text); text-align: center; flex: none;
+  }
+  .eyebrow { margin-bottom: -6px; }
+  .labelrow { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: -6px; }
+  .link { background: none; border: 0; color: var(--acc); font-size: 14px; font-weight: 600; padding: 6px; }
+  .to-details { justify-self: start; color: var(--w-sub); padding: 6px 0; text-decoration: underline; }
+  .to-details:hover { color: var(--w-fg); }
+  .lead { font-size: 22px; }
+  .other { justify-self: start; display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; padding: 6px 8px; margin-left: -8px; }
+  .other:hover { background: var(--row-hover); }
+  .other :global(.ic) { width: 18px; height: 18px; }
+
+  .banner { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: var(--r); background: var(--ok-soft); border: 1px solid var(--hair); }
+  .banner.calm { background: var(--acc-soft); }
+  .banner p { margin: 0; flex: 1; }
+
+  /* Result actions sit directly on the pane, like a dialog footer (review tweak 6): no tray behind them. */
+  /* Never wider than the pane: the buttons shrink and their labels wrap (long German and Russian ones). */
+  .float.end {
+    background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; gap: 10px;
+    left: 24px; justify-content: flex-end;
+  }
+  .float.end > :global(*) { flex: 0 1 auto; min-width: 0; }
+  .tell span { display: grid; text-align: left; line-height: 1.25; padding: 4px 0; }
+  .tell small { font-weight: 400; font-size: 13px; color: var(--w-sub); }
+
+  .result { display: grid; grid-template-columns: 1fr 1.15fr; gap: 30px; align-items: center; min-height: calc(100vh - 170px); }
+  .result.solo { grid-template-columns: minmax(0, 640px); align-items: start; min-height: 0; }
+  .hero { display: grid; justify-items: center; text-align: center; gap: 12px; }
+  .hero p { margin: 0; color: var(--w-sub); max-width: 34ch; }
+  .hero .step { color: var(--w-fg); font-weight: 600; min-height: 1.5em; }
+  .detail { display: grid; gap: 12px; align-content: center; min-width: 0; }
+  .detail .label { margin-bottom: -4px; }
+  .hint, .note { color: var(--w-sub); margin: 0; font-size: 15px; }
+  .limit { display: flex; gap: 8px; }
+  .limit :global(.ic) { width: 16px; height: 16px; margin-top: 3px; }
+  .ask { padding: 18px; display: grid; gap: 14px; }
+  .question { font-weight: 600; font-size: 17px; margin: 0; }
+  .field { width: 100%; padding: 11px 14px; border-radius: var(--r); border: 1px solid var(--edge); background: var(--pane); }
+  .check { display: flex; gap: 10px; align-items: center; }
+  .check input { width: 20px; height: 20px; accent-color: var(--acc-fill); }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .choices { display: grid; gap: 8px; }
+  .choice { justify-content: flex-start; white-space: normal; text-align: left; border-radius: var(--r); padding: 10px 16px; }
+  .choice :global(.ic) { color: var(--acc); flex: none; }
+
+  .settings { margin: 0; }
+  .settings div { display: flex; justify-content: space-between; gap: 16px; padding: 13px 16px; }
+  .settings div + div { border-top: 1px solid var(--hair); }
+  .settings dt { font-weight: 600; }
+  .settings dd { margin: 0; color: var(--w-sub); text-align: right; }
+  .settings div:has(.switch, select) { align-items: center; }
+  .settings label { cursor: pointer; }
+  .dismissed div { align-items: center; }
+  .license .btn { margin-left: 10px; }
+  .notices { max-height: 50vh; overflow: auto; margin: 12px 0 0; padding: 13px 16px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .settings select { min-height: 36px; padding: 0 10px; border-radius: 8px; background: var(--glass); border: 1px solid var(--hair); }
+  /* A Windows-style toggle: native checkbox (keyboard, screen readers), drawn as a pill. */
+  .switch {
+    appearance: none; margin: 0; width: 40px; height: 20px; border-radius: 10px; position: relative; cursor: pointer; flex: none;
+    border: 1px solid var(--w-sub); background: transparent; transition: background-color 0.15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--w-sub); transition: transform 0.15s;
+  }
+  .switch:checked { background: var(--acc-fill); border-color: transparent; }
+  .switch:checked::after { transform: translateX(20px); background: var(--on-acc); }
+  @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+  @media (forced-colors: active) { .switch { appearance: auto; } }
+  .dev { padding: 12px 16px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  .traypeek { display: flex; align-items: center; gap: 8px; }
+
+  @media (max-width: 900px) {
+    .result { grid-template-columns: 1fr; min-height: 0; }
+  }
+  /* The website demo on a phone: the pane alone, at the phone's own width. */
+  @media (max-width: 600px) {
+    .app.demo { grid-template-columns: 1fr; min-width: 0; --top: 0px; }
+    .app.demo .side { display: none; }
+    .app.demo .pane { grid-column: 1; margin: 0; }
+    /* Long German or Russian result buttons go on two lines; the scroll keeps room for both. */
+    .app.demo { --below-capsule: calc(2 * 44px + 10px + 18px); }
+    .app.demo .float.end { left: 16px; right: 16px; flex-wrap: wrap; justify-content: flex-end; }
+  }
+</style>

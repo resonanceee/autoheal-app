@@ -1,0 +1,12 @@
+[Unit]
+Description=Autoheal service: finds and fixes common computer problems
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/autoheal service run
+Restart=on-failure
+RuntimeDirectory=autoheal
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

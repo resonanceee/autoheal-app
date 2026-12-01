@@ -1,0 +1,62 @@
+# Touchpad and mouse (category "pointer"), Linux (GNOME). Probes and fixes: crates/core/src/linux/pointer.rs.
+# Lab faults: lab/cat-linux.sh.
+healthy = "The touchpad and mouse are switched on"
+healthy_tips = [
+    "If a mouse doesn't move the pointer, unplug it and plug it in again.",
+    "For a wireless mouse, check its batteries and its small USB receiver.",
+]
+
+[[rule]]
+id = "pointer.touchpad_off"
+title = "The touchpad is off in Settings"
+fixes = ["turn_on_touchpad"]
+status = "needs_user"
+problem = "The touchpad is turned off in Settings, so the pointer doesn't move."
+fixed = "I turned the touchpad back on."
+resolved = "The touchpad was off in Settings · turned back on"
+steps = ["Open {ui:settings} Settings, choose Mouse & Touchpad, and switch on \"Touchpad\"."]
+
+[[rule]]
+id = "pointer.off_with_mouse"
+title = "The touchpad turns off with a mouse plugged in"
+fixes = ["turn_on_touchpad"]
+status = "needs_user"
+problem = "The touchpad is set to turn itself off while a mouse is connected, and a mouse (or a small USB receiver that counts as one) is plugged in."
+fixed = "I set the touchpad to stay on, even with a mouse plugged in."
+resolved = "The touchpad turned off with a mouse plugged in · now stays on"
+steps = ["Unplug the mouse or its small USB receiver, then try the touchpad."]
+
+[[rule]]
+id = "pointer.device_disabled"
+title = "Your touchpad or mouse is switched off"
+fixes = ["enable_pointer_device"]
+status = "needs_user"
+problem = "The touchpad or mouse is switched off for this session, so it doesn't move the pointer."
+fixed = "I switched the touchpad or mouse back on."
+resolved = "A touchpad or mouse was switched off · switched back on"
+steps = ["Sign out and sign in again (or restart the computer): that switches the touchpad or mouse back on."]
+
+[[rule]]
+id = "pointer.mouse_not_working"
+title = "A USB mouse is plugged in but doesn't work"
+status = "needs_user"
+problem = "A USB mouse is plugged in, but the computer isn't using it."
+steps = ["Unplug the mouse and plug it into another USB port.", "If the mouse still doesn't work, restart the computer."]
+
+[[rule]]
+id = "pointer.not_found"
+title = "No touchpad or mouse found"
+status = "needs_user"
+problem = "The computer can't find a touchpad or a mouse."
+steps = [
+    "Unplug the mouse and plug it in again, or try another USB port (for a wireless mouse, check its batteries and its small USB receiver).",
+    "For a Bluetooth mouse, open {ui:settings} Settings, choose {ui:bluetooth} Bluetooth and check that it is connected.",
+    "On a laptop, look for a key with a touchpad picture (often F5, F6 or F9) and press it, alone or together with the Fn key.",
+]
+
+[[rule]]
+id = "pointer.speed_extreme"
+title = "The pointer speed is set to an extreme"
+status = "needs_user"
+problem = "The pointer speed is set all the way to slow or fast, so the pointer crawls or jumps."
+steps = ["Open {ui:settings} Settings, choose Mouse & Touchpad, and move the speed slider towards the middle."]

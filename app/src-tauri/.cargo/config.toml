@@ -1,0 +1,4 @@
+# whisper.cpp (whisper-rs-sys reads GGML_* from the environment): build for any CPU of the target, not just the
+# build machine's (GGML_NATIVE defaults to -march=native / -mcpu=native).
+[env]
+GGML_NATIVE = "OFF"

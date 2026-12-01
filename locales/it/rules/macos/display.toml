@@ -1,0 +1,48 @@
+# Italian texts of rules/macos/display.toml. Machine-translated: needs native review.
+
+healthy = "Tutti i monitor sono in uso e impostati bene"
+healthy_tips = [
+  "Se un monitor resta nero, controlla il suo tasto di accensione e il cavo.",
+  "Poi apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor e cerca lì il monitor.",
+  "Se i colori sembrano un po' caldi, è True Tone che li adatta alla stanza (attivo di serie). Per disattivarlo, apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor e disattiva True Tone.",
+]
+
+[rule."display.external_not_detected"]
+title = "Il tuo monitor non viene rilevato"
+problem = "Un monitor è collegato, ma il Mac non ci mostra niente."
+steps = [
+  "Controlla che il monitor sia acceso e impostato sull'ingresso giusto (con i suoi tasti o il suo menu).",
+  "Scollega il cavo dal Mac e ricollegalo, oppure prova un'altra porta o un altro cavo (alcuni cavi USB-C non portano il video).",
+  "Apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor e cerca lì il monitor.",
+]
+
+[rule."display.mirrored"]
+title = "I tuoi schermi mostrano la stessa immagine"
+problem = "I monitor sono impostati per mostrare la stessa immagine (duplicazione), quindi non puoi usarli uno accanto all'altro."
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor, fai clic sul nome del monitor e imposta \"Usa come\" su \"Monitor esteso\" invece di \"Duplica\"."]
+
+[rule."display.too_dark"]
+title = "Lo schermo è molto scuro"
+problem = "La luminosità dello schermo è abbassata quasi del tutto."
+fixed = "Ho alzato la luminosità dello schermo."
+resolved = "Lo schermo era molto scuro · luminosità alzata"
+steps = ["Premi alcune volte il tasto per aumentare la luminosità (un sole, F2 o sulla Touch Bar)."]
+
+[rule."display.night_shift"]
+title = "Night Shift sta colorando lo schermo"
+problem = "Night Shift è attivo e fa sembrare lo schermo arancione."
+fixed = "Ho disattivato Night Shift."
+resolved = "Night Shift colorava lo schermo · disattivato"
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor, poi su Night Shift, e disattiva \"Attiva fino a domani\"."]
+
+[rule."display.night_shift_scheduled"]
+title = "La programmazione di Night Shift colora lo schermo"
+problem = "Night Shift è attivo per la sua programmazione e fa sembrare lo schermo arancione."
+fixed = "Ho disattivato Night Shift per ora. Si riattiva alla prossima ora programmata."
+resolved = "Night Shift colorava lo schermo · disattivato per ora"
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor, poi su Night Shift, e imposta \"Programma\" su \"No\" (o cambia gli orari)."]
+
+[rule."display.scaling_odd"]
+title = "Gli elementi sullo schermo hanno una dimensione insolita"
+problem = "Testo e immagini su uno schermo sono impostati a una dimensione insolita, quindi sembrano minuscoli o enormi."
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Monitor, fai clic sullo schermo e scegli la dimensione in mezzo (\"Predefinito\") tra le immagini delle dimensioni."]

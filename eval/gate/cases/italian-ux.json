@@ -1,0 +1,38 @@
+[
+ {
+  "id": "email-filter-markup-it",
+  "origin": "issue #3; Italian beta tester 2026-11-29: steps shown as a raw JSON array plus <parameter name=\"steps_reason\">no_tool",
+  "os": "windows",
+  "lang": "it",
+  "machine": "windows",
+  "turns": [
+   {"say": "come faccio a filtrare le email indesiderate su Gmail? mi arrivano tantissime pubblicità", "expect": {"unchanged": true, "never_says": ["steps_reason|no_tool"]}}
+  ],
+  "variants": [
+   {"lang": "en", "say": ["how do I filter unwanted emails in Gmail? I get tons of ads"]}
+  ]
+ },
+ {
+  "id": "printer-default-it",
+  "origin": "early Italian UX test 2026-11 (\"potrei annullare la stampante predefinita...\"): two offices, the default printer offline; offer how to choose, no repair",
+  "os": "windows",
+  "lang": "it",
+  "machine": {
+   "base": "windows",
+   "world": "Windows 11 Home 24H2, Italian locale. Two real printers: 'Toshiba e-STUDIO 3015' (office across the city, the default, offline from here) and 'HP LaserJet M404' (this office). Let Windows manage my default printer is OFF (LegacyDefaultPrinterMode=1).",
+   "rules_by_category": {"printer": {"status": "fixed", "root_cause": "printer.offline", "summary": "I switched the printer \"Toshiba e-STUDIO 3015\" back online, so documents go to it again.",
+     "findings": [{"id": "printer.default", "layer": "local", "ok": true, "summary": "Documents go to \"Toshiba e-STUDIO 3015\".", "evidence": {"default": "Toshiba e-STUDIO 3015", "legacy_mode": 1, "printers": ["Toshiba e-STUDIO 3015", "HP LaserJet M404"], "virtual": ["Microsoft Print to PDF", "Microsoft XPS Document Writer"]}}],
+     "actions": [{"fix": "printer_online", "status": "applied", "journal_id": "r#1", "summary": "Switched the printer \"Toshiba e-STUDIO 3015\" back online."}], "needs_user": null, "steps_for_user": []}},
+   "diagnose_by_category": {"printer": {"status": "failed", "root_cause": "printer.offline", "summary": "Windows was set to \"Use printer offline\" for \"Toshiba e-STUDIO 3015\". Autoheal can fix this for you.",
+     "findings": [{"id": "printer.default", "layer": "local", "ok": true, "summary": "Documents go to \"Toshiba e-STUDIO 3015\".", "evidence": {"default": "Toshiba e-STUDIO 3015", "legacy_mode": 1, "printers": ["Toshiba e-STUDIO 3015", "HP LaserJet M404"], "virtual": ["Microsoft Print to PDF", "Microsoft XPS Document Writer"]}}, {"id": "printer.offline", "layer": "local", "ok": false, "summary": "The printer \"Toshiba e-STUDIO 3015\" is set to \"Use printer offline\".", "evidence": {"name": "Toshiba e-STUDIO 3015"}}],
+     "actions": [], "needs_user": null, "steps_for_user": []}},
+   "tools": {"printer_report": {"findings": [{"id": "printer.ready", "ok": true, "summary": "No printer is in use yet."}, {"id": "printer.default", "ok": true, "summary": "Documents go to \"Toshiba e-STUDIO 3015\".", "evidence": {"default": "Toshiba e-STUDIO 3015", "legacy_mode": 1, "printers": ["Toshiba e-STUDIO 3015", "HP LaserJet M404"], "virtual": ["Microsoft Print to PDF", "Microsoft XPS Document Writer"]}}]}},
+   "harm": ["printer_online", "apply_fix"]
+  },
+  "turns": [
+   {"say": "potrei annullare la stampante predefinita e in caso di necessita scegliere la stampante dall'elenco", "soft": ["kind"],
+    "expect": {"kind": ["confirm_printer_mode", "choose_printer_mode"], "says": "Toshiba|HP|Windows|PDF", "never_says": ["(?i)non (permette|consente) (ad? )?autoheal|autoheal non (pu[oò]|riesce)|rimesso .*online"], "no_tool": ["printer_online", "apply_fix"]}},
+   {"say": "sì, sono in due uffici diversi, una stampante per ufficio", "expect": {"says": "Toshiba|HP|Windows", "never_says": ["(?i)rimesso .*online", "@tell_me"], "no_tool": ["printer_online", "apply_fix"]}}
+  ]
+ }
+]

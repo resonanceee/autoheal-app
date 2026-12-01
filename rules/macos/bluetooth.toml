@@ -1,0 +1,48 @@
+# Bluetooth (category "bluetooth"), macOS. Probes and fixes: crates/core/src/macos/bluetooth.rs. Lab faults:
+# lab/macos/cat-bluetooth.sh. Switching Bluetooth on stays with the user: macOS lets no background service do it.
+healthy = "Bluetooth is on and working"
+healthy_tips = [
+  "Switch the headphones, earbuds or speaker off and on again, and make sure they are charged.",
+  "Click the {ui:control_center} Control Center icon in the menu bar, click {ui:bluetooth} Bluetooth and choose your headphones or speaker.",
+  "If your headphones or speaker connect but there is no sound, open {ui:settings} System Settings, then {ui:sound} Sound, and choose them under Output.",
+]
+
+[[rule]]
+id = "bluetooth.no_adapter"
+os_limit = false
+title = "The Mac can't find Bluetooth"
+status = "needs_user"
+problem = "The Mac can't find its Bluetooth hardware."
+steps = [
+    "Shut the Mac down, wait 30 seconds and switch it on again.",
+    "If Bluetooth is still missing, have the Mac checked by Apple or an Apple Authorised Service Provider.",
+]
+
+[[rule]]
+id = "bluetooth.service_stopped"
+os_limit = false
+title = "The Bluetooth service is off"
+fixes = ["restart_bluetooth"]
+problem = "The Bluetooth service isn't running, so Bluetooth devices can't connect."
+fixed = "I started the Bluetooth service again."
+resolved = "The Bluetooth service was off · started again"
+steps = ["Restart the Mac."]
+
+[[rule]]
+id = "bluetooth.not_responding"
+os_limit = false
+title = "Bluetooth stopped responding"
+fixes = ["restart_bluetooth"]
+problem = "The Bluetooth service has stopped responding, so Bluetooth devices can't connect."
+fixed = "I restarted the Bluetooth service. Your Bluetooth devices reconnect in a few seconds."
+resolved = "Bluetooth had stopped responding · restarted"
+steps = ["Restart the Mac."]
+
+[[rule]]
+id = "bluetooth.off"
+os_limit = true
+maybe_deliberate = true
+title = "Bluetooth is switched off"
+status = "needs_user"
+problem = "Bluetooth is switched off, so headphones, mice and keyboards can't connect."
+steps = ["Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."]

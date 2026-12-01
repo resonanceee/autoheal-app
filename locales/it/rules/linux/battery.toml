@@ -1,0 +1,60 @@
+# Italian texts of rules/linux/battery.toml. Machine-translated: needs native review.
+
+healthy = "La batteria è in buono stato e si ricarica"
+healthy_tips = [
+  "Se la batteria si scarica in fretta, fai clic sulle {ui:system_menu} icone di rete, audio o batteria in alto a destra dello schermo e abbassa la luminosità.",
+  "Chiudi i programmi che non ti servono.",
+  "Tieni presente che ogni batteria perde capacità piano piano con gli anni.",
+]
+
+[rule."battery.none"]
+title = "Questo computer non ha batteria"
+problem = "Questo computer non ha batteria: funziona direttamente dalla presa di corrente."
+steps = [
+  "I computer fissi non hanno batteria, quindi qui non c'è niente da sistemare.",
+  "Se è un portatile, la batteria potrebbe essere allentata o esaurita: falla controllare dall'assistenza del produttore o da un tecnico.",
+]
+
+[rule."battery.not_found"]
+title = "La batteria non viene trovata"
+problem = "Il computer non trova la batteria del portatile. Di solito vuol dire che la batteria è allentata, guasta o non compatibile con questo portatile. Autoheal non può riparare l'hardware."
+steps = [
+  "Spegni il portatile e stacca il caricabatterie. Se la batteria si può togliere, toglila e rimettila ben salda.",
+  "Controlla che il modello della batteria sia nell'elenco delle batterie per il tuo modello di portatile (sul sito di assistenza del produttore). Se hai ancora la batteria originale, prova con quella.",
+  "Fai controllare la batteria dall'assistenza del produttore o da un tecnico.",
+]
+
+[rule."battery.unreadable"]
+title = "Il computer non riesce a leggere la batteria"
+problem = "Il computer non riesce a leggere bene questa batteria. Di solito vuol dire che la batteria non è compatibile con questo portatile o è guasta. Autoheal non può riparare l'hardware."
+steps = [
+  "Riavvia il computer con il caricabatterie collegato.",
+  "Controlla che il modello della batteria sia nell'elenco delle batterie per il tuo modello di portatile (sul sito di assistenza del produttore). Se hai ancora la batteria originale, rimettila e guarda se il problema sparisce.",
+  "Fai controllare la batteria dall'assistenza del produttore o da un tecnico.",
+]
+
+[rule."battery.worn"]
+title = "La batteria è consumata"
+problem = "La batteria è consumata: tiene meno della metà della carica che teneva da nuova, quindi il portatile si scarica in fretta. Autoheal non può riparare l'hardware."
+steps = [
+  "Una batteria nuova risolve il problema. Comprane una che il produttore indica per il tuo modello di portatile.",
+  "Nel frattempo, tieni il portatile collegato alla corrente quando puoi.",
+]
+
+[rule."battery.not_charging"]
+title = "La batteria non si ricarica"
+problem = "Il portatile è collegato alla corrente, ma la batteria non si ricarica. Autoheal non può riparare l'hardware."
+steps = [
+  "Controlla il caricabatterie: inseriscilo bene nella presa a muro e nel portatile, e prova un'altra presa.",
+  "Alcuni portatili hanno un'impostazione per la cura della batteria che interrompe la ricarica prima del tempo. Se vuoi la carica completa, disattivala in {ui:settings} Impostazioni, Energia, oppure nella schermata di configurazione del portatile.",
+  "Se la batteria ancora non si ricarica, il caricabatterie o la batteria potrebbero essere guasti: falli controllare dall'assistenza del produttore o da un tecnico.",
+]
+
+[rule."battery.saver_on"]
+title = "Risparmio energetico attivo con batteria carica"
+problem = "Il risparmio energetico è attivo anche se la batteria non è scarica. Questo scurisce lo schermo e rallenta il computer."
+fixed = "Ho impostato la modalità energetica su Bilanciata. Il risparmio energetico si riattiva da solo quando la batteria si scarica."
+resolved = "Risparmio energetico attivo con batteria carica · impostato su Bilanciata"
+steps = [
+  "Apri {ui:settings} Impostazioni, Energia, e scegli Bilanciata in Modalità energetica.",
+]

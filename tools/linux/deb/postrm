@@ -1,0 +1,8 @@
+#!/bin/sh
+# remove keeps /var/lib/autoheal (history, undo records); purge deletes it.
+set -e
+[ -d /run/systemd/system ] && systemctl daemon-reload || true
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/autoheal /run/autoheal
+fi
+exit 0

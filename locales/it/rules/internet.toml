@@ -1,0 +1,306 @@
+# Italian texts of rules/internet.toml. Machine-translated: needs native review.
+
+healthy = "Internet funziona"
+healthy_tips = [
+  "Se non funziona solo un sito o un'app, ricarica la pagina oppure chiudi e riapri l'app.",
+  "Se usi il Wi-Fi, avvicinati al router.",
+  "Se Internet è ancora lento o continua a cadere, riavvia il computer.",
+]
+
+[rule."wlan.location_off"]
+title = "La posizione è disattivata e blocca il Wi-Fi"
+problem = "La posizione di Windows è disattivata e Windows 11 blocca il Wi-Fi finché resta disattivata."
+fixed = "Ho riattivato la posizione di Windows, così il Wi-Fi può funzionare."
+resolved = "La posizione di Windows era disattivata e bloccava il Wi-Fi · riattivata"
+steps = [
+  "Fai clic su {ui:start} Start, apri {ui:settings} Impostazioni, scegli \"Privacy e sicurezza\", poi \"Posizione\", e attiva \"Servizi di posizione\".",
+  "Poi avvia di nuovo Autoheal.",
+]
+
+[rule."wlan.service_stopped"]
+title = "Il servizio Wi-Fi è fermo"
+problem = "La parte di Windows che gestisce il Wi-Fi è ferma."
+fixed = "Ho riavviato la parte di Windows che gestisce il Wi-Fi."
+resolved = "Il servizio Wi-Fi era fermo · riavviato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."device.missing"]
+title = "Windows non vede la scheda Wi-Fi"
+problem = "Windows non vede la scheda Wi-Fi."
+fixed = "Ho fatto ritrovare a Windows la scheda Wi-Fi."
+resolved = "Windows non vedeva la scheda Wi-Fi · ritrovata"
+steps = [
+  "Riavvia il computer.",
+  "Per andare online nel frattempo, collega il telefono con il suo cavo USB e attiva \"Tethering USB\" nelle impostazioni del telefono.",
+]
+
+[rule."adapter.missing"]
+title = "La connessione Wi-Fi è sparita"
+problem = "La connessione Wi-Fi non compare in Windows."
+fixed = "Ho fatto ritrovare a Windows la scheda Wi-Fi."
+resolved = "La connessione Wi-Fi era sparita · ripristinata"
+steps = [
+  "Riavvia il computer.",
+  "Per andare online nel frattempo, collega il telefono con il suo cavo USB e attiva \"Tethering USB\" nelle impostazioni del telefono.",
+]
+
+[rule."device.disabled"]
+title = "La scheda Wi-Fi è disattivata"
+problem = "La scheda Wi-Fi è disattivata in Windows."
+fixed = "Ho riattivato la scheda Wi-Fi."
+resolved = "La scheda Wi-Fi era disattivata · riattivata"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."device.no_driver"]
+title = "Manca il driver Wi-Fi"
+problem = "Manca il driver Wi-Fi (il programma che fa funzionare la scheda Wi-Fi)."
+fixed = "Ho rimesso il driver Wi-Fi."
+resolved = "Mancava il driver Wi-Fi · rimesso"
+steps = [
+  "Riavvia il computer.",
+  "Per andare online nel frattempo, collega il telefono con il suo cavo USB e attiva \"Tethering USB\" nelle impostazioni del telefono.",
+]
+
+[rule."device.driver_error"]
+title = "Il driver Wi-Fi non funziona"
+problem = "Il driver Wi-Fi (il programma che fa funzionare la scheda Wi-Fi) non funziona."
+fixed = "Ho rimesso in funzione il driver Wi-Fi."
+resolved = "Il driver Wi-Fi non funzionava · riparato"
+steps = [
+  "Riavvia il computer.",
+  "Per andare online nel frattempo, collega il telefono con il suo cavo USB e attiva \"Tethering USB\" nelle impostazioni del telefono.",
+]
+
+[rule."adapter.disabled"]
+title = "La connessione Wi-Fi è disattivata"
+problem = "La connessione Wi-Fi è disattivata in Windows."
+fixed = "Ho riattivato la connessione Wi-Fi."
+resolved = "La connessione Wi-Fi era disattivata · riattivata"
+
+[rule."wlan.airplane_mode"]
+title = "La modalità aereo è attiva"
+problem = "La modalità aereo è attiva, quindi il Wi-Fi è spento."
+fixed = "La modalità aereo aveva spento il Wi-Fi. Ho riattivato il Wi-Fi."
+resolved = "La modalità aereo aveva spento il Wi-Fi · Wi-Fi riattivato"
+steps = [
+  "Fai clic sull'{ui:quick_settings} icona di rete in basso a destra sullo schermo e disattiva \"Modalità aereo\".",
+]
+
+[rule."wlan.radio_off"]
+title = "Il Wi-Fi è spento"
+problem = "Il Wi-Fi è spento."
+fixed = "Ho riattivato il Wi-Fi."
+resolved = "Il Wi-Fi era spento · riattivato"
+steps = [
+  "Fai clic sull'{ui:quick_settings} icona di rete in basso a destra sullo schermo e attiva il {ui:wifi} Wi-Fi.",
+]
+
+[rule."wlan.radio_hw_off"]
+title = "Il Wi-Fi è spento da un tasto o interruttore"
+problem = "Il Wi-Fi è stato spento con un tasto o un interruttore sul computer stesso."
+steps = [
+  "Premi il tasto Wi-Fi sulla tastiera (spesso mostra un'antenna o un aereo) oppure sposta l'interruttore Wi-Fi sul lato del computer.",
+  "Poi avvia di nuovo Autoheal.",
+]
+
+[rule."fw.outbound_block"]
+title = "Un'impostazione del firewall blocca Internet"
+problem = "Un'impostazione del firewall blocca Internet sul Wi-Fi."
+fixed = "Ho disattivato l'impostazione del firewall che bloccava Internet."
+resolved = "Un'impostazione del firewall bloccava Internet · disattivata"
+
+[rule."proxy.dead"]
+ask = "Le pagine web passano da un proxy (un server intermediario) che non funziona. Disattivare il proxy?"
+title = "Un proxy guasto blocca le pagine web"
+problem = "Le pagine web passano da un proxy (un server intermediario) che non funziona."
+fixed = "Ho disattivato l'impostazione del proxy guasto."
+resolved = "Un proxy guasto bloccava le pagine web · disattivato"
+
+[rule."wlan.scan_failed"]
+title = "Windows non riesce a cercare reti Wi-Fi"
+problem = "Windows non riesce a cercare reti Wi-Fi."
+fixed = "Ho riavviato la scheda Wi-Fi, così può di nuovo trovare le reti."
+resolved = "Windows non riusciva a cercare reti Wi-Fi · scheda Wi-Fi riavviata"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."wlan.autoconnect_off"]
+title = "Il Wi-Fi non si connette da solo"
+problem = "La tua rete Wi-Fi è salvata, ma è impostata per non connettersi da sola."
+fixed = "Ho impostato la tua rete Wi-Fi per connettersi da sola e ho effettuato la connessione."
+resolved = "Il Wi-Fi non era impostato per connettersi da solo · impostato e connesso"
+
+[rule."wlan.auth_failed"]
+title = "La password Wi-Fi non viene accettata"
+problem = "Il router non accetta la password Wi-Fi salvata."
+fixed = "Ho salvato la nuova password Wi-Fi e ho effettuato la connessione."
+resolved = "La password Wi-Fi non veniva accettata · nuova password salvata, connessione riuscita"
+steps = [
+  "Spesso la password è stampata su un'etichetta sul router.",
+]
+
+[rule."wlan.not_connected"]
+title = "Non connesso al tuo Wi-Fi"
+problem = "Il computer non è connesso al tuo Wi-Fi, anche se è vicino."
+fixed = "Ho connesso il computer alla tua rete Wi-Fi."
+resolved = "Il Wi-Fi non era connesso · connesso"
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."wlan.no_profile"]
+title = "La tua rete Wi-Fi non è salvata"
+problem = "Questo computer non ha impostazioni salvate per la tua rete Wi-Fi."
+fixed = "Ho connesso il computer alla tua rete Wi-Fi."
+resolved = "La tua rete Wi-Fi non era salvata · connessione riuscita"
+wait = "In attesa che il Wi-Fi si riconnetta…"
+steps = [
+  "Controlla che il router sia collegato alla presa e che le sue luci siano accese.",
+  "Fai clic sull'{ui:quick_settings} icona di rete in basso a destra sullo schermo e scegli la tua rete Wi-Fi.",
+]
+
+[rule."wlan.ssid_absent"]
+title = "La tua rete Wi-Fi è fuori portata"
+problem = "La rete Wi-Fi che questo computer conosce non è raggiungibile. Il computer non ha problemi."
+fixed = "Ho connesso il computer alla tua rete Wi-Fi."
+resolved = "La tua rete Wi-Fi era fuori portata · connessione riuscita"
+wait = "In attesa che il Wi-Fi si riconnetta…"
+steps = [
+  "Controlla che il router sia collegato alla presa e che le sue luci siano accese.",
+  "Avvicinati al router.",
+  "Se hai un router nuovo, fai clic sull'{ui:quick_settings} icona di rete in basso a destra sullo schermo e scegli la sua rete Wi-Fi.",
+]
+
+[rule."ip.ipv4_unbound"]
+title = "Un'impostazione base di Internet è disattivata"
+problem = "Un'impostazione base di Internet (IPv4) è disattivata per il Wi-Fi."
+fixed = "Ho riattivato l'impostazione base di Internet (IPv4)."
+resolved = "Un'impostazione base di Internet (IPv4) era disattivata · riattivata"
+
+[rule."ip.static_bad"]
+title = "Il Wi-Fi ha un indirizzo di rete sbagliato"
+problem = "Il Wi-Fi è impostato su un indirizzo di rete fisso sbagliato."
+fixed = "Ho impostato il Wi-Fi per ottenere l'indirizzo di rete in automatico."
+resolved = "Il Wi-Fi aveva un indirizzo di rete sbagliato · impostato in automatico"
+
+[rule."ip.dhcp_failed"]
+title = "Il router non ha dato un indirizzo di rete"
+problem = "Il router non dà a questo computer un indirizzo di rete."
+fixed = "Il router ha dato a questo computer un indirizzo di rete."
+resolved = "Il router non dava un indirizzo di rete · indirizzo ottenuto"
+wait = "In attesa che Internet torni…"
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."ip.gateway_unreachable"]
+title = "Il router non risponde"
+problem = "Il computer è sul Wi-Fi, ma il router non risponde. Il computer non ha problemi."
+fixed = "Il router risponde di nuovo."
+resolved = "Il router non rispondeva · risponde di nuovo"
+wait = "In attesa che Internet torni…"
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."ip.route_hijack"]
+title = "Un'impostazione di rete blocca Internet"
+problem = "Un'impostazione di rete manda il traffico Internet in un vicolo cieco."
+fixed = "Ho tolto l'impostazione di rete che mandava il traffico Internet in un vicolo cieco."
+resolved = "Un'impostazione di rete bloccava Internet · tolta"
+
+[rule."dns.unreachable"]
+ask = "I server DNS inseriti a mano su questo computer non rispondono, quindi i siti web non si aprono. Sostituirli con server funzionanti?"
+title = "Non si trovano i nomi dei siti web"
+problem = "Il servizio che trasforma i nomi dei siti web in indirizzi (DNS) non risponde."
+fixed = "Ho sistemato il modo in cui il computer cerca i nomi dei siti web (DNS)."
+resolved = "La risoluzione dei nomi (DNS) non rispondeva · sistemata"
+wait = "In attesa che Internet torni…"
+
+[rule."dns.hosts_hijack"]
+title = "Un file di impostazioni dirotta i siti web"
+problem = "Un file di impostazioni nascosto manda siti web importanti nel posto sbagliato."
+fixed = "Ho tolto le righe che mandavano i siti web nel posto sbagliato (ho tenuto una copia del file)."
+resolved = "Un file di impostazioni mandava i siti web nel posto sbagliato · ripulito"
+
+[rule."internet.captive_portal"]
+title = "Questo Wi-Fi richiede l'accesso"
+problem = "Questo Wi-Fi chiede prima di accedere o di accettare delle condizioni su una pagina web."
+steps = [
+  "Apri il browser. Dovrebbe comparire una pagina che chiede di accedere o di accettare le condizioni.",
+]
+
+[rule."internet.unreachable"]
+title = "Internet non funziona oltre il router"
+problem = "Il Wi-Fi e il router funzionano, ma la linea Internet dopo il router non funziona. Il computer non ha problemi."
+wait = "In attesa che Internet torni…"
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se Internet ancora non funziona, potrebbe esserci un problema del tuo fornitore di Internet. Controlla la sua pagina sullo stato del servizio o chiamalo dal telefono.",
+]
+
+[rule."dns.router_failed"]
+wait = "In attesa che Internet torni…"
+title = "Il router non riesce a cercare i nomi dei siti"
+problem = "Il servizio del router che trasforma i nomi dei siti web in indirizzi (DNS) non risponde, ma quelli su Internet sì."
+fixed = "Ho sistemato il modo in cui il computer cerca i nomi dei siti (DNS)."
+resolved = "La ricerca dei nomi dei siti (DNS) del router non rispondeva · sistemato"
+steps = ["Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti."]
+
+[rule."router.wan_down"]
+wait = "In attesa che Internet torni…"
+title = "Il router ha perso la linea Internet"
+problem = "Il router segnala che la sua connessione al fornitore di Internet è interrotta. Il computer e il Wi-Fi funzionano."
+steps = [
+  "Controlla che il cavo dal router alla presa a muro (linea telefonica o fibra) sia ben inserito da entrambe le parti.",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se la spia Internet del router resta spenta o rossa, chiama il tuo fornitore di Internet dal telefono: la linea potrebbe essere guasta.",
+]
+
+[rule."router.upstream_down"]
+wait = "In attesa che Internet torni…"
+title = "Il fornitore di Internet non fa passare il traffico"
+problem = "Il router è collegato al fornitore di Internet, ma oltre il router non risponde nulla. Il computer e il router funzionano."
+steps = [
+  "Aspetta qualche minuto: il fornitore potrebbe già star riparando un guasto.",
+  "Controlla la pagina sullo stato del servizio del tuo fornitore o chiamalo dal telefono.",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."router.unresponsive"]
+wait = "In attesa che Internet torni…"
+title = "Il router ha smesso di rispondere"
+problem = "Il router è in rete ma non risponde, quindi non passa nulla. Il computer non ha problemi."
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se il router smette spesso di rispondere, potrebbe surriscaldarsi o essere guasto: chiedi al tuo fornitore di Internet di controllarlo o sostituirlo.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Qui il segnale Wi-Fi è debole"
+problem = "Il segnale Wi-Fi del router è debole dove si trova questo computer, quindi Internet può essere lento o interrompersi."
+steps = [
+  "Avvicinati al router, oppure mettilo più in alto in un punto aperto, lontano da muri spessi e oggetti di metallo.",
+  "In una casa grande, un ripetitore Wi-Fi o un sistema mesh porta il segnale più lontano.",
+]
+
+[rule."wlan.crowded_channel"]
+title = "Molte reti Wi-Fi usano il tuo canale"
+problem = "Molte reti Wi-Fi vicine usano lo stesso canale radio della tua, quindi si rallentano a vicenda."
+steps = [
+  "Se il router offre una seconda rete Wi-Fi (spesso con \"5G\" o \"5GHz\" nel nome), usala quando sei vicino al router: è molto meno affollata.",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."router.double_nat"]
+title = "Due router sono collegati uno dietro l'altro"
+problem = "Internet funziona, ma passa per due router uno dietro l'altro (doppio NAT). Giochi online, videochiamate e l'accesso da fuori ai dispositivi di casa possono avere problemi."
+steps = [
+  "Se hai aggiunto un tuo router dietro quello del fornitore, imposta uno dei due in modalità bridge o access point (vedi il suo manuale), oppure chiedilo al fornitore.",
+  "Se tutto quello che usi funziona, puoi lasciare i due router così come sono.",
+]

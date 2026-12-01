@@ -1,0 +1,40 @@
+# Screen / monitor (category "display"). Probes/fixes: crates/core/src/win/display.rs. Lab faults: lab/cat.ps1.
+# Not covered: Night light (no documented way to read or switch it) and display scaling (no documented recommended value).
+healthy = "The screen is set up correctly"
+healthy_tips = [
+  "If a monitor stays black, check its power button and cable.",
+  "Press the Windows key and P together to choose how the screens are used.",
+]
+
+[[rule]]
+id = "display.rotated"
+title = "Your screen is turned sideways"
+fixes = ["fix_rotation"]
+status = "needs_user"
+problem = "The screen picture is turned sideways or upside down."
+fixed = "I turned the screen picture back the right way up."
+resolved = "The screen was sideways or upside down · turned the right way up"
+steps = [
+    "Right-click an empty part of the desktop and choose \"Display settings\".",
+    "Under \"Display orientation\", choose \"Landscape\" and click \"Keep changes\".",
+]
+
+[[rule]]
+id = "display.screen_unused"
+title = "A connected screen is off"
+fixes = ["extend_display"]
+status = "needs_user"
+problem = "A display is connected but Windows shows nothing on it."
+fixed = "I turned on every connected display."
+resolved = "A connected screen showed nothing · turned on"
+steps = ["Press the Windows key and P together.", "Choose \"Extend\" (or \"Duplicate\" to show the same picture on both)."]
+
+[[rule]]
+id = "display.too_dark"
+maybe_deliberate = true
+title = "Your screen is very dark"
+fixes = ["turn_up_brightness"]
+problem = "The screen brightness is turned almost all the way down."
+fixed = "I turned the screen brightness up."
+resolved = "The screen was very dark · brightness turned up"
+steps = ["Press the brightness-up key (a sun picture, often on F-keys, sometimes together with Fn) a few times."]

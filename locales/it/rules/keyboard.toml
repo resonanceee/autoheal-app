@@ -1,0 +1,39 @@
+# Italian texts of rules/keyboard.toml. Machine-translated: needs native review.
+
+healthy = "Lingua e impostazioni della tastiera vanno bene"
+healthy_tips = [
+  "Se i tasti ancora non rispondono, controlla che non ci siano briciole o un tasto bloccato.",
+  "Se la tastiera è senza fili, controlla le sue pile.",
+]
+
+[rule."keyboard.accessibility_recent"]
+title = "Un aiuto per tastiera o schermo si è attivato per sbaglio"
+problem = "Di recente si è attivato un aiuto per la tastiera o lo schermo (come Tasti permanenti o Assistente vocale), che cambia il comportamento dei tasti o dello schermo. Succede spesso premendo per sbaglio una scorciatoia."
+fixed = "Ho disattivato di nuovo l'aiuto."
+resolved = "Un aiuto per tastiera o schermo si era attivato · disattivato"
+steps = [
+  "Premi il tasto Windows, scrivi \"tastiera accessibilità\" e premi Invio.",
+  "Disattiva \"Tasti permanenti\", \"Filtro tasti\", \"Segnali acustici tasti\" e \"Tasti del mouse\" se sono attivi.",
+  "Per fermare l'Assistente vocale, premi insieme il tasto Windows, Ctrl e Invio. Per chiudere la Lente di ingrandimento, premi il tasto Windows ed Esc.",
+]
+
+[rule."keyboard.wrong_layout"]
+title = "La tastiera scrive in un'altra lingua"
+problem = "La tastiera è passata a un'altra lingua, quindi alcuni tasti scrivono lettere o simboli sbagliati."
+fixed = "Ho rimesso la tastiera sulla sua lingua di sempre."
+resolved = "La tastiera scriveva in un'altra lingua · rimessa a posto"
+steps = [
+  "Premi insieme il tasto Windows e la barra spaziatrice, e scegli la tua lingua di sempre dall'elenco.",
+  "Oppure fai clic sulle lettere della lingua (come \"ITA\" o \"ENG\") in basso a destra sullo schermo e scegli la tua lingua di sempre.",
+]
+
+[rule."keyboard.accessibility_on"]
+title = "Un aiuto per tastiera o schermo è attivo"
+problem = "È attivo un aiuto per la tastiera o lo schermo (come Tasti permanenti o Assistente vocale), che cambia il comportamento dei tasti o dello schermo."
+fixed = "Ho disattivato l'aiuto."
+resolved = "Un aiuto per tastiera o schermo era attivo · disattivato"
+steps = [
+  "Premi il tasto Windows, scrivi \"tastiera accessibilità\" e premi Invio.",
+  "Disattiva \"Tasti permanenti\", \"Filtro tasti\", \"Segnali acustici tasti\" e \"Tasti del mouse\" se sono attivi.",
+  "Per fermare l'Assistente vocale, premi insieme il tasto Windows, Ctrl e Invio. Per chiudere la Lente di ingrandimento, premi il tasto Windows ed Esc.",
+]

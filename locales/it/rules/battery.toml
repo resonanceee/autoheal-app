@@ -1,0 +1,85 @@
+# Italian texts of rules/battery.toml. Machine-translated: needs native review.
+
+healthy = "La batteria è in buono stato e si carica"
+healthy_tips = [
+  "Se la batteria si scarica ancora in fretta, fai clic sulle {ui:quick_settings} icone di rete, audio o batteria in basso a destra sullo schermo e abbassa il cursore della luminosità.",
+  "Chiudi i programmi che non ti servono. Ogni batteria perde lentamente capacità con il tempo.",
+]
+
+[rule."battery.none"]
+title = "Questo computer non ha una batteria"
+problem = "Questo computer non ha una batteria: funziona direttamente dalla presa di corrente."
+steps = [
+  "I computer fissi non hanno una batteria, quindi qui non c'è niente da riparare.",
+  "Se è un portatile, la batteria potrebbe essere allentata o esaurita: falla controllare dall'assistenza del produttore del portatile o da un tecnico.",
+]
+
+[rule."battery.not_found"]
+title = "Windows non trova la batteria"
+problem = "Windows non trova la batteria del portatile. Di solito vuol dire che la batteria è allentata, guasta o non compatibile con questo portatile. Autoheal non può riparare l'hardware."
+fixed = "Windows ha ritrovato la batteria."
+resolved = "Windows non trovava la batteria · ritrovata"
+steps = [
+  "Spegni il portatile e stacca il caricabatterie. Se la batteria si può togliere, toglila e rimettila ben salda.",
+  "Controlla che il modello della batteria sia nell'elenco delle batterie per il tuo modello di portatile (sul sito di assistenza del produttore). Se hai ancora la batteria originale, prova con quella.",
+  "Fai controllare la batteria dall'assistenza del produttore del portatile o da un tecnico.",
+]
+
+[rule."battery.device_disabled"]
+title = "La batteria è disattivata in Windows"
+problem = "La batteria è disattivata in Windows, quindi Windows non può mostrarne la carica né avvisarti quando si sta scaricando."
+fixed = "Ho riattivato la batteria in Windows, così ne mostra di nuovo la carica."
+resolved = "La batteria era disattivata in Windows · riattivata"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."battery.driver_problem"]
+title = "Il driver della batteria non funziona"
+problem = "Windows non riesce ad avviare il driver della batteria, quindi non può leggerla. Se riavviare il driver non aiuta, di solito la batteria è guasta o non compatibile con questo portatile. Autoheal non può riparare l'hardware."
+fixed = "Ho riavviato il driver della batteria e ora Windows legge di nuovo la batteria."
+resolved = "Il driver della batteria non funzionava · riavviato"
+steps = [
+  "Riavvia il computer con il caricabatterie collegato.",
+  "Controlla che il modello della batteria sia nell'elenco delle batterie per il tuo modello di portatile (sul sito di assistenza del produttore). Se hai ancora la batteria originale, prova con quella.",
+  "Fai controllare la batteria dall'assistenza del produttore del portatile o da un tecnico.",
+]
+
+[rule."battery.unreadable"]
+title = "Windows non riesce a leggere la batteria"
+problem = "Windows non riesce a leggere bene questa batteria. Di solito vuol dire che la batteria non è compatibile con questo portatile o è guasta. Autoheal non può riparare l'hardware."
+fixed = "Ho riavviato il driver della batteria e ora Windows legge bene la batteria."
+resolved = "Windows non riusciva a leggere la batteria · ora la legge"
+steps = [
+  "Controlla che il modello della batteria sia nell'elenco delle batterie per il tuo modello di portatile (sul sito di assistenza del produttore).",
+  "Se hai ancora la batteria originale, rimettila e guarda se il problema sparisce.",
+  "Fai controllare la batteria dall'assistenza del produttore del portatile o da un tecnico.",
+]
+
+[rule."battery.worn"]
+title = "La batteria è consumata"
+problem = "La batteria è consumata: tiene meno della metà della carica che aveva da nuova, quindi il portatile si scarica in fretta. Autoheal non può riparare l'hardware."
+steps = [
+  "Una batteria nuova risolve il problema. Comprane una che il produttore indica per il tuo modello di portatile.",
+  "Nel frattempo, quando puoi, tieni il portatile collegato alla corrente.",
+]
+
+[rule."battery.not_charging"]
+title = "La batteria non si carica"
+problem = "Il portatile è collegato alla corrente, ma la batteria non si carica."
+fixed = "Ho riavviato il driver della batteria e ora la batteria si carica di nuovo."
+resolved = "La batteria non si caricava · si carica di nuovo"
+steps = [
+  "Controlla il caricabatterie: inseriscilo bene nella presa a muro e nel portatile, e prova un'altra presa.",
+  "Alcuni portatili hanno, nell'app del produttore, un'impostazione per proteggere la batteria che ferma la carica prima del pieno. Se vuoi la carica completa, disattivala lì.",
+  "Se la batteria ancora non si carica, il caricabatterie o la batteria potrebbero essere guasti: falli controllare dall'assistenza del produttore del portatile o da un tecnico.",
+]
+
+[rule."battery.saver_always"]
+title = "Il risparmio batteria è sempre attivo"
+problem = "Il risparmio batteria è impostato per attivarsi al 100%, quindi è sempre attivo quando il portatile va a batteria. Questo scurisce lo schermo e rallenta il computer."
+fixed = "Ora il risparmio batteria si attiva solo quando la batteria è scarica (20%)."
+resolved = "Il risparmio batteria era sempre attivo · tornato all'impostazione normale"
+steps = [
+  "In {ui:settings} Impostazioni, apri Sistema, poi Alimentazione e batteria, e imposta il risparmio batteria in modo che si attivi al 20%.",
+]

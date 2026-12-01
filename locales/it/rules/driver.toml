@@ -1,0 +1,45 @@
+# Italian texts of rules/driver.toml. Machine-translated: needs native review.
+
+healthy = "Ogni dispositivo ha un driver funzionante"
+healthy_tips = [
+  "Se un dispositivo ha iniziato a fare i capricci dopo un aggiornamento di Windows, di' ad Autoheal quale. Può tornare al driver precedente.",
+  "Per tornare da solo al driver precedente, apri {ui:device_manager} Gestione dispositivi, fai doppio clic sul dispositivo e, nella scheda Driver, fai clic su \"Ripristina driver\".",
+]
+
+[rule."driver.recent_broken"]
+title = "Un dispositivo non va più dopo un aggiornamento del driver"
+problem = "Un dispositivo ha smesso di funzionare dopo un recente aggiornamento del suo driver."
+fixed = "Ho rimesso il driver che il dispositivo usava prima dell'aggiornamento."
+resolved = "Un dispositivo non andava più dopo un aggiornamento del driver · riparato"
+steps = [
+  "Riavvia il computer.",
+  "Se il dispositivo ancora non funziona, apri {ui:device_manager} Gestione dispositivi, fai doppio clic sul dispositivo e, nella scheda Driver, fai clic su \"Ripristina driver\".",
+]
+
+[rule."driver.problem"]
+title = "Il driver di un dispositivo non funziona"
+problem = "Il driver di un dispositivo non funziona, quindi Windows non può usare il dispositivo."
+fixed = "Ho rimesso in funzione il driver del dispositivo."
+resolved = "Il driver di un dispositivo non funzionava · riparato"
+steps = [
+  "Riavvia il computer.",
+  "Se il dispositivo ancora non funziona, cerca il suo driver sul sito di assistenza del produttore del computer.",
+]
+
+[rule."driver.wifi_problem"]
+title = "Il driver Wi-Fi non funziona"
+problem = "Il driver della scheda Wi-Fi non funziona."
+steps = [
+  "Apri Autoheal e scegli \"Internet o Wi-Fi\": quella riparazione può riavviare o reinstallare il driver Wi-Fi.",
+  "Se il Wi-Fi ancora non funziona, riavvia il computer.",
+]
+
+[rule."driver.generic"]
+title = "Un dispositivo usa un driver base di Windows"
+problem = "Un dispositivo usa un driver base di Windows invece di quello del suo produttore, quindi alcune sue funzioni non vanno."
+fixed = "Ho rimesso il driver del produttore, così il dispositivo funziona di nuovo del tutto."
+resolved = "Un dispositivo usava un driver base di Windows · rimesso il driver del produttore"
+steps = [
+  "Riavvia il computer.",
+  "Se lo schermo o l'audio ancora non vanno bene, cerca il driver del dispositivo sul sito di assistenza del produttore del computer.",
+]

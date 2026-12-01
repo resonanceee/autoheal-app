@@ -1,0 +1,97 @@
+# Slow computer (category "slow"). Probes: crates/core/src/win/slow.rs. Lab faults: lab/cat.ps1.
+healthy = "Nothing is slowing this computer down"
+healthy_tips = [
+  "If the computer is still slow, save your work and close your programs.",
+  "Click {ui:start} Start, click the power button and choose \"Restart\".",
+]
+
+[[rule]]
+id = "slow.disk_full"
+title = "Your main disk is almost full"
+fixes = ["clean_temp_files", "empty_recycle_bin"]
+# Disk space, memory and CPU load are noisy and slow to show a fix: unclear after it, Autoheal asks.
+noisy = true
+problem = "The main disk is almost full, which makes Windows very slow."
+fixed = "I made room on the disk."
+resolved = "The main disk was almost full · made room"
+steps = ["Copy photos and videos to a USB drive or online storage, then delete them from the computer.", "Uninstall programs you no longer use ({ui:settings} Settings, then Apps)."]
+
+[[rule]]
+id = "slow.memory_low"
+title = "The computer is almost out of memory"
+fixes = ["close_app"]
+noisy = true
+problem = "The computer is almost out of memory, which makes everything slow."
+fixed = "I closed the program that was using most of the memory."
+resolved = "The computer was almost out of memory · biggest program closed"
+steps = ["Close programs and browser tabs you are not using.", "If the computer stays slow, restart it."]
+
+[[rule]]
+id = "slow.cpu_hog"
+title = "One program is keeping the computer busy"
+fixes = ["lower_priority"]
+noisy = true
+problem = "One program keeps the processor busy all the time, so everything else is slow."
+fixed = "I made the busy program run in the background, so the computer responds quickly again."
+resolved = "One program kept the computer busy · moved to the background"
+steps = ["Close the busy program if you don't need it, or restart the computer."]
+
+[[rule]]
+id = "slow.power_saver"
+# The user may have chosen it: never flagged by the quick checks; a click on Slow asks before changing it.
+maybe_deliberate = true
+title = "Power saver is slowing the computer down"
+fixes = ["balanced_power_plan"]
+ask = "The computer is in the Power saver plan, which slows it down. Switch to Balanced?"
+problem = "The computer is in the Power saver plan, which slows it down to save energy."
+fixed = "I switched the power plan to Balanced, so the computer runs at normal speed."
+resolved = "Power saver was slowing the computer · set to Balanced"
+
+[[rule]]
+id = "slow.cpu_capped"
+title = "The power settings slow the processor down"
+fixes = ["full_cpu_speed"]
+problem = "The power settings held the processor back to a fraction of its speed."
+fixed = "I let the processor run at full speed again."
+resolved = "Power settings held the processor back · set to full speed"
+
+# Microsoft Defender (MsMpEng) is the busiest process and uses 80% of one core or 25% of the machine, whichever is less
+# (win/slow.rs `cpu`, `health::defender_cause`; a running scan from the Defender event log): the answer names
+# why first; the only change offered keeps protection on.
+[[rule]]
+id = "slow.two_antivirus"
+title = "Two antivirus programs slow the computer down"
+status = "needs_user"
+problem = "Two antivirus programs check every file at the same time ({names}), which keeps the processor busy."
+steps = ["Keep one antivirus program and uninstall the other in {ui:settings} Settings, then Apps."]
+
+[[rule]]
+id = "slow.defender_quick_scan"
+title = "Microsoft Defender is scanning the computer"
+status = "needs_user"
+problem = "Microsoft Defender is checking this computer for viruses (since {since}), which keeps the processor busy. A quick scan usually ends within 15 minutes."
+steps = ["Keep working or take a short break: the computer is fast again when Microsoft Defender's scan ends."]
+
+[[rule]]
+id = "slow.defender_full_scan"
+title = "Microsoft Defender is scanning the computer"
+status = "needs_user"
+problem = "Microsoft Defender is checking the whole computer for viruses (since {since}), which keeps the processor busy. A full scan can take an hour or more."
+steps = ["Leave the computer on until Microsoft Defender's scan ends, for example over lunch."]
+
+[[rule]]
+id = "slow.defender_update"
+title = "Microsoft Defender is updating"
+status = "needs_user"
+problem = "Microsoft Defender has just updated its virus list and is checking files again, which keeps the processor busy for a few minutes."
+steps = ["Wait a few minutes: the computer is fast again when Microsoft Defender has finished."]
+
+[[rule]]
+id = "slow.defender_busy"
+title = "Microsoft Defender keeps the processor busy"
+fixes = ["defender_cpu_limit"]
+noisy = true
+problem = "Microsoft Defender's virus scans keep the processor busy (it used {pct}% just now)."
+fixed = "Microsoft Defender's scans now use less of the processor and run when the computer is idle. Protection stays on."
+resolved = "Microsoft Defender kept the processor busy · its scans now use less"
+steps = ["Leave the computer switched on and unused for an hour now and then, so Microsoft Defender scans while nobody works on it."]

@@ -1,0 +1,35 @@
+# German texts of rules/macos/bluetooth.toml. Machine-translated: needs native review.
+
+healthy = "Bluetooth ist eingeschaltet und funktioniert"
+healthy_tips = [
+  "Schalten Sie Kopfhörer, Ohrhörer oder Lautsprecher aus und wieder ein, und achten Sie darauf, dass sie geladen sind.",
+  "Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum, dann auf {ui:bluetooth} „Bluetooth“, und wählen Sie Ihre Kopfhörer oder Ihren Lautsprecher aus.",
+  "Wenn Ihre Kopfhörer oder Ihr Lautsprecher verbunden sind, aber kein Ton kommt, öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:sound} „Ton“, und wählen Sie sie unter „Ausgabe“.",
+]
+
+[rule."bluetooth.no_adapter"]
+title = "Der Mac findet kein Bluetooth"
+problem = "Der Mac findet seine Bluetooth-Hardware nicht."
+steps = [
+  "Schalten Sie den Mac aus, warten Sie 30 Sekunden und schalten Sie ihn wieder ein.",
+  "Wenn Bluetooth weiterhin fehlt, lassen Sie den Mac von Apple oder einem autorisierten Apple Service-Partner prüfen.",
+]
+
+[rule."bluetooth.service_stopped"]
+title = "Der Bluetooth-Dienst ist aus"
+problem = "Der Bluetooth-Dienst läuft nicht, daher können sich Bluetooth-Geräte nicht verbinden."
+fixed = "Ich habe den Bluetooth-Dienst wieder gestartet."
+resolved = "Der Bluetooth-Dienst war aus · wieder gestartet"
+steps = ["Starten Sie den Mac neu."]
+
+[rule."bluetooth.not_responding"]
+title = "Bluetooth reagiert nicht mehr"
+problem = "Der Bluetooth-Dienst reagiert nicht mehr, daher können sich Bluetooth-Geräte nicht verbinden."
+fixed = "Ich habe den Bluetooth-Dienst neu gestartet. Ihre Bluetooth-Geräte verbinden sich in ein paar Sekunden wieder."
+resolved = "Bluetooth reagierte nicht mehr · neu gestartet"
+steps = ["Starten Sie den Mac neu."]
+
+[rule."bluetooth.off"]
+title = "Bluetooth ist ausgeschaltet"
+problem = "Bluetooth ist ausgeschaltet, daher können sich Kopfhörer, Mäuse und Tastaturen nicht verbinden."
+steps = ["Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum (zwei kleine Schalter), dann auf {ui:bluetooth} „Bluetooth“, und schalten Sie es ein."]

@@ -1,0 +1,51 @@
+# German texts of rules/macos/slow.toml. Machine-translated: needs native review.
+
+healthy = "Nichts bremst diesen Mac aus"
+healthy_tips = [
+  "Wenn der Mac trotzdem langsam ist, sichern Sie Ihre Arbeit und beenden Sie Ihre Apps.",
+  "Starten Sie den Mac dann neu: Klicken Sie auf das {ui:apple_menu} Apple-Menü und wählen Sie „Neustart“.",
+]
+
+[rule."slow.disk_full"]
+title = "Ihre Hauptfestplatte ist fast voll"
+resolved = "Die Hauptfestplatte war fast voll · Platz geschaffen"
+problem = "Der Speicher ist fast voll, und das macht den Mac sehr langsam."
+fixed = "Ich habe Platz auf dem Speicher geschaffen."
+steps = [
+    "Kopieren Sie Fotos und Videos auf einen USB-Stick oder in iCloud und löschen Sie sie dann vom Mac.",
+    "Öffnen Sie {ui:settings} Systemeinstellungen, „Allgemein“, „Speicher“, um zu sehen, was den meisten Platz belegt.",
+]
+
+[rule."slow.memory_low"]
+title = "Der Mac hat fast keinen Arbeitsspeicher mehr frei"
+wait = "Warten, bis der Arbeitsspeicher frei wird…"
+resolved = "Der Mac hatte fast keinen Arbeitsspeicher mehr frei · größtes Programm beendet"
+problem = "Der Arbeitsspeicher des Mac ist fast voll, und das macht alles langsam."
+fixed = "Ich habe das Programm beendet, das den meisten Arbeitsspeicher belegt hat."
+steps = [
+    "Beenden Sie Programme und schließen Sie Browser-Tabs, die Sie nicht nutzen.",
+    "Wenn der Mac langsam bleibt, starten Sie ihn neu.",
+]
+
+[rule."slow.cpu_hog"]
+title = "Ein Programm hält den Computer beschäftigt"
+resolved = "Ein Programm hielt den Computer beschäftigt · in den Hintergrund verschoben"
+problem = "Ein Programm beschäftigt den Prozessor ständig, daher ist alles andere langsam."
+fixed = "Ich habe das Programm in den Hintergrund verschoben, der Mac reagiert wieder schnell."
+steps = ["Beenden Sie das Programm, wenn Sie es nicht brauchen, oder starten Sie den Mac neu."]
+
+[rule."slow.power_saver"]
+ask = "Der Stromsparmodus ist an und bremst den Mac. Ausschalten?"
+title = "Der Stromsparmodus bremst den Mac"
+resolved = "Der Stromsparmodus bremste den Mac · ausgeschaltet"
+problem = "Der Stromsparmodus ist an, und der bremst den Mac, um Energie zu sparen."
+fixed = "Ich habe den Stromsparmodus ausgeschaltet, der Mac läuft wieder normal schnell."
+steps = ["Öffnen Sie {ui:settings} Systemeinstellungen, „Batterie“ (oder „Energie“), und stellen Sie „Stromsparmodus“ auf „Nie“."]
+
+[rule."slow.too_hot"]
+title = "Der Mac ist zu heiß und bremst sich selbst"
+problem = "Der Mac ist sehr heiß und bremst sich daher selbst, um abzukühlen."
+steps = [
+    "Stellen Sie den Mac auf eine harte, ebene Fläche (nicht auf ein Bett oder Kissen) und halten Sie seine Lüftungsschlitze frei.",
+    "Beenden Sie Programme, die Sie nicht brauchen, und lassen Sie den Mac ein paar Minuten abkühlen.",
+]

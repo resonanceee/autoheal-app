@@ -1,0 +1,428 @@
+# Internet (WiFi) decision tree.
+#
+# Probes (crates/core/src/win/probes.rs) walk the layers in order and emit
+# findings. The first failing finding whose id matches a rule below is the
+# root cause. Its `fixes` (crates/core/src/win/fixes.rs, by name) are tried in
+# order, re-checking after each one. If none helps, the run ends with `status`
+# and shows `steps` to the user.
+#
+#   id       failing finding id, reported as root_cause
+#   fixes    fix chain (may be empty: nothing the computer can do itself)
+#   status   outcome when the chain runs out: failed | not_your_fault | needs_user
+#   problem  what is wrong, in words a grandparent understands
+#   fixed    what Autoheal did, shown when the fix worked
+#   resolved short past-tense line replacing the finding's text in "What I checked" once the fix worked
+#   wait     progress line: right after a repair this cause may clear by itself (WiFi re-joining, DHCP),
+#            so the engine re-checks every 2 s for up to 30 s before it counts
+#   requires ok findings that must be in the same check for not_your_fault to stand (evidence the fault is
+#            beyond this computer); without them, or after a repair of this computer, the run ends failed
+#   steps    what the person can do when Autoheal could not fix it
+#   maybe_deliberate  true: the state may be the person's own choice (WiFi switched off on purpose), so a
+#            background flag of it reads as a possible problem
+#   ask      yes/no question asked before any fix runs while the state may be the person's choice, even when
+#            they clicked: a setting they may want (a proxy, DNS typed in, power saver). Not for what the click
+#            itself asks for (WiFi off when they click Internet)
+#   advisory true: may slow the internet but never stops it (weak or crowded WiFi, two routers in a row). While its
+#            `requires` hold (the internet works) it is never the cause: its problem and steps become tips under the
+#            healthy or fixed result. Otherwise it is the cause only when no other is found
+
+healthy = "Your internet is working"
+healthy_tips = [
+  "If only one website or app doesn't work, reload the page or close and reopen the app.",
+  "On WiFi, move closer to the router.",
+  "If the internet is still slow or keeps dropping, restart the computer.",
+]
+
+# --- This computer: settings, service, hardware ---------------------------
+
+[[rule]]
+id = "wlan.location_off"
+title = "Location is off, which blocks WiFi"
+fixes = ["enable_location"]
+status = "needs_user"
+problem = "Windows Location is switched off, and Windows 11 blocks WiFi while it is off."
+fixed = "I switched Windows Location back on so WiFi can work."
+resolved = "Windows Location was off, which blocked WiFi · switched back on"
+steps = [
+  "Click {ui:start} Start, open {ui:settings} Settings, choose \"Privacy & security\", then \"Location\", and switch \"Location services\" on.",
+  "Then run Autoheal again.",
+]
+
+[[rule]]
+id = "wlan.service_stopped"
+title = "The WiFi service is stopped"
+fixes = ["start_wlan_service"]
+problem = "The part of Windows that runs WiFi is stopped."
+fixed = "I started the part of Windows that runs WiFi again."
+resolved = "The WiFi service was stopped · started again"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "device.missing"
+title = "Windows can't see the WiFi hardware"
+# Vault first: a bare rescan lets Windows settle for an older inbox driver.
+fixes = ["reinstall_driver", "rescan_devices"]
+problem = "Windows can't see the WiFi hardware."
+fixed = "I got Windows to find the WiFi hardware again."
+resolved = "Windows couldn't see the WiFi hardware · found it again"
+steps = [
+  "Restart the computer.",
+  "To get online meanwhile, connect your phone with its USB cable and turn on \"USB tethering\" in the phone's settings.",
+]
+
+[[rule]]
+id = "adapter.missing"
+title = "The WiFi connection is missing"
+fixes = ["rescan_devices", "reinstall_driver"]
+problem = "The WiFi connection is not showing up in Windows."
+fixed = "I got Windows to find the WiFi hardware again."
+resolved = "The WiFi connection was missing · brought back"
+steps = [
+  "Restart the computer.",
+  "To get online meanwhile, connect your phone with its USB cable and turn on \"USB tethering\" in the phone's settings.",
+]
+
+[[rule]]
+id = "device.disabled"
+title = "Your WiFi hardware is turned off"
+fixes = ["enable_device"]
+problem = "The WiFi hardware is switched off inside Windows."
+fixed = "I switched the WiFi hardware back on."
+resolved = "The WiFi hardware was switched off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "device.no_driver"
+title = "The WiFi driver is missing"
+fixes = ["reinstall_driver"]
+problem = "The WiFi driver (the software that runs the WiFi hardware) is missing."
+fixed = "I put the WiFi driver back."
+resolved = "The WiFi driver was missing · put back"
+steps = [
+  "Restart the computer.",
+  "To get online meanwhile, connect your phone with its USB cable and turn on \"USB tethering\" in the phone's settings.",
+]
+
+[[rule]]
+id = "device.driver_error"
+title = "The WiFi driver isn't working"
+fixes = ["enable_driver_service", "restart_device", "reinstall_driver"]
+problem = "The WiFi driver (the software that runs the WiFi hardware) is not working."
+fixed = "I got the WiFi driver working again."
+resolved = "The WiFi driver wasn't working · fixed"
+steps = [
+  "Restart the computer.",
+  "To get online meanwhile, connect your phone with its USB cable and turn on \"USB tethering\" in the phone's settings.",
+]
+
+[[rule]]
+id = "adapter.disabled"
+maybe_deliberate = true
+title = "Your WiFi connection is turned off"
+fixes = ["enable_adapter"]
+problem = "The WiFi connection is turned off in Windows."
+fixed = "I turned the WiFi connection back on."
+resolved = "The WiFi connection was turned off · turned back on"
+
+[[rule]]
+id = "wlan.airplane_mode"
+maybe_deliberate = true
+title = "Airplane mode is on"
+fixes = ["airplane_off", "radio_on"]
+problem = "Airplane mode is on, so WiFi is off."
+fixed = "Airplane mode had turned WiFi off. I turned WiFi back on."
+resolved = "Airplane mode had turned WiFi off · WiFi turned back on"
+steps = ["Click the {ui:quick_settings} network icon at the bottom right of the screen and turn \"Airplane mode\" off."]
+
+[[rule]]
+id = "wlan.radio_off"
+maybe_deliberate = true
+title = "WiFi is switched off"
+# Airplane mode can switch WiFi off without Windows reporting airplane mode to services.
+fixes = ["radio_on", "airplane_off"]
+problem = "WiFi is switched off."
+fixed = "I switched WiFi back on."
+resolved = "WiFi was switched off · switched back on"
+steps = ["Click the {ui:quick_settings} network icon at the bottom right of the screen and turn {ui:wifi} WiFi on."]
+
+[[rule]]
+id = "wlan.radio_hw_off"
+maybe_deliberate = true
+title = "WiFi is off with a key or switch"
+status = "needs_user"
+problem = "WiFi is switched off with a key or switch on the computer itself."
+steps = [
+  "Press the WiFi key on the keyboard (it often shows an antenna or a plane), or slide the WiFi switch on the side of the computer.",
+  "Then run Autoheal again.",
+]
+
+[[rule]]
+id = "fw.outbound_block"
+title = "A firewall setting blocks the internet"
+fixes = ["disable_block_rules"]
+problem = "A firewall setting blocks the internet on WiFi."
+fixed = "I turned off the firewall setting that blocked the internet."
+resolved = "A firewall setting blocked the internet · turned off"
+
+[[rule]]
+id = "proxy.dead"
+# Someone set this proxy (a school or office, a travel VPN app): the watcher only flags it; a click asks first.
+maybe_deliberate = true
+title = "A broken proxy blocks web pages"
+fixes = ["disable_proxy"]
+ask = "Web pages go through a proxy (a go-between server) that does not work. Turn the proxy off?"
+problem = "Web pages are sent through a proxy (a go-between server) that does not work."
+fixed = "I turned off the broken proxy setting."
+resolved = "A broken proxy blocked web pages · turned off"
+
+# --- Joining the WiFi network ----------------------------------------------
+
+[[rule]]
+id = "wlan.scan_failed"
+title = "Windows can't look for WiFi networks"
+fixes = ["restart_device"]
+problem = "Windows can't look for WiFi networks."
+fixed = "I restarted the WiFi hardware so it can find networks again."
+resolved = "Windows couldn't look for WiFi networks · WiFi hardware restarted"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "wlan.autoconnect_off"
+title = "Your WiFi doesn't connect by itself"
+fixes = ["set_autoconnect"]
+problem = "Your WiFi network is saved, but set not to connect by itself."
+fixed = "I set your WiFi network to connect by itself and connected."
+resolved = "WiFi wasn't set to connect by itself · set and connected"
+
+[[rule]]
+id = "wlan.auth_failed"
+title = "The WiFi password isn't accepted"
+fixes = ["connect_wifi"]
+status = "needs_user"
+problem = "The saved WiFi password is not accepted by the router."
+fixed = "I saved the new WiFi password and connected."
+resolved = "The WiFi password wasn't accepted · new one saved and connected"
+steps = ["The password is often printed on a sticker on the router."]
+
+[[rule]]
+id = "wlan.not_connected"
+# No wait: connect_wifi joins the saved network at once (Windows may not auto-join while Ethernet is up).
+title = "Not connected to your WiFi"
+fixes = ["connect_wifi"]
+problem = "The computer is not connected to your WiFi, even though it is nearby."
+fixed = "I connected to your WiFi network."
+resolved = "WiFi wasn't connected · connected"
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "wlan.no_profile"
+wait = "Waiting for WiFi to reconnect…"
+title = "Your WiFi network isn't saved"
+fixes = ["connect_wifi"]
+status = "not_your_fault"
+problem = "This computer has no saved settings for your WiFi network."
+fixed = "I connected to your WiFi network."
+resolved = "Your WiFi network wasn't saved · connected"
+steps = [
+  "Check the router is plugged in and its lights are on.",
+  "Click the {ui:quick_settings} network icon at the bottom right of the screen and choose your WiFi network.",
+]
+
+[[rule]]
+id = "wlan.ssid_absent"
+wait = "Waiting for WiFi to reconnect…"
+title = "Your WiFi network is out of range"
+fixes = ["connect_wifi"]
+status = "not_your_fault"
+problem = "The WiFi network this computer knows is not in range. The computer is fine."
+fixed = "I connected to your WiFi network."
+resolved = "Your WiFi network was out of range · connected"
+steps = [
+  "Check the router is plugged in and its lights are on.",
+  "Move closer to the router.",
+  "If you got a new router, click the {ui:quick_settings} network icon at the bottom right of the screen and choose its WiFi network.",
+]
+
+# --- Network address and routing -------------------------------------------
+
+[[rule]]
+id = "ip.ipv4_unbound"
+title = "A basic internet setting is off"
+fixes = ["enable_ipv4"]
+problem = "A basic internet setting (IPv4) is switched off for WiFi."
+fixed = "I switched the basic internet setting (IPv4) back on."
+resolved = "A basic internet setting (IPv4) was off · switched back on"
+
+[[rule]]
+id = "ip.static_bad"
+title = "WiFi has a wrong network address"
+fixes = ["use_dhcp"]
+problem = "WiFi is set to a wrong fixed network address."
+fixed = "I set WiFi to get its network address automatically."
+resolved = "WiFi had a wrong network address · set to automatic"
+
+[[rule]]
+id = "ip.dhcp_failed"
+wait = "Waiting for the internet to come back…"
+requires = ["wlan.connected"]
+title = "The router gave no network address"
+fixes = ["renew_dhcp", "restart_device"]
+status = "not_your_fault"
+problem = "The router doesn't give this computer a network address."
+fixed = "The router gave this computer a network address."
+resolved = "The router gave no network address · got one"
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.gateway_unreachable"
+wait = "Waiting for the internet to come back…"
+requires = ["wlan.connected", "ip.ok"]
+title = "The router doesn't answer"
+fixes = ["renew_dhcp"]
+status = "not_your_fault"
+problem = "The computer is on WiFi but the router does not answer. The computer is fine."
+fixed = "The router answers again."
+resolved = "The router didn't answer · answering again"
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.route_hijack"
+title = "A network setting blocks the internet"
+fixes = ["remove_bad_routes"]
+problem = "A network setting sends internet traffic to a dead end."
+fixed = "I removed the network setting that sent internet traffic to a dead end."
+resolved = "A network setting blocked the internet · removed"
+
+# --- Website names -----------------------------------------------------------
+
+[[rule]]
+id = "dns.unreachable"
+# DNS servers the user typed in (evidence `manual`) are only flagged by the watcher and a click asks first;
+# automatic (DHCP) ones are repaired.
+maybe_deliberate_if = "manual"
+ask = "The DNS servers typed in on this computer do not answer, so websites won't open. Replace them with working ones?"
+wait = "Waiting for the internet to come back…"
+title = "Website names can't be looked up"
+fixes = ["reset_dns", "use_public_dns"]
+problem = "The service that turns website names into addresses (DNS) does not answer."
+fixed = "I fixed how the computer looks up website names (DNS)."
+resolved = "Website name lookup (DNS) didn't answer · fixed"
+
+[[rule]]
+id = "dns.router_failed"
+# As dns.unreachable: DNS the user typed in (the router's address by hand, evidence `manual`) is only flagged by the watcher.
+maybe_deliberate_if = "manual"
+wait = "Waiting for the internet to come back…"
+title = "The router can't look up website names"
+fixes = ["reset_dns", "use_public_dns"]
+problem = "The router's service that turns website names into addresses (DNS) does not answer, but other ones on the internet do."
+fixed = "I fixed how the computer looks up website names (DNS)."
+resolved = "The router's website name lookup (DNS) didn't answer · fixed"
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "dns.hosts_hijack"
+title = "A settings file redirects websites"
+fixes = ["clean_hosts"]
+problem = "A hidden settings file sends important websites to the wrong place."
+fixed = "I removed the lines that sent websites to the wrong place (a copy of the file was kept)."
+resolved = "A settings file sent websites to the wrong place · cleaned up"
+
+# --- Beyond the router -------------------------------------------------------
+
+[[rule]]
+id = "internet.captive_portal"
+title = "This WiFi needs you to sign in"
+status = "needs_user"
+problem = "This WiFi wants you to sign in or accept terms on a web page first."
+steps = ["Open your web browser. A page should appear asking you to sign in or accept the terms."]
+
+[[rule]]
+id = "internet.unreachable"
+wait = "Waiting for the internet to come back…"
+requires = ["wlan.connected", "ip.ok", "ip.gateway"]
+title = "The internet is down behind your router"
+status = "not_your_fault"
+problem = "Your WiFi and router work, but the internet behind the router is down. The computer is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the internet still does not work, your internet provider may have a problem. Check their status page or call them from your phone.",
+]
+
+# --- The router itself (crates/core/src/router.rs) ----------------------------
+# What the router says without a password (UPnP), and whether it answers at all. The first three take the place of
+# internet.unreachable when the internet is down; the last three come after a working internet check.
+
+[[rule]]
+id = "router.wan_down"
+wait = "Waiting for the internet to come back…"
+requires = ["wlan.connected", "ip.ok", "ip.gateway"]
+title = "Your router has lost its internet line"
+status = "not_your_fault"
+problem = "The router reports that its connection to the internet provider is down. The computer and the WiFi are fine."
+steps = [
+  "Check that the cable from the router to the wall socket (phone line or fiber) is plugged in firmly at both ends.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the router's internet light stays off or red, call your internet provider from your phone: the line may be down.",
+]
+
+[[rule]]
+id = "router.upstream_down"
+wait = "Waiting for the internet to come back…"
+requires = ["wlan.connected", "ip.ok", "ip.gateway"]
+title = "Your internet provider isn't letting traffic through"
+status = "not_your_fault"
+problem = "The router is connected to the internet provider, but nothing past it answers. The computer and the router are fine."
+steps = [
+  "Wait a few minutes: the provider may already be fixing a fault.",
+  "Check your provider's status page or call them from your phone.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "router.unresponsive"
+wait = "Waiting for the internet to come back…"
+requires = ["wlan.connected", "ip.ok", "ip.gateway"]
+title = "Your router has stopped responding"
+status = "not_your_fault"
+problem = "The router is on the network but does not respond, so nothing gets through it. The computer is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the router stops responding often, it may be overheating or failing: ask your internet provider to check or replace it.",
+]
+
+[[rule]]
+id = "wlan.weak_signal"
+advisory = true
+requires = ["internet.ok"]
+title = "The WiFi signal is weak here"
+status = "needs_user"
+problem = "The WiFi signal from the router is weak where this computer is, so the internet can be slow or drop."
+steps = [
+  "Move closer to the router, or put the router higher up in an open spot, away from thick walls and metal.",
+  "For a big home, a WiFi extender or a mesh system brings the signal further.",
+]
+
+[[rule]]
+id = "wlan.crowded_channel"
+advisory = true
+requires = ["internet.ok"]
+title = "Many WiFi networks share your channel"
+status = "needs_user"
+problem = "Many nearby WiFi networks use the same radio channel as yours, so they slow each other down."
+steps = [
+  "If the router offers a second WiFi network (often named with \"5G\" or \"5GHz\"), use it when you are near the router: it is much less crowded.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "router.double_nat"
+advisory = true
+requires = ["internet.ok"]
+title = "Two routers are connected in a row"
+status = "not_your_fault"
+problem = "Your internet works, but it goes through two routers in a row (double NAT). Online games, video calls and reaching home devices from outside can have trouble."
+steps = [
+  "If you added your own router behind the provider's one, set one of them to bridge or access point mode (see its manual), or ask your provider to do it.",
+  "If everything you use works, you can leave the two routers as they are.",
+]

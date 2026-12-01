@@ -1,0 +1,69 @@
+# Italian texts of rules/macos/battery.toml. Machine-translated: needs native review.
+
+healthy = "La batteria è in buono stato e si carica bene"
+healthy_tips = [
+  "Se la batteria si scarica in fretta, abbassa la luminosità dello schermo: fai clic sull'icona di {ui:control_center} Centro di Controllo nella barra dei menu e trascina a sinistra il cursore Schermo.",
+  "Chiudi le app che non ti servono. Ogni batteria perde lentamente capacità con il tempo.",
+]
+
+[rule."battery.none"]
+title = "Questo Mac non ha una batteria"
+problem = "Questo Mac non ha una batteria: funziona direttamente dalla presa di corrente."
+steps = ["I Mac da scrivania (iMac, Mac mini, Mac Studio, Mac Pro) non hanno una batteria, quindi qui non c'è niente da sistemare."]
+
+[rule."battery.not_found"]
+title = "La batteria non viene trovata"
+problem = "Il Mac non trova la sua batteria. Di solito significa che la batteria o il suo collegamento sono guasti. Autoheal non può riparare l'hardware."
+steps = [
+  "Spegni il Mac, collega l'alimentatore, aspetta un minuto e riaccendilo.",
+  "Se la batteria manca ancora, fai controllare il Mac da Apple o da un fornitore di servizi autorizzato Apple.",
+]
+
+[rule."battery.service"]
+title = "La batteria ha bisogno di assistenza"
+problem = "Il Mac segnala che la batteria ha bisogno di assistenza: non funziona più come dovrebbe. Autoheal non può riparare l'hardware."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, fai clic su Batteria, poi sul pulsante informazioni accanto a Stato batteria per vedere i dettagli.",
+  "Fai sostituire la batteria da Apple o da un fornitore di servizi autorizzato Apple. Fino ad allora, tieni il Mac collegato alla corrente quando puoi.",
+]
+
+[rule."battery.worn"]
+title = "La batteria è consumata"
+problem = "La batteria è consumata: mantiene molta meno carica di quando era nuova, quindi il Mac si scarica in fretta. Autoheal non può riparare l'hardware."
+steps = [
+  "Una batteria nuova risolve il problema: falla sostituire da Apple o da un fornitore di servizi autorizzato Apple.",
+  "Fino ad allora, tieni il Mac collegato alla corrente quando puoi e abbassa la luminosità dello schermo quando sei a batteria.",
+]
+
+[rule."battery.charge_held"]
+title = "La batteria non viene caricata del tutto"
+problem = "La batteria smette di caricarsi prima di essere piena di proposito: un limite di carica o la ricarica ottimizzata la tengono intorno all'80% per farla durare di più."
+steps = [
+  "Per caricare del tutto la batteria una volta, fai clic sull'icona della batteria nella barra dei menu e scegli \"Carica completa ora\" (se c'è).",
+  "Per cambiare il limite per sempre, apri {ui:settings} Impostazioni di Sistema, fai clic su Batteria, poi sul pulsante informazioni accanto a Stato batteria, e modifica \"Limite di carica\" o disattiva \"Ricarica ottimizzata\".",
+]
+
+[rule."battery.weak_charger"]
+title = "L'alimentatore è troppo debole per questo Mac"
+problem = "L'alimentatore non riesce a dare abbastanza energia al Mac, quindi la batteria non si carica o si scarica perfino mentre è collegata."
+steps = [
+  "Usa l'alimentatore fornito con il Mac, o uno con almeno altrettanti watt, collegato direttamente al Mac (non tramite un hub o un monitor).",
+  "Chiudi le app che non ti servono mentre il Mac si carica.",
+]
+
+[rule."battery.not_charging"]
+title = "La batteria non si carica"
+problem = "Il Mac è collegato alla corrente, ma la batteria non si carica. Autoheal non può riparare l'hardware."
+steps = [
+  "Controlla l'alimentatore: inserisci bene il cavo nella presa a muro e nel Mac, e prova un'altra presa e un'altra porta del Mac.",
+  "Spegni il Mac, lascialo collegato per un minuto e riaccendilo.",
+  "Se la batteria ancora non si carica, fai controllare alimentatore e batteria da Apple o da un fornitore di servizi autorizzato Apple.",
+]
+
+[rule."battery.low_power_always"]
+ask = "La modalità risparmio energetico è impostata per essere sempre attiva, anche con il Mac collegato alla corrente, e lo rallenta. Attivarla solo a batteria?"
+title = "La modalità risparmio energetico è sempre attiva"
+problem = "La modalità risparmio energetico è impostata per essere sempre attiva, anche con il Mac collegato alla corrente, e lo rallenta senza motivo."
+fixed = "Ora la modalità risparmio energetico si attiva solo a batteria, non quando il Mac è collegato alla corrente."
+resolved = "La modalità risparmio energetico era sempre attiva · ora solo a batteria"
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Batteria e imposta la modalità risparmio energetico su \"Solo con batteria\"."]

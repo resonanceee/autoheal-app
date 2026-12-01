@@ -1,0 +1,39 @@
+# German texts of rules/keyboard.toml. Machine-translated: needs native review.
+
+healthy = "Tastatursprache und -einstellungen passen"
+healthy_tips = [
+  "Wenn Tasten trotzdem nicht reagieren, prüfen Sie auf Krümel oder eine klemmende Taste.",
+  "Prüfen Sie bei einer kabellosen Tastatur die Batterien.",
+]
+
+[rule."keyboard.accessibility_recent"]
+title = "Tastatur- oder Bildschirmhilfe versehentlich an"
+problem = "Eine Tastatur- oder Bildschirmhilfe (wie die Einrastfunktion oder die Sprachausgabe) wurde kürzlich eingeschaltet und ändert, wie sich Tasten oder der Bildschirm verhalten. Das passiert oft durch ein versehentlich gedrücktes Tastenkürzel."
+fixed = "Ich habe die Hilfe wieder ausgeschaltet."
+resolved = "Eine Tastatur- oder Bildschirmhilfe wurde eingeschaltet · ausgeschaltet"
+steps = [
+    "Drücken Sie die Windows-Taste, tippen Sie „Barrierefreiheit Tastatur“ und drücken Sie die Eingabetaste.",
+    "Schalten Sie „Einrastfunktion“, „Anschlagverzögerung“, „Statusanzeige für Feststelltasten“ und „Maustasten“ aus, falls sie an sind.",
+    "Um die Sprachausgabe zu beenden, drücken Sie die Windows-Taste, Strg und die Eingabetaste gleichzeitig. Um die Bildschirmlupe zu schließen, drücken Sie die Windows-Taste und Esc.",
+]
+
+[rule."keyboard.wrong_layout"]
+title = "Tastatur schreibt in anderer Sprache"
+problem = "Die Tastatur ist auf eine andere Sprache umgestellt, daher schreiben manche Tasten falsche Buchstaben oder Zeichen."
+fixed = "Ich habe die Tastatur wieder auf ihre gewohnte Sprache umgestellt."
+resolved = "Die Tastatur schrieb in einer anderen Sprache · zurückgestellt"
+steps = [
+    "Drücken Sie die Windows-Taste und die Leertaste gleichzeitig und wählen Sie Ihre gewohnte Sprache aus der Liste.",
+    "Oder klicken Sie unten rechts auf dem Bildschirm auf das Sprachkürzel (wie „DEU“ oder „ENG“) und wählen Sie Ihre gewohnte Sprache.",
+]
+
+[rule."keyboard.accessibility_on"]
+title = "Eine Tastatur- oder Bildschirmhilfe ist an"
+problem = "Eine Tastatur- oder Bildschirmhilfe (wie die Einrastfunktion oder die Sprachausgabe) ist eingeschaltet und ändert, wie sich Tasten oder der Bildschirm verhalten."
+fixed = "Ich habe die Hilfe ausgeschaltet."
+resolved = "Eine Tastatur- oder Bildschirmhilfe war an · ausgeschaltet"
+steps = [
+    "Drücken Sie die Windows-Taste, tippen Sie „Barrierefreiheit Tastatur“ und drücken Sie die Eingabetaste.",
+    "Schalten Sie „Einrastfunktion“, „Anschlagverzögerung“, „Statusanzeige für Feststelltasten“ und „Maustasten“ aus, falls sie an sind.",
+    "Um die Sprachausgabe zu beenden, drücken Sie die Windows-Taste, Strg und die Eingabetaste gleichzeitig. Um die Bildschirmlupe zu schließen, drücken Sie die Windows-Taste und Esc.",
+]

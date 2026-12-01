@@ -1,0 +1,180 @@
+# Italian texts of rules/macos/internet.toml. Machine-translated: needs native review.
+
+healthy = "Internet funziona"
+healthy_tips = [
+  "Se non va solo un sito o un'app, ricaricalo o provane un altro. Quel sito potrebbe avere problemi.",
+  "Se usi il Wi-Fi e Internet è lento, avvicinati al router.",
+  "Se Internet ancora non va, riavvia il Mac: fai clic sul {ui:apple_menu} menu Apple e scegli Riavvia.",
+]
+
+[rule."adapter.missing"]
+problem = "macOS non vede la scheda Wi-Fi."
+steps = [
+  "Riavvia il Mac.",
+  "Per andare online nel frattempo, collega il telefono con il suo cavo e attiva \"Hotspot personale\" nelle impostazioni del telefono.",
+]
+
+[rule."adapter.no_service"]
+problem = "Il Wi-Fi manca nelle impostazioni Rete del Mac."
+fixed = "Ho aggiunto di nuovo il Wi-Fi alle impostazioni Rete."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, poi Rete, fai clic sul pulsante \"...\", scegli \"Aggiungi servizio\" e poi Wi-Fi.",
+]
+
+[rule."adapter.disabled"]
+problem = "Il Wi-Fi è disattivato nelle impostazioni Rete del Mac."
+fixed = "Ho riattivato il Wi-Fi nelle impostazioni Rete."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, poi Rete, fai clic su {ui:wifi} Wi-Fi e controlla che non sia impostato come inattivo.",
+]
+
+[rule."wlan.radio_off"]
+problem = "Il Wi-Fi è spento."
+fixed = "Ho riattivato il Wi-Fi."
+steps = [
+  "Fai clic sull'{ui:wifi} icona Wi-Fi in alto a destra sullo schermo e attiva il Wi-Fi.",
+]
+
+[rule."fw.outbound_block"]
+problem = "Un'impostazione del firewall blocca Internet sul Wi-Fi."
+fixed = "Ho disattivato l'impostazione del firewall che bloccava Internet."
+
+[rule."proxy.dead"]
+ask = "Le pagine web passano da un proxy (un server intermediario) che non funziona. Disattivare il proxy?"
+problem = "Le pagine web passano da un proxy (un server intermediario) che non funziona."
+fixed = "Ho disattivato l'impostazione del proxy guasto."
+
+[rule."wlan.not_connected"]
+problem = "Il Mac non è connesso al tuo Wi-Fi, anche se è vicino."
+fixed = "Ho connesso il Mac alla tua rete Wi-Fi."
+steps = [
+  "Fai clic sull'{ui:wifi} icona Wi-Fi in alto a destra sullo schermo e scegli la tua rete.",
+  "Se la prossima volta il Mac non si connette da solo al tuo Wi-Fi: {ui:settings} Impostazioni di Sistema, {ui:wifi} Wi-Fi, fai clic su \"Dettagli\" accanto alla tua rete e attiva \"Connetti automaticamente\".",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."wlan.no_profile"]
+problem = "Questo Mac non ha nessuna rete Wi-Fi salvata."
+steps = [
+  "Controlla che il router sia collegato alla presa e che le sue luci siano accese.",
+  "Fai clic sull'{ui:wifi} icona Wi-Fi in alto a destra sullo schermo e scegli la tua rete Wi-Fi.",
+]
+
+[rule."wlan.ssid_absent"]
+problem = "Le reti Wi-Fi che questo Mac conosce non sono raggiungibili. Il Mac non ha problemi."
+steps = [
+  "Controlla che il router sia collegato alla presa e che le sue luci siano accese.",
+  "Avvicinati al router.",
+  "Se hai un router nuovo, fai clic sull'{ui:wifi} icona Wi-Fi in alto a destra sullo schermo e scegli la sua rete.",
+]
+
+[rule."ip.ipv4_off"]
+problem = "Un'impostazione base di Internet (IPv4) è disattivata per il Wi-Fi."
+fixed = "Ho riattivato l'impostazione base di Internet (IPv4)."
+
+[rule."ip.static_bad"]
+problem = "Il Wi-Fi è impostato su un indirizzo di rete fisso sbagliato."
+fixed = "Ho impostato il Wi-Fi per ottenere l'indirizzo di rete in automatico."
+
+[rule."ip.dhcp_failed"]
+problem = "Il router non dà a questo Mac un indirizzo di rete."
+fixed = "Il router ha dato a questo Mac un indirizzo di rete."
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."ip.gateway_unreachable"]
+problem = "Il Mac è sul Wi-Fi, ma il router non risponde. Il Mac non ha problemi."
+fixed = "Il router risponde di nuovo."
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."ip.route_hijack"]
+problem = "Un'impostazione di rete manda il traffico Internet in un vicolo cieco."
+fixed = "Ho tolto l'impostazione di rete che mandava il traffico Internet in un vicolo cieco."
+
+[rule."dns.unreachable"]
+ask = "I server DNS inseriti a mano su questo Mac non rispondono, quindi i siti web non si aprono. Sostituirli con server funzionanti?"
+problem = "Il servizio che trasforma i nomi dei siti web in indirizzi (DNS) non risponde."
+fixed = "Ho sistemato il modo in cui il Mac cerca i nomi dei siti web (DNS)."
+
+[rule."dns.hosts_hijack"]
+problem = "Un file di impostazioni nascosto manda siti web importanti nel posto sbagliato."
+fixed = "Ho tolto le righe che mandavano i siti web nel posto sbagliato (ho tenuto una copia del file)."
+
+[rule."internet.captive_portal"]
+problem = "Questo Wi-Fi chiede prima di accedere o di accettare delle condizioni su una pagina web."
+steps = [
+  "Apri Safari. Dovrebbe comparire una pagina che chiede di accedere o di accettare le condizioni.",
+]
+
+[rule."internet.unreachable"]
+problem = "Il Wi-Fi e il router funzionano, ma la linea Internet dopo il router non funziona. Il Mac non ha problemi."
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se Internet ancora non funziona, potrebbe esserci un problema del tuo fornitore di Internet. Controlla la sua pagina sullo stato del servizio o chiamalo dal telefono.",
+]
+
+[rule."ip.vpn_blocking"]
+problem = "Il Wi-Fi e Internet funzionano, ma un'app VPN su questo Mac prende il traffico Internet e non lo fa passare."
+steps = [
+  "Apri l'app VPN e scollegala (o chiudila), poi riprova.",
+  "Se la VPN ti serve, accedi di nuovo o chiedi a chi te l'ha fornita.",
+]
+
+[rule."dns.router_failed"]
+title = "Il router non riesce a cercare i nomi dei siti"
+problem = "Il servizio del router che trasforma i nomi dei siti web in indirizzi (DNS) non risponde, ma quelli su Internet sì."
+fixed = "Ho sistemato il modo in cui il Mac cerca i nomi dei siti web (DNS)."
+steps = ["Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti."]
+
+[rule."router.wan_down"]
+title = "Il router ha perso la linea Internet"
+problem = "Il router segnala che la sua connessione al fornitore di Internet è interrotta. Il Mac e il Wi-Fi funzionano."
+steps = [
+  "Controlla che il cavo dal router alla presa a muro (linea telefonica o fibra) sia ben inserito da entrambe le parti.",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se la spia Internet del router resta spenta o rossa, chiama il tuo fornitore di Internet dal telefono: la linea potrebbe essere guasta.",
+]
+
+[rule."router.upstream_down"]
+title = "Il fornitore di Internet non fa passare il traffico"
+problem = "Il router è collegato al fornitore di Internet, ma oltre il router non risponde nulla. Il Mac e il router funzionano."
+steps = [
+  "Aspetta qualche minuto: il fornitore potrebbe già star riparando un guasto.",
+  "Controlla la pagina sullo stato del servizio del tuo fornitore o chiamalo dal telefono.",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."router.unresponsive"]
+title = "Il router ha smesso di rispondere"
+problem = "Il router è in rete ma non risponde, quindi non passa nulla. Il Mac non ha problemi."
+steps = [
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se il router smette spesso di rispondere, potrebbe surriscaldarsi o essere guasto: chiedi al tuo fornitore di Internet di controllarlo o sostituirlo.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Qui il segnale Wi-Fi è debole"
+problem = "Il segnale Wi-Fi del router è debole dove si trova questo Mac, quindi Internet può essere lento o interrompersi."
+steps = [
+  "Avvicinati al router, oppure mettilo più in alto in un punto aperto, lontano da muri spessi e oggetti di metallo.",
+  "In una casa grande, un ripetitore Wi-Fi o un sistema mesh porta il segnale più lontano.",
+]
+
+[rule."wlan.crowded_channel"]
+title = "Molte reti Wi-Fi usano il tuo canale"
+problem = "Molte reti Wi-Fi vicine usano lo stesso canale radio della tua, quindi si rallentano a vicenda."
+steps = [
+  "Se il router offre una seconda rete Wi-Fi (spesso con \"5G\" o \"5GHz\" nel nome), usala quando sei vicino al router: è molto meno affollata.",
+  "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+]
+
+[rule."router.double_nat"]
+title = "Due router sono collegati uno dietro l'altro"
+problem = "Internet funziona, ma passa per due router uno dietro l'altro (doppio NAT). Giochi online, videochiamate e l'accesso da fuori ai dispositivi di casa possono avere problemi."
+steps = [
+  "Se hai aggiunto un tuo router dietro quello del fornitore, imposta uno dei due in modalità bridge o access point (vedi il suo manuale), oppure chiedilo al fornitore.",
+  "Se tutto quello che usi funziona, puoi lasciare i due router così come sono.",
+]

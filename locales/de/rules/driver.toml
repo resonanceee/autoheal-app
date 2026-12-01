@@ -1,0 +1,45 @@
+# German texts of rules/driver.toml. Machine-translated: needs native review.
+
+healthy = "Jedes Gerät hat einen funktionierenden Treiber"
+healthy_tips = [
+  "Wenn ein Gerät nach einem Windows-Update Probleme macht, sagen Sie Autoheal, welches. Es kann zum vorherigen Treiber zurückkehren.",
+  "Um selbst zum vorherigen Treiber zurückzukehren, öffnen Sie den {ui:device_manager} Geräte-Manager, doppelklicken Sie auf das Gerät und klicken Sie auf der Registerkarte „Treiber“ auf „Vorheriger Treiber“.",
+]
+
+[rule."driver.recent_broken"]
+title = "Gerät nach Treiber-Update defekt"
+problem = "Ein Gerät funktioniert nicht mehr, seit sein Treiber kürzlich aktualisiert wurde."
+fixed = "Ich habe den Treiber wiederhergestellt, den das Gerät vor dem Update benutzt hat."
+resolved = "Ein Gerät ging nach einem Treiber-Update nicht mehr · repariert"
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn das Gerät immer noch nicht funktioniert, öffnen Sie den {ui:device_manager} Geräte-Manager, doppelklicken Sie auf das Gerät und klicken Sie auf der Registerkarte „Treiber“ auf „Vorheriger Treiber“.",
+]
+
+[rule."driver.problem"]
+title = "Ein Gerätetreiber funktioniert nicht"
+problem = "Der Treiber eines Geräts funktioniert nicht, daher kann Windows das Gerät nicht nutzen."
+fixed = "Ich habe den Treiber des Geräts wieder zum Laufen gebracht."
+resolved = "Ein Gerätetreiber funktionierte nicht · repariert"
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn das Gerät immer noch nicht funktioniert, suchen Sie auf der Support-Website des Computerherstellers nach seinem Treiber.",
+]
+
+[rule."driver.wifi_problem"]
+title = "Der WLAN-Treiber funktioniert nicht"
+problem = "Der Treiber der WLAN-Hardware funktioniert nicht."
+steps = [
+    "Öffnen Sie Autoheal und wählen Sie „Internet oder WLAN“: Diese Reparatur kann den WLAN-Treiber neu starten oder neu installieren.",
+    "Wenn das WLAN immer noch nicht funktioniert, starten Sie den Computer neu.",
+]
+
+[rule."driver.generic"]
+title = "Ein Gerät nutzt einen Windows-Basistreiber"
+problem = "Ein Gerät nutzt einen einfachen Windows-Treiber statt des Treibers seines Herstellers, daher funktionieren manche seiner Funktionen nicht."
+fixed = "Ich habe den Treiber des Herstellers wiederhergestellt, das Gerät funktioniert wieder vollständig."
+resolved = "Ein Gerät nutzte einen Windows-Basistreiber · Herstellertreiber wiederhergestellt"
+steps = [
+    "Starten Sie den Computer neu.",
+    "Wenn Bild oder Ton immer noch nicht stimmen, suchen Sie auf der Support-Website des Computerherstellers nach dem Treiber für das Gerät.",
+]

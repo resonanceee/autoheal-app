@@ -1,0 +1,63 @@
+# Italian texts of rules/linux/printer.toml. Machine-translated: needs native review.
+
+healthy = "La stampante è pronta a stampare"
+healthy_tips = [
+  "Se non viene stampato nulla, controlla che la stampante sia accesa.",
+  "Controlla che la stampante abbia carta e inchiostro.",
+]
+
+[rule."printer.no_cups"]
+title = "Questo computer non ha un sistema di stampa"
+problem = "Su questo computer non è installato un sistema di stampa (CUPS), quindi non può stampare. Autoheal non installa programmi."
+steps = [
+  "Chiedi a chi ha configurato questo computer di installare il sistema di stampa (il pacchetto \"cups\").",
+  "Poi aggiungi la stampante in {ui:settings} Impostazioni, Stampanti.",
+]
+
+[rule."printer.spooler_stopped"]
+title = "Il servizio di stampa è spento"
+problem = "Il servizio di stampa (CUPS) è spento, quindi non si può stampare niente."
+fixed = "Ho riattivato il servizio di stampa."
+resolved = "Il servizio di stampa era spento · riattivato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."printer.none"]
+title = "Nessuna stampante configurata"
+problem = "Su questo computer non è configurata nessuna stampante."
+steps = [
+  "Accendi la stampante e collegala (con il cavo, o allo stesso Wi-Fi del computer).",
+  "Apri {ui:settings} Impostazioni, poi Stampanti, e scegli \"Aggiungi stampante\".",
+]
+
+[rule."printer.paused"]
+title = "La stampante è in pausa"
+problem = "La stampante è in pausa, quindi i documenti restano in attesa senza essere stampati."
+fixed = "Ho fatto ripartire la stampante, ora i documenti in attesa vengono stampati."
+resolved = "La stampante era in pausa · ripartita"
+
+[rule."printer.rejecting"]
+title = "La stampante rifiuta i nuovi documenti"
+problem = "La stampante è impostata per rifiutare i nuovi documenti."
+fixed = "Ho impostato la stampante per accettare di nuovo i documenti."
+resolved = "La stampante rifiutava i nuovi documenti · ora li accetta"
+
+[rule."printer.stuck_jobs"]
+title = "Un documento è bloccato nella coda di stampa"
+problem = "Un documento è bloccato nella coda di stampa e ferma tutti quelli dopo."
+fixed = "Ho tolto il documento bloccato dalla coda. Stampalo di nuovo."
+resolved = "Un documento era bloccato nella coda di stampa · tolto"
+steps = [
+  "Spegni la stampante, aspetta 10 secondi e riaccendila.",
+  "Poi stampa di nuovo il documento.",
+]
+
+[rule."printer.default_wrong"]
+title = "La tua stampante non è quella predefinita"
+problem = "I documenti non arrivano alla tua stampante: non c'è una stampante predefinita, oppure quella predefinita è una stampante \"salva come file\"."
+fixed = "Ho reso predefinita la tua stampante, ora i documenti arrivano a lei."
+resolved = "La tua stampante non era quella predefinita · resa predefinita"
+steps = [
+  "Apri {ui:settings} Impostazioni, poi Stampanti, fai clic sul menu accanto alla tua stampante e scegli \"Usa stampante come predefinita\".",
+]
