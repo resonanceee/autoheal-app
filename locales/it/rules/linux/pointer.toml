@@ -1,0 +1,58 @@
+# Italian texts of rules/linux/pointer.toml. Machine-translated: needs native review.
+
+healthy = "Il touchpad e il mouse sono attivi"
+healthy_tips = [
+  "Se un mouse non muove il puntatore, scollegalo e ricollegalo.",
+  "Se il mouse è senza fili, controlla le pile e il suo piccolo ricevitore USB.",
+]
+
+[rule."pointer.touchpad_off"]
+title = "Il touchpad è disattivato nelle Impostazioni"
+problem = "Il touchpad è disattivato nelle Impostazioni, quindi il puntatore non si muove."
+fixed = "Ho riattivato il touchpad."
+resolved = "Il touchpad era disattivato nelle Impostazioni · riattivato"
+steps = [
+  "Apri {ui:settings} Impostazioni, scegli Mouse e touchpad e attiva \"Touchpad\".",
+]
+
+[rule."pointer.off_with_mouse"]
+title = "Il touchpad si spegne con un mouse collegato"
+problem = "Il touchpad è impostato per spegnersi da solo quando c'è un mouse collegato, e un mouse (o un piccolo ricevitore USB che conta come mouse) è collegato."
+fixed = "Ho impostato il touchpad per restare attivo, anche con un mouse collegato."
+resolved = "Il touchpad si spegneva con un mouse collegato · ora resta attivo"
+steps = [
+  "Scollega il mouse o il suo piccolo ricevitore USB, poi prova il touchpad.",
+]
+
+[rule."pointer.device_disabled"]
+title = "Il touchpad o il mouse è disattivato"
+problem = "Il touchpad o il mouse è disattivato per questa sessione, quindi non muove il puntatore."
+fixed = "Ho riattivato il touchpad o il mouse."
+resolved = "Un touchpad o un mouse era disattivato · riattivato"
+steps = [
+  "Esci e accedi di nuovo (oppure riavvia il computer): così il touchpad o il mouse si riattiva.",
+]
+
+[rule."pointer.mouse_not_working"]
+title = "Un mouse USB è collegato ma non funziona"
+problem = "Un mouse USB è collegato, ma il computer non lo usa."
+steps = [
+  "Scollega il mouse e collegalo a un'altra porta USB.",
+  "Se il mouse ancora non funziona, riavvia il computer.",
+]
+
+[rule."pointer.not_found"]
+title = "Nessun touchpad o mouse trovato"
+problem = "Il computer non trova un touchpad o un mouse."
+steps = [
+  "Scollega il mouse e ricollegalo, oppure prova un'altra porta USB (per un mouse senza fili, controlla le pile e il suo piccolo ricevitore USB).",
+  "Per un mouse Bluetooth, apri {ui:settings} Impostazioni, scegli {ui:bluetooth} Bluetooth e controlla che sia collegato.",
+  "Su un portatile, cerca un tasto con il disegno di un touchpad (spesso F5, F6 o F9) e premilo, da solo o insieme al tasto Fn.",
+]
+
+[rule."pointer.speed_extreme"]
+title = "La velocità del puntatore è estrema"
+problem = "La velocità del puntatore è impostata al minimo o al massimo, quindi il puntatore si trascina o salta."
+steps = [
+  "Apri {ui:settings} Impostazioni, scegli Mouse e touchpad e sposta il cursore della velocità verso il centro.",
+]

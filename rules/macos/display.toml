@@ -1,0 +1,73 @@
+# Screen / monitor (category "display"), macOS. Probes and fixes: crates/core/src/macos/display.rs. Lab faults:
+# lab/macos/cat-display.sh. Brightness and Night Shift change in the user's session; the rest ends with the steps.
+healthy = "All displays are in use and set up normally"
+healthy_tips = [
+  "If a monitor stays black, check its power button and cable.",
+  "Then open {ui:settings} System Settings, click Displays, and look for the monitor there.",
+  "If colours look slightly warm, that is True Tone matching the room (on by default). To switch it off, open {ui:settings} System Settings, click Displays, and switch off True Tone.",
+]
+
+[[rule]]
+id = "display.external_not_detected"
+os_limit = false
+title = "Your monitor isn't detected"
+status = "needs_user"
+problem = "A display is plugged in, but the Mac doesn't show anything on it."
+steps = [
+    "Check that the monitor is switched on and set to the right input (its own buttons or menu).",
+    "Unplug the cable from the Mac and plug it in again, or try another port or cable (some USB-C cables carry no picture).",
+    "Open {ui:settings} System Settings, click Displays, and look for the monitor there.",
+]
+
+[[rule]]
+id = "display.mirrored"
+os_limit = false
+maybe_deliberate = true
+title = "Your screens show the same picture"
+status = "needs_user"
+problem = "The displays are set to show the same picture (mirroring), so you can't use them side by side."
+steps = ["Open {ui:settings} System Settings, click Displays, click the monitor's name, and set \"Use as\" to \"Extended display\" instead of \"Mirror\"."]
+
+[[rule]]
+id = "display.too_dark"
+os_limit = false
+maybe_deliberate = true
+title = "Your screen is very dark"
+fixes = ["turn_up_brightness"]
+problem = "The screen brightness is turned almost all the way down."
+fixed = "I turned the screen brightness up."
+resolved = "The screen was very dark · brightness turned up"
+steps = ["Press the brightness-up key (a sun picture, F2 or on the Touch Bar) a few times."]
+
+[[rule]]
+id = "display.night_shift"
+os_limit = false
+maybe_deliberate = true
+title = "Night Shift is tinting the screen"
+fixes = ["turn_off_night_shift"]
+status = "needs_user"
+problem = "Night Shift is on and makes the screen look orange."
+fixed = "I switched Night Shift off."
+resolved = "Night Shift was tinting the screen · switched off"
+steps = ["Open {ui:settings} System Settings, click Displays, then Night Shift, and switch \"Turn on until tomorrow\" off."]
+
+[[rule]]
+id = "display.night_shift_scheduled"
+os_limit = false
+maybe_deliberate = true
+title = "Night Shift's schedule is tinting the screen"
+fixes = ["turn_off_night_shift"]
+status = "needs_user"
+problem = "Night Shift is on because of its schedule and makes the screen look orange."
+fixed = "I switched Night Shift off for now. It comes back on at its next scheduled time."
+resolved = "Night Shift was tinting the screen · switched off for now"
+steps = ["Open {ui:settings} System Settings, click Displays, then Night Shift, and set \"Schedule\" to \"Off\" (or change its hours)."]
+
+[[rule]]
+id = "display.scaling_odd"
+os_limit = false
+maybe_deliberate = true
+title = "Things on the screen are an unusual size"
+status = "needs_user"
+problem = "Text and pictures on a screen are set to an unusual size, so they look tiny or huge."
+steps = ["Open {ui:settings} System Settings, click Displays, click the screen, and choose the size in the middle (\"Default\") under the size pictures."]

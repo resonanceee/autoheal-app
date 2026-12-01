@@ -1,0 +1,26 @@
+# License check for the Rust dependencies: `cargo deny check licenses` here and with
+# `--manifest-path app/src-tauri/Cargo.toml` (tools/licenses.sh runs both).
+# Only licenses compatible with distributing Autoheal under AGPL-3.0-or-later are allowed;
+# anything else (GPL-2.0-only, proprietary, unknown) fails the check.
+[licenses]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+allow = [
+    "AGPL-3.0-or-later", # Autoheal's own crates
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0", # webpki-roots: Mozilla's root certificate list (data)
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]

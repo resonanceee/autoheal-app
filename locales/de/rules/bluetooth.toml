@@ -1,0 +1,69 @@
+# German texts of rules/bluetooth.toml. Machine-translated: needs native review.
+
+healthy = "Bluetooth ist eingeschaltet und funktioniert"
+healthy_tips = [
+  "Schalten Sie Kopfhörer, Ohrhörer oder Lautsprecher aus und wieder ein, und achten Sie darauf, dass sie geladen sind.",
+  "Versetzen Sie die Kopfhörer, Ohrhörer oder den Lautsprecher in den Kopplungsmodus, meist indem Sie die Ein- oder Bluetooth-Taste gedrückt halten, bis ein Licht blinkt.",
+  "Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerk-, Lautsprecher- oder Akkusymbol, dann auf den Pfeil neben {ui:bluetooth} „Bluetooth“, und wählen Sie Ihre Kopfhörer oder Ihren Lautsprecher zum Verbinden.",
+  "Wenn Ihre Kopfhörer oder Ihr Lautsprecher verbunden sind, aber kein Ton kommt, klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerk-, Lautsprecher- oder Akkusymbol, dann auf den Pfeil neben dem {ui:sound} Lautstärkeregler, und wählen Sie sie.",
+]
+
+[rule."bluetooth.no_adapter"]
+title = "Windows findet kein Bluetooth"
+problem = "Windows findet keine Bluetooth-Hardware."
+fixed = "Windows hat die Bluetooth-Hardware wiedergefunden."
+resolved = "Windows fand kein Bluetooth · wiedergefunden"
+steps = [
+    "Nicht jeder Computer hat Bluetooth. Bei einem Desktop-Computer rüstet ein kleiner USB-Bluetooth-Adapter es nach.",
+    "Suchen Sie am Laptop eine Taste mit einem Flugzeug- oder Funksymbol und drücken Sie sie, allein oder zusammen mit der Fn-Taste.",
+    "Wenn Bluetooth immer noch fehlt, ist es vielleicht im Einrichtungsmenü des Computers (BIOS) ausgeschaltet. Bitten Sie den Händler oder den Support des Computerherstellers, es dort wieder einzuschalten.",
+]
+
+[rule."bluetooth.adapter_disabled"]
+title = "Ihre Bluetooth-Hardware ist ausgeschaltet"
+problem = "Die Bluetooth-Hardware ist in Windows ausgeschaltet, daher kann sich nichts über Bluetooth verbinden."
+fixed = "Ich habe die Bluetooth-Hardware wieder eingeschaltet."
+resolved = "Die Bluetooth-Hardware war ausgeschaltet · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."bluetooth.driver_problem"]
+title = "Der Bluetooth-Treiber funktioniert nicht"
+problem = "Der Bluetooth-Treiber funktioniert nicht mehr, daher kann sich nichts über Bluetooth verbinden."
+fixed = "Ich habe den Bluetooth-Treiber wieder zum Laufen gebracht."
+resolved = "Der Bluetooth-Treiber funktionierte nicht · repariert"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."bluetooth.service_stopped"]
+title = "Der Bluetooth-Dienst ist aus"
+problem = "Der Windows-Bluetooth-Dienst ist ausgeschaltet, daher können sich Bluetooth-Geräte nicht verbinden."
+fixed = "Ich habe den Windows-Bluetooth-Dienst wieder eingeschaltet."
+resolved = "Der Bluetooth-Dienst war aus · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."bluetooth.airplane_mode"]
+title = "Flugzeugmodus hat Bluetooth ausgeschaltet"
+problem = "Der Flugzeugmodus ist an und hat Bluetooth ausgeschaltet."
+fixed = "Ich habe Bluetooth wieder eingeschaltet. Der Flugzeugmodus ist noch an, daher bleibt das WLAN aus, bis Sie den Flugzeugmodus ausschalten."
+resolved = "Der Flugzeugmodus hatte Bluetooth ausgeschaltet · wieder eingeschaltet"
+steps = [
+    "Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerk-, Lautsprecher- oder Akkusymbol.",
+    "Klicken Sie auf {ui:bluetooth} „Bluetooth“, sodass es hervorgehoben ist (der Flugzeugmodus kann an bleiben).",
+]
+
+[rule."bluetooth.off"]
+title = "Bluetooth ist ausgeschaltet"
+problem = "Bluetooth ist ausgeschaltet."
+fixed = "Ich habe Bluetooth wieder eingeschaltet. Ihre Kopfhörer oder anderen Bluetooth-Geräte können sich wieder verbinden."
+resolved = "Bluetooth war ausgeschaltet · wieder eingeschaltet"
+steps = [
+    "Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerk-, Lautsprecher- oder Akkusymbol.",
+    "Klicken Sie auf {ui:bluetooth} „Bluetooth“, sodass es hervorgehoben ist.",
+]
+
+[rule."bluetooth.radio_hw_off"]
+title = "Bluetooth per Taste oder Schalter aus"
+problem = "Bluetooth ist mit einer Taste oder einem Schalter am Computer ausgeschaltet."
+steps = [
+    "Suchen Sie eine Taste mit einem Flugzeug- oder Funksymbol und drücken Sie sie, allein oder zusammen mit der Fn-Taste.",
+    "Manche Laptops haben an der Seite oder vorne einen kleinen Funkschalter: Schieben Sie ihn auf „Ein“.",
+]

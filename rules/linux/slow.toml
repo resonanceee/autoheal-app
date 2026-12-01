@@ -1,0 +1,69 @@
+# Slow computer (category "slow"), Linux. Same format as rules/internet.toml. Probes and fixes:
+# crates/core/src/linux/slow.rs. Lab faults: lab/cat-linux.sh. `title` is the GUI's flagged row; `resolved` the
+# past-tense line once a fix cleared it.
+healthy = "Nothing is slowing this computer down"
+healthy_tips = [
+    "Close programs and browser tabs you are not using.",
+    "If the computer is still slow, restart the computer.",
+]
+
+[[rule]]
+id = "slow.disk_full"
+title = "Your main disk is almost full"
+fixes = ["clean_temp_files", "empty_trash"]
+# Disk space, memory and CPU load are noisy and slow to show a fix: unclear after it, Autoheal asks.
+noisy = true
+problem = "The main disk is almost full, which makes the computer very slow."
+fixed = "I made room on the disk."
+resolved = "The main disk was almost full · made room"
+steps = ["Copy photos and videos to a USB drive or online storage, then delete them from the computer.", "Open the Disk Usage Analyzer app to see which folders take the most space."]
+
+[[rule]]
+id = "slow.memory_low"
+title = "The computer is almost out of memory"
+status = "needs_user"
+problem = "The computer is almost out of memory, which makes everything slow."
+steps = ["Close programs and browser tabs you are not using.", "If the computer stays slow, restart it."]
+
+[[rule]]
+id = "slow.swap_thrashing"
+title = "The computer is short of memory"
+status = "needs_user"
+problem = "The computer keeps moving memory to and from the disk because the programs need more memory than it has."
+steps = ["Close programs and browser tabs you are not using.", "If the computer stays slow, restart it."]
+
+[[rule]]
+id = "slow.cpu_hog"
+title = "One program is keeping the computer busy"
+fixes = ["lower_priority"]
+noisy = true
+problem = "One program keeps the processor busy all the time, so everything else is slow."
+fixed = "I made the busy program run in the background, so the computer responds quickly again."
+resolved = "One program kept the computer busy · moved to the background"
+steps = ["Close the busy program if you don't need it, or restart the computer."]
+
+[[rule]]
+id = "slow.power_saver"
+# The user may have chosen it: never flagged by the quick checks; a click on Slow asks before changing it.
+maybe_deliberate = true
+title = "Power saver is slowing the computer down"
+fixes = ["balanced_power"]
+ask = "Power saver mode is on, which slows the computer down. Switch to Balanced?"
+problem = "Power saver mode is on, which slows the computer down to save energy."
+fixed = "I switched the power mode to Balanced, so the computer runs at normal speed."
+resolved = "Power saver was slowing the computer · set to Balanced"
+steps = ["Open {ui:settings} Settings, Power, and choose Balanced under Power Mode."]
+
+[[rule]]
+id = "slow.cpu_powersave"
+title = "The processor is set to its lowest speed"
+status = "needs_user"
+problem = "The processor is set to always run at its lowest speed (the \"powersave\" setting), which makes everything slow."
+steps = ["Ask the person who set up this computer to change the processor setting back to its normal mode.", "Restarting the computer usually puts the normal setting back."]
+
+[[rule]]
+id = "slow.power_limited"
+title = "The NVIDIA power mode limits the speed"
+status = "needs_user"
+problem = "The NVIDIA power mode is {mode}, which limits how fast the computer can run. Autoheal leaves this setting to you."
+steps = ["Click the NVIDIA power mode menu at the top right of the screen and choose MAXN for full speed.", "Lower power modes are often chosen on purpose (less heat or noise); keep it if that was your choice."]

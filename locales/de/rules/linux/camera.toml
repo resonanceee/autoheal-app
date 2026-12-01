@@ -1,0 +1,79 @@
+# German texts of rules/linux/camera.toml. Machine-translated: needs native review.
+
+healthy = "Die Kamera ist für Apps und Browser bereit"
+healthy_tips = [
+    "Wenn man Sie in einem Anruf nicht sieht, prüfen Sie, ob die App in ihren eigenen Einstellungen die richtige Kamera gewählt hat.",
+    "Achten Sie darauf, dass nichts die Linse verdeckt. Manche Laptops haben eine kleine Schiebeabdeckung davor.",
+]
+
+[rule."camera.blocked"]
+title = "Apps dürfen die Kamera nicht nutzen"
+problem = "Die Datenschutzeinstellungen des Desktops verbieten Apps die Kamera."
+fixed = "Ich habe Apps die Kamera wieder erlaubt. Starten Sie die Anruf-App neu, falls sie offen ist."
+resolved = "Apps durften die Kamera nicht nutzen · wieder erlaubt"
+steps = [
+    "Öffnen Sie {ui:settings} Einstellungen, dann „Datenschutz“, dann „Kamera“.",
+    "Schalten Sie „Kamerazugriff“ ein.",
+]
+
+[rule."camera.missing"]
+title = "Der Computer findet Ihre Kamera nicht"
+problem = "Der Computer findet keine Kamera."
+steps = [
+    "Manche Laptops haben eine Kamerataste (oft mit Kamerasymbol, auf F8 oder F10) oder einen kleinen Schalter oder eine Abdeckung neben der Linse: Drücken Sie die Taste, allein oder zusammen mit der Fn-Taste, oder schieben Sie die Abdeckung auf.",
+    "Bei einer USB-Kamera ziehen Sie sie ab und stecken Sie sie in einen anderen USB-Anschluss.",
+    "Wenn die Kamera immer noch fehlt, ist sie vielleicht im Einrichtungsmenü des Computers (BIOS) ausgeschaltet. Bitten Sie den Händler oder den Support des Computerherstellers, sie dort wieder einzuschalten.",
+]
+
+[rule."camera.driver_problem"]
+title = "Der Kameratreiber ist nicht geladen"
+problem = "Die Kamera ist angeschlossen, aber ihr Treiber ist nicht geladen, daher können Apps sie nicht nutzen."
+fixed = "Ich habe den Kameratreiber geladen."
+resolved = "Der Kameratreiber war nicht geladen · geladen"
+steps = [
+    "Ziehen Sie die Kamera ab und stecken Sie sie in einen anderen USB-Anschluss.",
+    "Starten Sie den Computer neu.",
+]
+
+[rule."camera.no_permission"]
+title = "Ihr Konto darf die Kamera nicht nutzen"
+problem = "Ihr Benutzerkonto ({user}) darf die Kamera nicht nutzen, daher können Apps Ihr Bild nicht zeigen."
+steps = [
+    "Melden Sie sich direkt am Computer ab und wieder an (nicht aus der Ferne).",
+    "Wenn die Kamera immer noch nicht geht, bitten Sie die Person, die diesen Computer betreut, Ihr Konto zur Gruppe „video“ hinzuzufügen.",
+]
+
+[rule."camera.in_use"]
+title = "Eine andere App nutzt die Kamera"
+problem = "Eine andere App nutzt die Kamera ({programs}), daher kommt die gewünschte App nicht an sie heran."
+steps = ["Schließen Sie die andere App, die die Kamera nutzt (zum Beispiel einen anderen Videoanruf oder die Kamera-App Cheese), und versuchen Sie es dann erneut."]
+
+[rule."camera.browser_camera_off_for_all_sites"]
+title = "{browser} sperrt die Kamera für alle Websites"
+problem = "{browser} ist so eingestellt, dass keine Website die Kamera nutzen darf, daher kann man Sie in Web-Anrufen nicht sehen."
+fixed = "Ich habe {browser} wieder so eingestellt, dass Websites vor der Nutzung der Kamera fragen. Wenn Ihr Anruf fragt, wählen Sie „Zulassen“."
+resolved = "{browser} sperrte die Kamera für alle Websites · fragt wieder nach"
+steps = [
+    "Öffnen Sie in {browser} die Einstellungen und suchen Sie nach „Kamera“.",
+    "Wählen Sie „Websites dürfen fragen, ob sie Ihre Kamera verwenden dürfen“ (in Firefox: Berechtigungen, Kamera, Einstellungen, dann das Häkchen bei „Neue Anfragen blockieren“ entfernen).",
+    "Laden Sie die Seite des Anrufs neu.",
+]
+
+[rule."camera.site_camera_blocked"]
+title = "{site} darf Ihre Kamera nicht nutzen"
+problem = "{browser} sperrt die Kamera für {site}, daher kann man Sie im Anruf nicht sehen."
+fixed = "Ich habe die Sperre in {browser} entfernt. Wenn {site} das nächste Mal nach der Kamera fragt, wählen Sie „Zulassen“."
+resolved = "{browser} sperrte die Kamera für {site} · Sperre entfernt"
+steps = [
+    "Öffnen Sie {site} in {browser}.",
+    "Klicken Sie im Anruf auf das Kamerasymbol mit roter Markierung oder auf das {ui:site_lock} kleine Symbol direkt links neben der Webadresse (ein Schloss oder zwei Schieberegler), suchen Sie „Kamera“ und stellen Sie es auf „Zulassen“ (in Firefox auf das × neben „Blockiert“ klicken).",
+    "Laden Sie die Seite neu und treten Sie dem Anruf erneut bei.",
+]
+
+[rule."camera.browser_camera_policy"]
+title = "{browser} darf die Kamera nicht nutzen"
+problem = "Eine Einstellung, die der Verwalter dieses Computers vorgegeben hat (zum Beispiel Arbeit oder Schule), verbietet {browser} die Kamera. Autoheal ändert solche Einstellungen nicht."
+steps = [
+    "Bitten Sie den Verwalter dieses Computers, die Kamera in {browser} zu erlauben.",
+    "Bis dahin treten Sie dem Anruf in einem anderen Browser oder in der eigenen App des Anrufdienstes bei.",
+]

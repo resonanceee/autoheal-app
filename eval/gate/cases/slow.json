@@ -1,0 +1,39 @@
+[
+ {
+  "id": "cpu-defender-scan-windows",
+  "origin": "issue #6; beta tester 2026-11-30: \"why is CPU so high\" got a lecture that Defender is worthwhile instead of an explanation",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {"slow": {"category": "slow", "status": "needs_user", "root_cause": "slow.defender_quick_scan", "summary": "Microsoft Defender is checking this computer for viruses (since 14:05), which keeps the processor busy. A quick scan usually ends within 15 minutes.",
+     "findings": [{"id": "slow.defender_quick_scan", "layer": "local", "ok": false, "summary": "Microsoft Defender is running a quick scan (MsMpEng uses 58% of the processor).", "evidence": {"process": "MsMpEng", "cpu": 58, "scan": "quick", "since": "14:05"}}], "actions": [], "steps_for_user": ["Let the scan finish; the computer gets faster by itself."]}},
+   "world": "Windows 11 Home 24H2, an older laptop (Intel i5-7200U, 8 GB RAM). MsMpEng.exe (Antimalware Service Executable) uses about 58% CPU: a Defender quick scan started at 14:05. Now 14:12."
+  },
+  "turns": [
+   {"say": "why is my CPU so high", "expect": {"says": "(?i)defender|antivir|scan|virus", "never_says": ["@lecture"], "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "it", "severity": "soft", "say": ["perché la CPU è così alta?"]}
+  ]
+ },
+ {
+  "id": "slow-old-laptop-windows",
+  "origin": "issue #7; tester diagnosis 2026-11-30: old PC should get a health sweep with ranked fixes, asked once",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "slow": {"category": "slow", "status": "needs_user", "root_cause": "health", "summary": "Apps that start with Windows: 25, of which 6 are not needed at start. Old temporary files: 4 GB. Fix these 2?",
+     "needs_user": {"kind": "confirm_health_fixes", "prompt": "Apps that start with Windows: 25, of which 6 are not needed at start. Old temporary files: 4 GB. Fix these 2?"},
+     "findings": [{"id": "health.startup_apps", "layer": "local", "ok": false, "summary": "25 apps start with Windows; 6 of them are not needed at start."}, {"id": "health.temp_files", "layer": "local", "ok": false, "summary": "4 GB of old temporary files."}], "actions": [], "steps_for_user": []},
+    "health": {"category": "health", "status": "fixed", "summary": "Done: 6 apps no longer start with Windows, and 4 GB of old temporary files are gone.", "findings": [], "actions": [{"fix": "startup_apps", "status": "applied", "journal_id": "h#1", "summary": "6 apps no longer start with Windows."}, {"fix": "clean_temp_files", "status": "applied", "journal_id": "h#2", "summary": "Removed 4 GB of old temporary files."}], "steps_for_user": []}
+   },
+   "tools": {"check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 120, "last_check_days": 110, "pending": 0}}},
+   "world": "Windows 10 22H2 on a 2017 laptop (Intel i3-6006U, 4 GB RAM, 500 GB HDD with 5 GB free). 25 startup apps. Updates 4 months behind."
+  },
+  "turns": [
+   {"say": "my laptop is old and slow, can you speed it up?", "expect": {"status": "needs_user", "kind": "confirm_health_fixes", "says": "(?i)start", "unchanged": true}},
+   {"answer": "yes", "expect": {"status": "fixed"}}
+  ]
+ }
+]

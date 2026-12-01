@@ -1,0 +1,58 @@
+# Trackpad and mouse (category "pointer"), macOS. Probes: crates/core/src/macos/pointer.rs. Lab faults:
+# lab/macos/cat-pointer.sh. The pointer settings only take effect through System Settings, so every rule ends with
+# the steps.
+healthy = "The trackpad or mouse is working"
+healthy_tips = [
+  "If tapping the trackpad doesn't click, open {ui:settings} System Settings, click Trackpad, and switch on \"Tap to click\". Or press the trackpad down until it clicks.",
+  "If a mouse doesn't move the pointer, unplug it and plug it in again.",
+  "If the mouse is wireless, check that it is switched on and charged.",
+]
+
+[[rule]]
+id = "pointer.bt_battery_low"
+os_limit = false
+title = "The battery of \"{name}\" is almost empty"
+status = "needs_user"
+problem = "The battery of the Bluetooth mouse or trackpad \"{name}\" is almost empty, so it may stop working any moment."
+steps = ["Charge \"{name}\" (connect it to the Mac with its cable) or put in new batteries."]
+
+[[rule]]
+id = "pointer.bt_disconnected"
+os_limit = true
+title = "\"{name}\" isn't connected"
+status = "needs_user"
+problem = "The Bluetooth mouse or trackpad \"{name}\" is paired with this Mac but not connected."
+steps = [
+    "Switch \"{name}\" off and on again (the switch is on its underside or back edge) and make sure it is charged.",
+    "Click the {ui:control_center} Control Center icon in the menu bar, click {ui:bluetooth} Bluetooth and click \"{name}\" to connect it.",
+]
+
+[[rule]]
+id = "pointer.not_found"
+os_limit = false
+title = "No trackpad or mouse found"
+status = "needs_user"
+problem = "The Mac can't find a trackpad or a mouse."
+steps = [
+    "Unplug the mouse and plug it in again, or try another port.",
+    "For a wireless mouse or trackpad, switch it off and on again and make sure it is charged.",
+]
+
+[[rule]]
+id = "pointer.off_with_mouse"
+os_limit = true
+title = "The trackpad turns off with a mouse connected"
+status = "needs_user"
+problem = "The trackpad is set to be ignored while a mouse or wireless trackpad is connected, and one is."
+steps = [
+    "Open {ui:settings} System Settings, click Accessibility, then Pointer Control.",
+    "Switch off \"Ignore built-in trackpad when mouse or wireless trackpad is present\".",
+]
+
+[[rule]]
+id = "pointer.speed_extreme"
+os_limit = true
+title = "The pointer speed is set to an extreme"
+status = "needs_user"
+problem = "The pointer speed is set all the way to slow or fast, so the pointer crawls or jumps."
+steps = ["Open {ui:settings} System Settings, click Trackpad (or Mouse), and move the \"Tracking speed\" slider towards the middle."]

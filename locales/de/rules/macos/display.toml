@@ -1,0 +1,48 @@
+# German texts of rules/macos/display.toml. Machine-translated: needs native review.
+
+healthy = "Alle Bildschirme laufen mit normalen Einstellungen"
+healthy_tips = [
+  "Wenn ein Monitor schwarz bleibt, prüfen Sie seinen Einschaltknopf und das Kabel.",
+  "Öffnen Sie dann die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“ und suchen Sie dort den Monitor.",
+  "Wenn die Farben etwas warm wirken, passt True Tone sie an den Raum an (standardmäßig an). Zum Ausschalten öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“ und schalten Sie „True Tone“ aus.",
+]
+
+[rule."display.external_not_detected"]
+title = "Ihr Monitor wird nicht erkannt"
+problem = "Ein Bildschirm ist angeschlossen, aber der Mac zeigt darauf nichts an."
+steps = [
+  "Prüfen Sie, ob der Monitor eingeschaltet und auf den richtigen Eingang gestellt ist (über seine eigenen Tasten oder sein Menü).",
+  "Ziehen Sie das Kabel am Mac ab und stecken Sie es wieder ein, oder probieren Sie einen anderen Anschluss oder ein anderes Kabel (manche USB-C-Kabel übertragen kein Bild).",
+  "Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“ und suchen Sie dort den Monitor.",
+]
+
+[rule."display.mirrored"]
+title = "Ihre Bildschirme zeigen dasselbe Bild"
+problem = "Die Bildschirme sind so eingestellt, dass sie dasselbe Bild zeigen (Synchronisierung), daher können Sie sie nicht nebeneinander verwenden."
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“, dann auf den Namen des Monitors, und stellen Sie „Verwenden als“ auf „Erweiterter Bildschirm“ statt „Synchronisieren“."]
+
+[rule."display.too_dark"]
+title = "Ihr Bildschirm ist sehr dunkel"
+problem = "Die Bildschirmhelligkeit ist fast ganz heruntergedreht."
+fixed = "Ich habe die Bildschirmhelligkeit erhöht."
+resolved = "Der Bildschirm war sehr dunkel · Helligkeit erhöht"
+steps = ["Drücken Sie ein paar Mal die Taste für mehr Helligkeit (ein Sonnensymbol, F2 oder auf der Touch Bar)."]
+
+[rule."display.night_shift"]
+title = "Night Shift färbt den Bildschirm"
+problem = "Night Shift ist an und lässt den Bildschirm orange aussehen."
+fixed = "Ich habe Night Shift ausgeschaltet."
+resolved = "Night Shift färbte den Bildschirm · ausgeschaltet"
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“, dann auf „Night Shift“, und schalten Sie „Bis morgen aktivieren“ aus."]
+
+[rule."display.night_shift_scheduled"]
+title = "Der Night-Shift-Zeitplan färbt den Bildschirm"
+problem = "Night Shift ist wegen seines Zeitplans an und lässt den Bildschirm orange aussehen."
+fixed = "Ich habe Night Shift vorerst ausgeschaltet. Es geht zur nächsten geplanten Zeit wieder an."
+resolved = "Night Shift färbte den Bildschirm · vorerst ausgeschaltet"
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“, dann auf „Night Shift“, und stellen Sie „Zeitplan“ auf „Aus“ (oder ändern Sie die Zeiten)."]
+
+[rule."display.scaling_odd"]
+title = "Elemente auf dem Bildschirm haben eine ungewöhnliche Größe"
+problem = "Text und Bilder auf einem Bildschirm sind auf eine ungewöhnliche Größe eingestellt, daher wirken sie winzig oder riesig."
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Displays“, dann auf den Bildschirm, und wählen Sie unter den Größenbildern die mittlere Größe („Standard“)."]

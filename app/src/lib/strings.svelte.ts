@@ -1,0 +1,63 @@
+// The app's words, one file per language in ./i18n (en.ts is the source of truth; the others are typed by it, so a
+// missing key fails `pnpm check`; adding a language = a new file + a line in `languages`). `t` is reactive: picking
+// another language re-renders every text in place. The choice is kept in this webview's storage; until the user
+// picks one, the system's language is used when Autoheal has it, else English.
+import { en, type Strings } from "./i18n/en";
+import { it } from "./i18n/it";
+import { de } from "./i18n/de";
+import { ru } from "./i18n/ru";
+
+/** Each language by its own name, as the picker shows it. */
+export const languages = {
+  en: { name: "English", strings: en },
+  it: { name: "Italiano", strings: it },
+  de: { name: "Deutsch", strings: de },
+  ru: { name: "Русский", strings: ru },
+} satisfies Record<string, { name: string; strings: Strings }>;
+export type Lang = keyof typeof languages;
+
+const KEY = "autoheal.locale";
+
+/** The first of the system's languages (BCP 47 tags; in the app's webview, the OS display language) Autoheal has. */
+export function systemLang(tags: readonly string[] = typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language]): Lang {
+  for (const tag of tags) {
+    const l = (tag ?? "").toLowerCase().split(/[-_]/)[0];
+    if (l in languages) return l as Lang;
+  }
+  return "en";
+}
+
+function saved(): Lang | null {
+  try {
+    const l = localStorage.getItem(KEY);
+    return l && l in languages ? (l as Lang) : null;
+  } catch {
+    return null; // private mode: the system's language each time
+  }
+}
+
+/** `chosen`: the user picked it (Settings or the tour); otherwise it follows the system. */
+export const lang = $state({ current: saved() ?? systemLang(), chosen: saved() !== null });
+export const t: Strings = $state({ ...languages[lang.current].strings });
+if (typeof document !== "undefined") document.documentElement.lang = lang.current;
+
+/** Switches every text at once and remembers the choice. */
+export function setLang(l: Lang) {
+  lang.current = l;
+  lang.chosen = true;
+  Object.assign(t, languages[l].strings);
+  document.documentElement.lang = l;
+  try {
+    localStorage.setItem(KEY, l);
+  } catch {} // private mode: asked again next time
+}
+
+/** The OS's own name (app.html's data-os), for texts that name it. */
+export const osName = ({ macos: "macOS", windows: "Windows", linux: "Linux" } as Record<string, string>)[
+  typeof document === "undefined" ? "" : (document.documentElement.dataset.os ?? "")
+] ?? "";
+
+type CatText = { label: string; hint: string; working: string; fixed: string; stuck: string };
+/** Texts for any category, including ones only background checks flag: generic ones for unknown categories. */
+export const catText = (c: string): CatText =>
+  (t.categories as Record<string, CatText>)[c] ?? { label: c[0].toUpperCase() + c.slice(1), ...t.otherCategory };

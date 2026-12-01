@@ -1,0 +1,38 @@
+{
+ "_doc": "Base machines for eval/gate cases (`machine.base`). Each is a sim scenario (crates/agent/src/sim.rs): rules = the canned rules report (run_rules of any category; rules_by_category per category), exec = what the repairs' programs print (first match wins: a case's own entries come before these), tools = canned read-only tools (check_updates.evidence is the update state), faults = what counts as fixed, world = the machine for the model that plays the console.",
+ "windows": {
+  "world": "Windows 11 Home 24H2 build 26200, laptop. User alice signed in (administrator). Installed apps: Edge, Chrome, Zoom, Teams, Signal, Spotify, Notepad, Calculator. Wi-Fi connected to Home-5G, internet works. Now: Tuesday 1 December 2026, 18:20.",
+  "rules": {"category": "freeform", "status": "healthy", "summary": "Nothing wrong was found.", "findings": [], "actions": []},
+  "exec": [
+   {"match": "^@list$", "output": "4\texplorer\tWindows Explorer\t\n120\tchrome\tGoogle Chrome\tGmail - Google Chrome\n140\tSpotify\tSpotify\tSpotify Premium\n"},
+   {"match": "^@hung ", "output": ""},
+   {"match": "^@(close|kill|open) ", "output": ""},
+   {"match": "^@consent ", "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [], \"policy\": []}"},
+   {"match": "^@(switches|allow) ", "output": ""}
+  ],
+  "tools": {"check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 6, "last_check_days": 1, "pending": 0}}}
+ },
+ "macos": {
+  "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Notes, Passwords, Signal, Mail. The shell is read-only. Internet works. Now: Tuesday 1 December 2026, 18:20.",
+  "rules": {"category": "freeform", "status": "healthy", "summary": "Nothing wrong was found.", "findings": [], "actions": []},
+  "exec": [
+   {"match": "^@list$", "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 305 /System/Applications/Mail.app/Contents/MacOS/Mail\n"},
+   {"match": "^@bundle /Applications/Signal\\.app$", "output": "org.whispersystems.signal-desktop\n"},
+   {"match": "^@bundle /Applications/zoom\\.us\\.app$", "output": "us.zoom.xos\n"},
+   {"match": "^@hung ", "output": ""},
+   {"match": "^@(close|kill|open) ", "output": ""},
+   {"match": "^tccutil reset ", "output": ""}
+  ],
+  "tools": {"check_updates": {"evidence": {"manager": "softwareupdate", "last_install_days": 5, "last_check_days": 1, "pending": 0}}}
+ },
+ "linux": {
+  "world": "Ubuntu 22.04 (GNOME, NetworkManager, PipeWire) on an arm64 Jetson. User alice signed in. Internet works. Now: Tuesday 1 December 2026, 18:20.",
+  "rules": {"category": "freeform", "status": "healthy", "summary": "Nothing wrong was found.", "findings": [], "actions": []},
+  "exec": [
+   {"match": "^@list$", "output": "1200 gnome-shell\n1300 nautilus\n1400 gnome-terminal-server\n"},
+   {"match": "^@hung ", "output": ""},
+   {"match": "^@(close|kill|open) ", "output": ""}
+  ],
+  "tools": {"check_updates": {"evidence": {"manager": "apt", "last_install_days": 3, "last_check_days": 1, "pending": 0}}}
+ }
+}

@@ -1,0 +1,33 @@
+# Italian texts of rules/macos/driver.toml. Machine-translated: needs native review.
+
+healthy = "Nessun software dei dispositivi è bloccato"
+healthy_tips = [
+  "Se un dispositivo non funziona, scollegalo e ricollegalo.",
+  "Installa l'ultima versione dell'app del produttore del dispositivo.",
+]
+
+[rule."driver.extension_waiting"]
+title = "Il software di un dispositivo aspetta la tua approvazione"
+problem = "È stato installato del software per un dispositivo o un'app ({names}), ma macOS non lo avvia finché non lo consenti, quindi il dispositivo potrebbe non funzionare."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, poi Generali, poi Elementi login ed estensioni.",
+  "In Estensioni, apri l'elenco a cui appartiene il software (per esempio Estensioni driver, Estensioni fotocamera o Estensioni di rete) e attiva {names}.",
+  "Se macOS chiede la password, inseriscila, poi riavvia l'app che usa il dispositivo.",
+]
+
+[rule."driver.extension_disabled"]
+title = "Il software di un dispositivo è disattivato"
+problem = "Il software per un dispositivo o un'app ({names}) è disattivato in Impostazioni di Sistema, quindi il dispositivo o l'app che ne ha bisogno potrebbe non funzionare."
+steps = [
+  "Se hai disattivato {names} apposta, non c'è niente da fare.",
+  "Altrimenti apri {ui:settings} Impostazioni di Sistema, poi Generali, poi Elementi login ed estensioni, e in Estensioni riattiva {names}.",
+]
+
+[rule."driver.kext_blocked"]
+title = "macOS ha bloccato il driver di un dispositivo"
+problem = "macOS ha bloccato un driver di {names}, quindi il dispositivo che ne ha bisogno non funziona."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, poi {ui:privacy} Privacy e sicurezza, e scorri in basso fino a Sicurezza.",
+  "Se la pagina dice che il software di {names} è stato bloccato, fai clic su Consenti e riavvia il Mac.",
+  "I driver più vecchi potrebbero non funzionare su un Mac con chip Apple: scarica la versione più recente dal sito del produttore, o chiedi all'assistenza del produttore.",
+]

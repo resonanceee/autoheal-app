@@ -1,0 +1,75 @@
+# Keyboard and accessibility helpers (category "keyboard"), macOS. Probes and fixes: crates/core/src/macos/keyboard.rs.
+# Lab faults: lab/macos/cat-keyboard.sh. A helper someone may need on purpose is only switched off without asking when
+# it went on recently (macOS's own history of the setting).
+healthy = "The keyboard settings are normal"
+healthy_tips = [
+  "If keys don't respond, check for crumbs or a stuck key.",
+  "If the keyboard is wireless, make sure it is charged.",
+]
+
+[[rule]]
+id = "keyboard.accessibility_recent"
+os_limit = false
+title = "A keyboard or screen helper switched on by accident"
+fixes = ["reset_accessibility_toggle"]
+status = "needs_user"
+problem = "A keyboard or screen helper (such as Sticky Keys or Mouse Keys) was switched on recently, which changes how keys or the screen behave. This often happens by pressing a shortcut by accident."
+fixed = "I switched the helper off again."
+resolved = "A keyboard or screen helper was switched on · switched off"
+steps = [
+    "Open {ui:settings} System Settings, click Accessibility, then Keyboard, and switch off \"Sticky Keys\" and \"Slow Keys\" if you don't use them.",
+    "Under Accessibility, Pointer Control, switch off \"Mouse Keys\". To stop VoiceOver, press Command and F5 together.",
+]
+
+[[rule]]
+id = "keyboard.zoomed_in"
+os_limit = false
+maybe_deliberate = true
+title = "Your screen is zoomed in"
+status = "needs_user"
+problem = "The screen is magnified with Zoom, so you only see part of it."
+steps = [
+    "Press Option, Command and the minus key together until the whole screen shows again (Option, Command and 8 switches Zoom off).",
+    "Or open {ui:settings} System Settings, click Accessibility, then Zoom, and switch the zoom options off.",
+]
+
+[[rule]]
+id = "keyboard.wrong_layout"
+os_limit = false
+title = "Your keyboard is typing in another language"
+status = "needs_user"
+problem = "The keyboard is switched to another language, so some keys type the wrong letters or symbols."
+steps = [
+    "Press the Globe key (or Control and the Space bar together) until your usual language is chosen.",
+    "Or click the language letters or flag in the menu bar and pick your usual language.",
+]
+
+[[rule]]
+id = "keyboard.repeat_off"
+os_limit = false
+title = "Holding a key down doesn't repeat it"
+status = "needs_user"
+problem = "Key repeat is switched off, so holding a key down types it only once."
+steps = ["Open {ui:settings} System Settings, click Keyboard, and move the \"Key repeat rate\" slider away from \"Off\". Then sign out and in again."]
+
+[[rule]]
+id = "keyboard.repeat_extreme"
+os_limit = false
+title = "Keys repeat by themselves"
+status = "needs_user"
+problem = "Key repeat is set faster than the keyboard settings allow, so a key types several times when pressed once."
+steps = ["Open {ui:settings} System Settings, click Keyboard, and move the \"Key repeat rate\" and \"Delay until repeat\" sliders to the middle. Then sign out and in again."]
+
+[[rule]]
+id = "keyboard.accessibility_on"
+os_limit = false
+title = "A keyboard or screen helper is on"
+fixes = ["reset_accessibility_toggle"]
+status = "needs_user"
+problem = "A keyboard or screen helper (such as Sticky Keys or VoiceOver) is switched on, which changes how keys or the screen behave."
+fixed = "I switched the helper off."
+resolved = "A keyboard or screen helper was on · switched off"
+steps = [
+    "Open {ui:settings} System Settings, click Accessibility, then Keyboard, and switch off \"Sticky Keys\" and \"Slow Keys\" if you don't use them.",
+    "Under Accessibility, Pointer Control, switch off \"Mouse Keys\". To stop VoiceOver, press Command and F5 together.",
+]

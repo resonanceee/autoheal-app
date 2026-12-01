@@ -1,0 +1,35 @@
+# Russian texts of rules/macos/bluetooth.toml. Machine-translated: needs native review.
+
+healthy = "Bluetooth включён и работает"
+healthy_tips = [
+  "Выключите и снова включите наушники или колонку и проверьте, что они заряжены.",
+  "Нажмите значок {ui:control_center} Пункта управления в строке меню, затем нажмите {ui:bluetooth} Bluetooth и выберите ваши наушники или колонку.",
+  "Если наушники или колонка подключились, но звука нет, откройте {ui:settings} «Системные настройки» → {ui:sound} «Звук» и выберите их в разделе «Выход».",
+]
+
+[rule."bluetooth.no_adapter"]
+title = "Mac не находит Bluetooth"
+problem = "Mac не находит своё оборудование Bluetooth."
+steps = [
+  "Выключите Mac, подождите 30 секунд и включите его снова.",
+  "Если Bluetooth по-прежнему нет, отнесите Mac в Apple или авторизованный сервисный центр Apple.",
+]
+
+[rule."bluetooth.service_stopped"]
+title = "Служба Bluetooth выключена"
+problem = "Служба Bluetooth не работает, поэтому Bluetooth-устройства не могут подключиться."
+fixed = "Служба Bluetooth снова запущена."
+resolved = "Служба Bluetooth была выключена · снова запущена"
+steps = ["Перезагрузите Mac."]
+
+[rule."bluetooth.not_responding"]
+title = "Bluetooth перестал отвечать"
+problem = "Служба Bluetooth перестала отвечать, поэтому Bluetooth-устройства не могут подключиться."
+fixed = "Служба Bluetooth перезапущена. Ваши Bluetooth-устройства подключатся снова через несколько секунд."
+resolved = "Bluetooth перестал отвечать · перезапущен"
+steps = ["Перезагрузите Mac."]
+
+[rule."bluetooth.off"]
+title = "Bluetooth выключен"
+problem = "Bluetooth выключен, поэтому наушники, мыши и клавиатуры не могут подключиться."
+steps = ["Нажмите значок {ui:control_center} Пункта управления в строке меню (два маленьких переключателя), затем нажмите {ui:bluetooth} Bluetooth и включите его."]

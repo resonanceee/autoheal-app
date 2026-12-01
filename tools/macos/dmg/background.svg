@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 400" width="660" height="400">
+  <!-- The DMG window's background (tools/build-macos.sh): a neutral plate (the yellow app icon sits on it), the "ah." mark
+       (branding round 5, icon 4) and an arrow from the app (170, 200) to Applications (490, 200). Everything sits in the
+       top 300 pt: Finder may still show its toolbar, path bar and status bar (the user's Finder settings), which take
+       about 100 pt of the window. background.png and background@2x.png are this file rendered at 1x and 2x. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f8fa"/><stop offset="1" stop-color="#e3e7ed"/></linearGradient>
+  </defs>
+  <rect width="660" height="400" fill="url(#plate)"/>
+  <svg x="270" y="24" width="120" height="84" viewBox="-1 4 80 56">
+    <g fill="none" stroke="#16181d" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="14.5" cy="39.4" r="9.6"/>
+      <path d="M24.1 29.8V49"/>
+      <path d="M35 13V49M35 40c0-6.4 4.3-10.2 9.4-10.2S53.8 33.4 53.8 40V49"/>
+    </g>
+    <circle cx="64.5" cy="46" r="4.9" fill="#0b6bcb"/>
+  </svg>
+  <path d="M268 200H384M368 184L386 200L368 216" fill="none" stroke="#596072" stroke-opacity=".55" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

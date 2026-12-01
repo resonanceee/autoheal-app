@@ -1,0 +1,43 @@
+# Device software (category "driver"), macOS: system extensions waiting for approval or switched off, and blocked
+# kernel extensions. Probes: crates/core/src/macos/driver.rs. Approving them is the user's decision, so no fixes.
+healthy = "No device software is blocked"
+healthy_tips = [
+  "If one device doesn't work, unplug it and plug it in again.",
+  "Install the latest version of the device maker's app.",
+]
+
+[[rule]]
+id = "driver.extension_waiting"
+os_limit = true
+title = "Device software waits for your approval"
+status = "needs_user"
+problem = "Software for a device or app ({names}) was installed, but macOS doesn't run it until you allow it, so the device may not work."
+steps = [
+    "Open {ui:settings} System Settings, then General, then Login Items & Extensions.",
+    "Under Extensions, open the list the software belongs to (for example Driver Extensions, Camera Extensions or Network Extensions) and switch on {names}.",
+    "If macOS asks for your password, enter it, then restart the app that uses the device.",
+]
+
+[[rule]]
+id = "driver.extension_disabled"
+os_limit = true
+title = "Device software is switched off"
+status = "needs_user"
+maybe_deliberate = true
+problem = "Software for a device or app ({names}) is switched off in System Settings, so the device or app that needs it may not work."
+steps = [
+    "If you switched {names} off on purpose, there is nothing to do.",
+    "Otherwise open {ui:settings} System Settings, then General, then Login Items & Extensions, and under Extensions switch {names} back on.",
+]
+
+[[rule]]
+id = "driver.kext_blocked"
+os_limit = true
+title = "macOS blocked a device driver"
+status = "needs_user"
+problem = "macOS blocked a driver from {names}, so the device that needs it doesn't work."
+steps = [
+    "Open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, and scroll down to Security.",
+    "If the page says that software from {names} was blocked, click Allow and restart the Mac.",
+    "Older drivers may not run on a Mac with Apple silicon: get the newest version from the maker's website, or ask the maker's support.",
+]

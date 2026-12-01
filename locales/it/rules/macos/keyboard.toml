@@ -1,0 +1,53 @@
+# Italian texts of rules/macos/keyboard.toml. Machine-translated: needs native review.
+
+healthy = "Le impostazioni della tastiera sono normali"
+healthy_tips = [
+  "Se i tasti non rispondono, controlla che non ci siano briciole o un tasto bloccato.",
+  "Se la tastiera è senza fili, assicurati che sia carica.",
+]
+
+[rule."keyboard.accessibility_recent"]
+title = "Un aiuto per tastiera o schermo si è attivato per sbaglio"
+problem = "Un aiuto per tastiera o schermo (come Tasti singoli o Tasti del mouse) si è attivato di recente e cambia il comportamento dei tasti o dello schermo. Succede spesso premendo una scorciatoia per sbaglio."
+fixed = "Ho disattivato di nuovo l'aiuto."
+resolved = "Un aiuto per tastiera o schermo si era attivato · disattivato"
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, fai clic su Accessibilità, poi su Tastiera, e disattiva \"Tasti singoli\" e \"Tasti lenti\" se non li usi.",
+  "In Accessibilità, Controllo puntatore, disattiva \"Tasti del mouse\". Per fermare VoiceOver, premi insieme Comando e F5.",
+]
+
+[rule."keyboard.zoomed_in"]
+title = "Lo schermo è ingrandito"
+problem = "Lo schermo è ingrandito con Zoom, quindi ne vedi solo una parte."
+steps = [
+  "Premi insieme Opzione, Comando e il tasto meno finché non vedi di nuovo tutto lo schermo (Opzione, Comando e 8 disattivano Zoom).",
+  "Oppure apri {ui:settings} Impostazioni di Sistema, fai clic su Accessibilità, poi su Zoom, e disattiva le opzioni di zoom.",
+]
+
+[rule."keyboard.wrong_layout"]
+title = "La tastiera scrive in un'altra lingua"
+problem = "La tastiera è passata a un'altra lingua, quindi alcuni tasti scrivono lettere o simboli sbagliati."
+steps = [
+  "Premi il tasto Globo (o insieme Control e la barra spaziatrice) finché non è scelta la tua lingua solita.",
+  "Oppure fai clic sulle lettere della lingua o sulla bandiera nella barra dei menu e scegli la tua lingua solita.",
+]
+
+[rule."keyboard.repeat_off"]
+title = "Tenere premuto un tasto non lo ripete"
+problem = "La ripetizione dei tasti è disattivata, quindi tenendo premuto un tasto lo scrivi una volta sola."
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Tastiera e sposta il cursore \"Velocità ripetizione tasti\" lontano da \"No\". Poi esci e rientra nel tuo account."]
+
+[rule."keyboard.repeat_extreme"]
+title = "I tasti si ripetono da soli"
+problem = "La ripetizione dei tasti è impostata più veloce di quanto permettano le impostazioni della tastiera, quindi un tasto scrive più volte quando lo premi una volta."
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Tastiera e sposta a metà i cursori \"Velocità ripetizione tasti\" e \"Ritardo prima della ripetizione\". Poi esci e rientra nel tuo account."]
+
+[rule."keyboard.accessibility_on"]
+title = "Un aiuto per tastiera o schermo è attivo"
+problem = "Un aiuto per tastiera o schermo (come Tasti singoli o VoiceOver) è attivo e cambia il comportamento dei tasti o dello schermo."
+fixed = "Ho disattivato l'aiuto."
+resolved = "Un aiuto per tastiera o schermo era attivo · disattivato"
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, fai clic su Accessibilità, poi su Tastiera, e disattiva \"Tasti singoli\" e \"Tasti lenti\" se non li usi.",
+  "In Accessibilità, Controllo puntatore, disattiva \"Tasti del mouse\". Per fermare VoiceOver, premi insieme Comando e F5.",
+]

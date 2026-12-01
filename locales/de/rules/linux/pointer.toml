@@ -1,0 +1,50 @@
+# German texts of rules/linux/pointer.toml. Machine-translated: needs native review.
+
+healthy = "Touchpad und Maus sind eingeschaltet"
+healthy_tips = [
+    "Wenn eine Maus den Mauszeiger nicht bewegt, ziehen Sie sie ab und stecken Sie sie wieder ein.",
+    "Prüfen Sie bei einer kabellosen Maus die Batterien und den kleinen USB-Empfänger.",
+]
+
+[rule."pointer.touchpad_off"]
+title = "Touchpad in den Einstellungen aus"
+problem = "Das Touchpad ist in den Einstellungen ausgeschaltet, daher bewegt sich der Mauszeiger nicht."
+fixed = "Ich habe das Touchpad wieder eingeschaltet."
+resolved = "Das Touchpad war in den Einstellungen aus · wieder eingeschaltet"
+steps = ["Öffnen Sie {ui:settings} Einstellungen, wählen Sie „Maus und Tastfeld“ und schalten Sie „Tastfeld“ ein."]
+
+[rule."pointer.off_with_mouse"]
+title = "Touchpad geht mit Maus aus"
+problem = "Das Touchpad ist so eingestellt, dass es sich ausschaltet, solange eine Maus verbunden ist, und eine Maus (oder ein kleiner USB-Empfänger, der als Maus zählt) ist eingesteckt."
+fixed = "Ich habe das Touchpad so eingestellt, dass es auch mit eingesteckter Maus an bleibt."
+resolved = "Das Touchpad ging mit eingesteckter Maus aus · bleibt jetzt an"
+steps = ["Ziehen Sie die Maus oder ihren kleinen USB-Empfänger ab und probieren Sie dann das Touchpad."]
+
+[rule."pointer.device_disabled"]
+title = "Touchpad oder Maus ist ausgeschaltet"
+problem = "Das Touchpad oder die Maus ist für diese Sitzung ausgeschaltet, daher bewegt sich der Mauszeiger nicht."
+fixed = "Ich habe das Touchpad oder die Maus wieder eingeschaltet."
+resolved = "Ein Touchpad oder eine Maus war ausgeschaltet · wieder eingeschaltet"
+steps = ["Melden Sie sich ab und wieder an (oder starten Sie den Computer neu): Dadurch werden Touchpad oder Maus wieder eingeschaltet."]
+
+[rule."pointer.mouse_not_working"]
+title = "USB-Maus eingesteckt, aber ohne Funktion"
+problem = "Eine USB-Maus ist eingesteckt, aber der Computer nutzt sie nicht."
+steps = [
+    "Ziehen Sie die Maus ab und stecken Sie sie in einen anderen USB-Anschluss.",
+    "Wenn die Maus immer noch nicht funktioniert, starten Sie den Computer neu.",
+]
+
+[rule."pointer.not_found"]
+title = "Kein Touchpad und keine Maus gefunden"
+problem = "Der Computer findet weder ein Touchpad noch eine Maus."
+steps = [
+    "Ziehen Sie die Maus ab und stecken Sie sie wieder ein, oder probieren Sie einen anderen USB-Anschluss (bei einer kabellosen Maus prüfen Sie die Batterien und den kleinen USB-Empfänger).",
+    "Bei einer Bluetooth-Maus öffnen Sie {ui:settings} Einstellungen, wählen Sie {ui:bluetooth} „Bluetooth“ und prüfen Sie, ob sie verbunden ist.",
+    "Suchen Sie am Laptop eine Taste mit Touchpad-Symbol (oft F5, F6 oder F9) und drücken Sie sie, allein oder zusammen mit der Fn-Taste.",
+]
+
+[rule."pointer.speed_extreme"]
+title = "Zeigergeschwindigkeit extrem eingestellt"
+problem = "Die Zeigergeschwindigkeit ist ganz auf langsam oder ganz auf schnell gestellt, daher kriecht oder springt der Mauszeiger."
+steps = ["Öffnen Sie {ui:settings} Einstellungen, wählen Sie „Maus und Tastfeld“ und schieben Sie den Geschwindigkeitsregler in Richtung Mitte."]

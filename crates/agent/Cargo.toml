@@ -1,0 +1,20 @@
+[package]
+name = "autoheal-agent"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# UX-test builds only: an OpenRouter key compiled in from AUTOHEAL_BAKED_OPENROUTER_KEY (see provider.rs).
+baked-key = []
+
+[dependencies]
+autoheal-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+regex = "1"
+flate2 = "1"
+ureq = { version = "3", features = ["json"] }
+
+[dev-dependencies]
+toml = "1"

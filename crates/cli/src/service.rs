@@ -1,0 +1,1220 @@
+//! The service: serves requests as JSON lines (DESIGN.md) over a local transport: the named pipe `\\.\pipe\autoheal` on
+//! Windows (`service/pipe.rs`), the Unix socket `/run/autoheal/autoheal.sock` on Linux and
+//! `/var/run/autoheal/autoheal.sock` on macOS (`service/unix.rs`). Request
+//! `{"id","method","params"}`, then `{"id","progress":{"step","pct"}}`* and one `{"id","result"}` or `{"id","error"}`.
+//! Rules come from autoheal-core; what they can't fix goes to the AI agent (autoheal-agent) when it is available.
+
+use autoheal_agent::agent::{self, Config, Machine};
+use autoheal_agent::convo::{self, Convo, Turn};
+#[cfg(target_os = "linux")]
+use autoheal_agent::linux::LinuxMachine as OsMachine;
+#[cfg(target_os = "macos")]
+use autoheal_agent::macos::MacMachine as OsMachine;
+use autoheal_agent::provider::{Hosted, OpenRouter, Provider};
+#[cfg(windows)]
+use autoheal_agent::win::WinMachine as OsMachine;
+use autoheal_core::engine::Progress;
+use autoheal_core::quick::{Flag, internet_down};
+use autoheal_core::{Action, ActionStatus, Finding, Layer, Report, Status, i18n};
+#[cfg(windows)]
+use autoheal_core::win::{self as os, dispatch::{self as rules, online}};
+#[cfg(target_os = "linux")]
+use autoheal_core::linux::{self as os, online};
+#[cfg(target_os = "linux")]
+use autoheal_core::linux as rules;
+#[cfg(target_os = "macos")]
+use autoheal_core::macos::{self as os, dispatch as rules, online};
+use crate::flag;
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::sync::{LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+use pipe as transport;
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as transport;
+pub use transport::{install, run_service, uninstall};
+use transport::{Conn, caller, connected, read_request};
+
+/// One run at a time: two fixes racing on the same adapter would undo each other. An agent run holds it for its
+/// whole run; the agent reaches the rules through `rules::dispatch`, which never takes it.
+static RUN: Mutex<()> = Mutex::new(());
+
+/// Tests that set or read the process-wide `RUN_USER` take turns, or one sees the other's user.
+#[cfg(test)]
+pub(crate) static RUN_USER_TEST: Mutex<()> = Mutex::new(());
+
+/// Who sent a request.
+pub struct Caller {
+    /// Windows: the SID; Linux: the uid as text (SO_PEERCRED). Runs, history and conversations are kept per this.
+    pub sid: String,
+    /// An elevated administrator (Linux: root): sees and can undo every user's runs. A UAC-filtered admin token (the
+    /// GUI) is not.
+    pub admin: bool,
+}
+
+/// `client`: the pipe connection that asked, and who is on it (None: the local CLI, run as administrator). If the
+/// connection drops during a `fix`, the run stops at its next safe point and everything it changed is rolled back
+/// (the GUI's Stop button just closes the connection).
+pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Conn, &Caller)>) -> Result<Value, String> {
+    // History and undo are per user: None sees everything.
+    let only = client.map(|c| c.1).filter(|c| !c.admin).map(|c| c.sid.as_str());
+    let reports = autoheal_core::reports_dir();
+    let not_found = |id: &str| format!("No report found for run {id}.");
+    let owner = client.map_or("local", |c| c.1.sid.as_str());
+    match method {
+        // `online` gates the GUI's free-text box: true only when the assistant can actually run.
+        // `flagged`: every problem noticed in the background and not fixed yet that this caller hasn't hidden (the GUI's
+        // flagged rows). `categories`: what this OS's engine has rules for; the GUI shows exactly those rows.
+        "status" => return Ok(status(owner)),
+        // Ask Autoheal's "New chat" and the app closing: drop that conversation now rather than after 30 idle minutes.
+        "forget" => return forget(p, owner),
+        // `{}` reads the caller's preferences, `{"set": {"auto_brightness": bool}}` changes them; both answer the prefs.
+        "prefs" => return prefs(p, owner),
+        // Beta: a click in Ask Autoheal only the app sees (Details, Done...), for the shared conversation.
+        "telemetry" => return crate::telemetry::click(owner, p),
+        // Beta: Ask Autoheal's invite code for this computer's device pass.
+        "redeem" => return Ok(redeem(p)),
+        "dismiss" | "undismiss" => return dismiss(p, owner, method == "undismiss", &crate::prefs::dir(), &mut flag::flags()),
+        // Once per machine, the GUI's first look after setup (`first_scan`); every later ask answers at once.
+        "first_scan" if !first_scan_due(&autoheal_core::data_dir()) => return Ok(json!({"skipped": true})),
+        // Recover a deleted file or folder (Windows): read-only searches, then a copy of one result as the caller.
+        #[cfg(windows)]
+        "recover_search" | "recover_points" | "recover_missing" | "recover_restore" => return recover(method, p, progress, client),
+        "report" => {
+            return match p["run_id"].as_str() {
+                Some(id) => to_json(autoheal_core::load_report(&reports, id).ok().filter(|r| r.visible_to(only)).ok_or_else(|| not_found(id))?),
+                None => Ok(json!(autoheal_core::history(&reports, 50, |r| r.visible_to(only)))),
+            };
+        }
+        "rollback" if only.is_some() => {
+            let id = p["run_id"].as_str().unwrap_or("");
+            if !autoheal_core::load_report(&reports, id).is_ok_and(|r| r.visible_to(only)) {
+                return Err(not_found(id));
+            }
+        }
+        _ => {}
+    }
+    let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    autoheal_core::CANCEL.store(false, Ordering::SeqCst);
+    *autoheal_core::RUN_USER.lock().unwrap_or_else(|e| e.into_inner()) = client.map(|c| c.1.sid.clone());
+    if method == "first_scan" {
+        let cats = autoheal_core::quick::categories();
+        autoheal_core::quick::prefetch(&cats);
+        return first_scan(&autoheal_core::data_dir(), &cats, |c| Some(autoheal_core::quick::quick_check(c)), || autoheal_core::health::flags(&autoheal_core::health::items()));
+    }
+    // `diagnose --category updates`: the assistant's read-only update check, no rules; starting them stays the assistant's.
+    if p["category"] == "updates" {
+        return if method == "diagnose" { Ok(OsMachine::new(None)?.call("check_updates", &json!({}))) } else { Err("Autoheal only checks for updates here. Install them in Ask Autoheal.".into()) };
+    }
+    if method != "fix" {
+        return rules::dispatch(method, p, progress);
+    }
+    let done = &AtomicBool::new(false);
+    std::thread::scope(|s| {
+        if let Some((pipe, _)) = client {
+            s.spawn(move || watch_client(pipe, done));
+        }
+        let r = fix(p, progress, client.map(|c| c.1));
+        done.store(true, Ordering::SeqCst);
+        if let Some(ev) = r.as_ref().ok().and_then(flag::on_result) {
+            push(&ev);
+        }
+        r
+    })
+}
+
+/// `version` / `build`: the macOS app sets up the service again when it is older than the app or another build (DMG
+/// installs, helper.rs; `build` is set by tools/build-macos.sh, null elsewhere).
+fn status(owner: &str) -> Value {
+    crate::telemetry::resume_delete();
+    // `assistant`: why it can't run ("not_set_up" | "offline" | "unreachable" | "limit_reached" | "update_required": the
+    // GUI then shows only "Update required" | "invite_required" | "code_disabled": its invite code form), so the GUI says the
+    // right thing; "ready" when it can. `limit`: the sentence for "limit_reached" (when the questions reset).
+    let a = assistant().map(|_| ());
+    let flagged = flag::flags().list_for(owner, &crate::prefs::load(&crate::prefs::dir(), owner));
+    let limit = a.as_ref().err().filter(|e| e.0 == "assistant.limit_reached").map(|e| json!({"summary": e.2}));
+    json!({"online": a.is_ok(), "assistant": a.as_ref().err().map_or("ready", |e| e.0.trim_start_matches("assistant.")), "limit": limit, "flagged": flagged, "categories": autoheal_core::quick::categories(),
+        "version": env!("CARGO_PKG_VERSION"), "build": option_env!("AUTOHEAL_BUILD"), "test_build": cfg!(feature = "baked-key")})
+}
+
+/// A request line has this long to arrive: a client that connects and stays silent must not hold a thread and a
+/// pipe instance forever.
+const READ_DEADLINE: Duration = Duration::from_secs(5);
+/// 64 KiB is far more than any request; caps memory a misbehaving client can make us use.
+const MAX_REQUEST: usize = 1 << 16;
+/// Concurrent connections (one thread each): GUI requests, up to MAX_SUBS event connections, the CLI. More wait.
+const MAX_INSTANCES: usize = 64;
+
+/// Sets CANCEL when the client hangs up. Only the client that owns the run is watched.
+fn watch_client(pipe: &Conn, done: &AtomicBool) {
+    hung_up(pipe, done, &autoheal_core::CANCEL);
+}
+
+/// Sets `flag` when the client hangs up before `done`.
+fn hung_up(pipe: &Conn, done: &AtomicBool, flag: &AtomicBool) {
+    while !done.load(Ordering::SeqCst) {
+        if !connected(pipe) {
+            flag.store(true, Ordering::SeqCst);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// Each caller's last recovery search (opaque ids, kept a few minutes; `autoheal_core::recover::Store`).
+#[cfg(windows)]
+static FOUND: LazyLock<Mutex<autoheal_core::recover::Store>> = LazyLock::new(Default::default);
+
+/// `recover_search {query, folder?}` → `{results, disk, drive, onedrive, …}`; `recover_points {folder?}` → `{points,
+/// file_history}`; `recover_missing {folder?, source, when?}` → `{results, truncated}`; `recover_restore {id}` →
+/// `{path, run_id}` (a folder: progress per file; the client hanging up stops it and removes the partial copy).
+/// Only through the pipe: the caller's SID decides whose folders are searched and who owns the copy.
+#[cfg(windows)]
+fn recover(method: &str, p: &Value, progress: Progress, client: Option<(&Conn, &Caller)>) -> Result<Value, String> {
+    use autoheal_core::win::recover as rec;
+    let (pipe, who) = client.ok_or("Recovering a file works only through the Autoheal service.")?;
+    let found = || FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let folder = p["folder"].as_str();
+    if method == "recover_points" {
+        return rec::points(&who.sid, who.admin, folder);
+    }
+    // Everything else may take a while: stopped when the client hangs up (the GUI's Stop).
+    let (stop, done) = (AtomicBool::new(false), AtomicBool::new(false));
+    let watched = |f: &mut dyn FnMut(&AtomicBool) -> Result<Value, String>| {
+        std::thread::scope(|s| {
+            s.spawn(|| hung_up(pipe, &done, &stop));
+            let r = f(&stop);
+            done.store(true, Ordering::SeqCst);
+            r
+        })
+    };
+    match method {
+        "recover_restore" => {
+            let gone = "That file is no longer in the list. Search again.";
+            let id = p["id"].as_str().filter(|id| id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit())).ok_or(gone)?;
+            let hit = found().get(&who.sid, id, Instant::now()).ok_or(gone)?;
+            // Journaled and in history like a repair: one at a time with them.
+            let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
+            watched(&mut |stop| rec::restore(&who.sid, &hit, stop, &mut *progress).map(|(path, run_id)| json!({"path": path, "run_id": run_id})))
+        }
+        "recover_missing" => watched(&mut |stop| {
+            let (hits, cut) = rec::missing(&who.sid, who.admin, folder, p["source"].as_str().unwrap_or(""), p["when"].as_str(), stop)?;
+            Ok(json!({"results": found().put(&who.sid, "missing", hits, Instant::now()), "truncated": cut}))
+        }),
+        _ => watched(&mut |stop| {
+            let (hits, mut v) = rec::search(&who.sid, who.admin, p["query"].as_str().unwrap_or(""), folder, stop)?;
+            v["results"] = json!(found().put(&who.sid, "search", hits, Instant::now()));
+            Ok(v)
+        }),
+    }
+}
+
+/// Ask Autoheal conversations by (caller SID, `conversation_id`): in memory only, bounded, forgotten when idle.
+static CONVOS: LazyLock<Mutex<convo::Store>> = LazyLock::new(Default::default);
+
+/// `{"conversation_id"}` → `{"forgotten": bool}`; only the caller's own conversation, and fine to repeat.
+fn forget(p: &Value, owner: &str) -> Result<Value, String> {
+    let id = p["conversation_id"].as_str().filter(|id| convo::valid_id(id)).ok_or("conversation_id is missing or not valid")?;
+    Ok(json!({"forgotten": CONVOS.lock().unwrap_or_else(|e| e.into_inner()).forget(owner, id)}))
+}
+
+fn prefs(p: &Value, owner: &str) -> Result<Value, String> {
+    let dir = crate::prefs::dir();
+    let r = match p.get("set") {
+        Some(set) => {
+            let was = crate::prefs::load(&dir, owner).share_chats;
+            let r = crate::prefs::update(&dir, owner, set)?;
+            KICK.store(true, Ordering::SeqCst); // a changed preference shows (or clears) its flags now
+            if was && !r.share_chats {
+                crate::telemetry::forget(owner);
+            }
+            r
+        }
+        None => crate::prefs::load(&dir, owner),
+    };
+    Ok(r.to_json())
+}
+
+/// `dismiss` / `undismiss` `{"category", "root_cause"}`: hides one background flag from this user, or shows it again.
+/// A possible problem (`maybe_deliberate`) is dismissed for good (their prefs, until they show it again in Settings):
+/// they chose that state, and it may come and go (power saver on battery) without becoming a problem. A true problem,
+/// and the watcher's `internet.down` (one key whatever the cause), is hidden only until it clears. Answers the prefs.
+fn dismiss(p: &Value, owner: &str, again: bool, dir: &std::path::Path, flags: &mut flag::Flags) -> Result<Value, String> {
+    let (c, r) = (p["category"].as_str().unwrap_or(""), p["root_cause"].as_str().unwrap_or(""));
+    if !crate::prefs::valid_key(c, r) {
+        return Err("Not a problem Autoheal knows.".into());
+    }
+    if again {
+        flags.unhide(owner, c, r);
+        return crate::prefs::undismiss(dir, owner, c, r).map(|p| p.to_json());
+    }
+    let f = flags.get(c, r).ok_or("That problem isn't showing any more.")?;
+    if f.maybe_deliberate && f.root_cause != internet_down().root_cause {
+        let title = f.title.clone();
+        return crate::prefs::dismiss(dir, owner, c, r, &title).map(|p| p.to_json());
+    }
+    flags.hide(owner, c, r);
+    Ok(crate::prefs::load(dir, owner).to_json())
+}
+
+/// In the data folder once the first scan ran on this machine (it holds that run's id).
+const FIRST_SCAN_DONE: &str = "first-scan.done";
+
+/// The first scan is due once per machine: it never ran, and History is empty (an install that already has runs
+/// isn't new, so an update never starts one).
+fn first_scan_due(data: &std::path::Path) -> bool {
+    !data.join(FIRST_SCAN_DONE).exists() && autoheal_core::history(&data.join("reports"), 1, |_| true).is_empty()
+}
+
+/// `first_scan` → its report, or `{"skipped": true}` when it isn't due. Read-only: `check` only looks (the background
+/// quick checks: nothing is fixed, no AI is asked, hardware the computer may not have isn't a problem). What it finds
+/// is flagged like a quick round's (a possible problem stays one: `evidence.maybe_deliberate`) and saved as one
+/// History entry, category `first_scan`; the GUI offers to fix it with the usual fix runs.
+/// `sweep`: the health sweep's findings as flags, top first (`autoheal_core::health`).
+fn first_scan(data: &std::path::Path, categories: &[&str], check: fn(&str) -> Option<Vec<Flag>>, sweep: fn() -> Vec<Flag>) -> Result<Value, String> {
+    if !first_scan_due(data) {
+        return Ok(json!({"skipped": true}));
+    }
+    let mut r = autoheal_core::failed_report("first_scan", "");
+    // The health sweep (startup apps, disk, duplicate antivirus...) joins the quick checks: the first scan is the
+    // proactive one. Its top `MAX` are flagged (each opens the sweep's own "Fix these?"), all are in the report.
+    let health = (autoheal_core::health::CATEGORY.to_string(), sweep());
+    for (c, found) in flag::Rounds::default().run(categories, flag::CHECK_TIMEOUT, check).into_iter().chain([health]) {
+        for f in &found {
+            r.findings.push(Finding::bad(&f.root_cause, Layer::Local, &f.summary, json!({"category": c, "maybe_deliberate": f.maybe_deliberate})));
+        }
+        let flagged = if c == autoheal_core::health::CATEGORY { found.into_iter().take(autoheal_core::health::MAX).collect() } else { found };
+        for ev in flag::reconcile(&c, flagged) {
+            push(&ev);
+        }
+    }
+    let n = r.findings.len();
+    (r.status, r.summary) = match n {
+        0 => (Status::Healthy, "Autoheal checked your computer. Everything looks fine.".into()),
+        1 => (Status::Failed, "Autoheal checked your computer and found 1 thing.".into()),
+        _ => (Status::Failed, format!("Autoheal checked your computer and found {n} things.")),
+    };
+    autoheal_core::save_report(&data.join("reports"), &r)?;
+    std::fs::write(data.join(FIRST_SCAN_DONE), &r.run_id).map_err(|e| e.to_string())?;
+    to_json(r)
+}
+
+/// `who`: the pipe caller (None: the local CLI). A `conversation_id` gives the run what that conversation already
+/// found, and the run is added to it.
+fn fix(p: &Value, progress: Progress, who: Option<&Caller>) -> Result<Value, String> {
+    let owner = who.map_or("local", |c| c.sid.as_str());
+    let only = who.filter(|c| !c.admin).map(|c| c.sid.as_str());
+    let id = p["conversation_id"].as_str().filter(|id| convo::valid_id(id));
+    let convos = || CONVOS.lock().unwrap_or_else(|e| e.into_inner());
+    let earlier = id.and_then(|id| convos().get(owner, id, Instant::now()));
+    let prior = still_broken_from(p, only)?;
+    // The chat gets one short line; the explanation stays in `details` (report and History only).
+    let r = fix_run(p, progress, earlier.clone(), prior.clone()).map(|mut v| {
+        autoheal_core::fit_json(&mut v);
+        v
+    });
+    if let Ok(v) = &r {
+        settle(&autoheal_core::reports_dir(), p, v, only);
+    }
+    if let Some(id) = id {
+        crate::telemetry::turn(owner, id, p, r.as_ref());
+    }
+    if let (Some(id), Ok(v)) = (id, &r) {
+        let mut s = convos();
+        // "Still not working" from a result screen: that result opens the conversation.
+        if let Some(pr) = prior.filter(|pr| !earlier.as_ref().is_some_and(|c| c.has_run(pr["run_id"].as_str().unwrap_or(""))))
+        {
+            let said = p["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+            let said = said.unwrap_or_else(|| format!("(The user pressed the {} button.)", pr["category"].as_str().unwrap_or("")));
+            s.record(owner, id, Turn::new(&said, &pr), Instant::now());
+        }
+        let mut t = Turn::new(&convo::user_words(p), v);
+        t.offer = kept_offer(v);
+        s.record(owner, id, t, Instant::now());
+    }
+    r
+}
+
+/// The offer `v` asks, as `remember` kept it for the yes (with what the yes does, which the result doesn't carry).
+fn kept_offer(v: &Value) -> Option<Value> {
+    let (kind, prompt) = (v["needs_user"]["kind"].as_str()?, v["needs_user"]["prompt"].as_str()?);
+    autoheal_core::peek_offer(kind).filter(|(q, _)| q == prompt).map(|(q, d)| json!({"kind": kind, "prompt": q, "offer": d}))
+}
+
+/// "Still not working" on an earlier result (`escalate` + `run_id`): that run's saved report, when this caller may
+/// see it. The service's own copy, never one the client sends.
+fn still_broken_from(p: &Value, only: Option<&str>) -> Result<Option<Value>, String> {
+    let answering = p["answer"].as_object().is_some_and(|a| !a.is_empty());
+    let Some(id) = p["run_id"].as_str().filter(|_| p["escalate"] == true && !answering) else { return Ok(None) };
+    let r = autoheal_core::load_report(&autoheal_core::reports_dir(), id).ok().filter(|r| r.visible_to(only)).ok_or_else(|| format!("No report found for run {id}."))?;
+    to_json(r).map(Some)
+}
+
+fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<Value>) -> Result<Value, String> {
+    let category = p["category"].as_str().unwrap_or("internet");
+    let text = p["text"].as_str().unwrap_or("").trim();
+    // "Do it yourself" typed while Autoheal's offer waits: the yes to that offer (`convo::typed_yes`), no model.
+    let typed = p["answer"].as_object().is_none_or(|a| a.is_empty()).then(|| convo::typed_yes(earlier.as_ref(), text)).flatten();
+    let answer = |kind: &str| p["answer"][kind].as_str().or(typed.filter(|k| *k == kind).map(|_| "yes"));
+    // The health sweep's "Fix these 3?", asked from any button, the chat or the first scan: the yes goes to the sweep,
+    // which runs only what that question named (bound to it in core); no model runs.
+    if p["answer"][autoheal_core::health::KIND].is_string() {
+        let mut q = p.clone();
+        q["category"] = json!(autoheal_core::health::CATEGORY);
+        return rules::dispatch("fix", &q, progress);
+    }
+    // The answer to the assistant's offer to allow a call site: a yes does what was kept with that question, nothing
+    // the client sends; no model and no rules run.
+    if let Some(a) = answer(agent::ALLOW_OFFER) {
+        let offer = autoheal_core::take_offer(agent::ALLOW_OFFER).map(|(_, d)| d).filter(|_| autoheal_core::is_yes(a));
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        let o = agent::answer_offer(&mut m, offer.as_ref(), category);
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep);
+    }
+    // The answer to the assistant's offer of a typed repair: a yes runs what was kept with that question (tool and
+    // validated arguments), never what the client sends; no model and no rules run.
+    if let Some(a) = answer(agent::ACTION_OFFER) {
+        let offer = autoheal_core::take_offer(agent::ACTION_OFFER).map(|(_, d)| d).filter(|_| autoheal_core::is_yes(a));
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        let o = agent::answer_action(&mut m, offer.as_ref(), category);
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep).map(|v| applied(v, &o));
+    }
+    // "Does Firefox open now?" after a repair its check couldn't confirm: a no offers the repair kept for what ran next.
+    if let Some(a) = p["answer"][agent::WORKS_OFFER].as_str() {
+        let kept = autoheal_core::take_offer(agent::WORKS_OFFER).map(|(_, d)| d);
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        let o = agent::answer_works(&mut m, kept.as_ref(), autoheal_core::is_yes(a), category);
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep).map(|v| applied(v, &o));
+    }
+    // The answer to the assistant's printer question: what was kept with that question, never what the client sends.
+    if let Some((kind, a)) = [agent::PRINTER_OFFER, agent::PRINTER_CHOICE].into_iter().find_map(|k| p["answer"][k].as_str().map(|a| (k, a))) {
+        let kept = autoheal_core::take_offer(kind).map(|(_, d)| d);
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        let o = agent::answer_printer_mode(&mut m, agent::printer_pick(kind, kept.as_ref(), a).as_ref());
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep);
+    }
+    let data_loss = p["answer"]["confirm_data_loss"].as_str();
+    // A yes approves only the sentence this user was asked (the agent must ask exactly that again); used up either way.
+    let asked = data_loss.and_then(|_| autoheal_core::take_question("confirm_data_loss"));
+    if data_loss.is_some_and(|a| !autoheal_core::is_yes(a)) {
+        let mut r = failure(category, "Autoheal left your files as they are, as you asked. Nothing else was changed.", "agent.declined", "The repair needed to delete some data, and you chose to keep it.", &[]);
+        r.actions.push(Action { fix: "confirm_data_loss".into(), status: ActionStatus::Skipped, journal_id: None, summary: "Left your files as they are.".into() });
+        return to_json(r);
+    }
+    let confirmed = asked;
+    // The fix model inherits everything that run checked and changed; the rules don't run again.
+    if let Some(prior) = prior {
+        let cat = prior["category"].as_str().filter(|c| agent::CATEGORIES.contains(c)).map(String::from);
+        let words = if text.is_empty() { "It's still not working.".to_string() } else { format!("{text} (It's still not working after Autoheal's last try.)") };
+        return match assistant() {
+            Ok(provider) => run_agent(provider.as_ref(), p, cat.as_deref(), &words, Some(prior), confirmed, earlier, true, progress),
+            Err((id, finding, summary, _)) => to_json(failure(
+                cat.as_deref().unwrap_or(category),
+                if matches!(id, "assistant.limit_reached" | "assistant.update_required" | "assistant.invite_required" | "assistant.code_disabled") { &summary } else { "To look further, Autoheal's assistant needs the internet, and it isn't available right now. Nothing was changed." },
+                id,
+                finding,
+                &["Restarting the computer fixes many problems.", "Save a report and show it to someone who can help."],
+            )),
+        };
+    }
+    if category == "freeform" {
+        if text.is_empty() {
+            return to_json(failure(category, "Please describe the problem in a few words.", "freeform.empty", "No problem was described.", &[]));
+        }
+        return match assistant() {
+            Ok(provider) => run_agent(provider.as_ref(), p, None, text, None, confirmed.clone(), earlier, false, progress),
+            Err((id, finding, summary, steps)) => to_json(failure(category, &summary, id, finding, steps)),
+        };
+    }
+    let r = rules::dispatch("fix", p, progress)?;
+    let rules_run = r["run_id"].as_str().unwrap_or("").to_string();
+    if autoheal_core::cancelled() {
+        return undo(r);
+    }
+    if !escalate(category, &r, p) {
+        return Ok(r);
+    }
+    let Ok(provider) = assistant() else { return Ok(r) };
+    let text = if text.is_empty() { "Autoheal's automatic repair did not solve the problem." } else { text };
+    let v = run_agent(provider.as_ref(), p, Some(category), text, Some(r), confirmed, earlier, p["escalate"] == true, progress);
+    if autoheal_core::cancelled() {
+        if let Ok(rep) = os::rollback(&rules_run) {
+            stopped(rep); // the agent already undid its own changes
+        }
+    }
+    v
+}
+
+/// An answer (`answer` + the asking run's `run_id`): that run's saved report takes the answer run's status, so History
+/// shows how the question ended instead of "Waiting for you". Only a question this caller may see, and only once.
+fn settle(dir: &std::path::Path, p: &Value, answered: &Value, only: Option<&str>) {
+    let answering = p["answer"].as_object().is_some_and(|a| !a.is_empty());
+    let Some(id) = p["run_id"].as_str().filter(|id| answering && answered["run_id"] != *id) else { return };
+    let Ok(mut asked) = autoheal_core::load_report(dir, id) else { return };
+    let Ok(status) = serde_json::from_value::<Status>(answered["status"].clone()) else { return };
+    if asked.visible_to(only) && asked.status == Status::NeedsUser {
+        (asked.status, asked.needs_user) = (status, None);
+        let _ = autoheal_core::save_report(dir, &asked);
+    }
+}
+
+/// Rolls back a stopped rules run and returns its updated report.
+fn undo(r: Value) -> Result<Value, String> {
+    match os::rollback(r["run_id"].as_str().unwrap_or("")) {
+        Ok(rep) => to_json(stopped(rep)),
+        Err(_) => to_json(stopped(serde_json::from_value(r).map_err(|e| e.to_string())?)), // no journal: nothing was changed
+    }
+}
+
+/// History must not say "fixed" for a run the user stopped and that was put back.
+fn stopped(mut rep: Report) -> Report {
+    rep.status = Status::Failed;
+    rep.stopped = true;
+    rep.summary = "You stopped the repair. Autoheal put back everything it had changed.".into();
+    rep.needs_user = None;
+    let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+    rep
+}
+
+/// Rules gave up, or the user says it is still broken (`params.escalate`). Not while the user is answering a
+/// question (a "no" means leave it).
+fn escalate(category: &str, r: &Value, p: &Value) -> bool {
+    let answering = p["answer"].as_object().is_some_and(|a| !a.is_empty());
+    agent::CATEGORIES.contains(&category) && !answering && (r["status"] == "failed" || (p["escalate"] == true && r["status"] != "needs_user"))
+}
+
+fn to_json(r: Report) -> Result<Value, String> {
+    serde_json::to_value(r).map_err(|e| e.to_string())
+}
+
+/// A failed result that says why in plain words: one finding, and steps when the user can do something.
+fn failure(category: &str, summary: &str, id: &str, finding: &str, steps: &[&str]) -> Report {
+    let mut r = autoheal_core::failed_report(category, summary);
+    r.findings.push(Finding::bad(id, Layer::Local, finding, json!({})));
+    r.steps_for_user = steps.iter().map(|s| s.to_string()).collect();
+    r
+}
+
+type Unavailable = (&'static str, &'static str, String, &'static [&'static str]);
+
+/// The assistant needs the internet and either a local OpenRouter key (development, self-hosting:
+/// `<data_dir>/openrouter.env`; Linux: /var/lib/autoheal/openrouter.env, root-only) or Autoheal's hosted proxy with
+/// questions left this month. Called once per user question: one `Hosted` is one question on the proxy.
+/// Err is (finding id, finding, summary, steps) for the user.
+fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
+    const STEPS: &[&str] = if cfg!(windows) {
+        &["Use one of the buttons instead: Internet, Sound, Printer or Slow computer.", "Restarting the computer fixes many problems."]
+    } else {
+        &["Use one of the buttons instead, such as Internet.", "Restarting the computer fixes many problems."]
+    };
+    if !online() {
+        return Err((
+            "assistant.offline",
+            "This computer is not connected to the internet, and the assistant needs it.",
+            "Autoheal's assistant needs the internet, and this computer is offline.".into(),
+            &["Press the Internet button so Autoheal can fix the connection first."],
+        ));
+    }
+    if let Ok(p) = OpenRouter::from_env() {
+        return Ok(Box::new(p));
+    }
+    // Tests never register a device with the real proxy.
+    let url = if cfg!(test) { "http://127.0.0.1:9".into() } else { Config::load().api_url };
+    let h = Hosted::connect(&url).map_err(|_| -> Unavailable {
+        ("assistant.unreachable", "Autoheal's assistant could not be reached.", "Autoheal's assistant can't be reached right now. Try again in a while.".into(), STEPS)
+    })?;
+    if h.update_required() {
+        return Err(("assistant.update_required", "This version of Autoheal is too old for its assistant.", "Autoheal needs an update. Download the new version from autoheal.app.".into(), STEPS));
+    }
+    match h.invite_blocked() {
+        Some(autoheal_agent::provider::INVITE_REQUIRED) => {
+            return Err(("assistant.invite_required", "Autoheal's assistant needs an invite code during the beta.", "Enter your invite code in Ask Autoheal.".into(), STEPS));
+        }
+        Some(_) => return Err(("assistant.code_disabled", "This computer's invite code no longer works.", "Enter another invite code in Ask Autoheal.".into(), STEPS)),
+        None => {}
+    }
+    if let Some((limit, resets)) = h.limit_reached() {
+        return Err(("assistant.limit_reached", "This computer has used all of this month's questions to Autoheal's assistant.", agent::limit_message(limit, &resets), STEPS));
+    }
+    Ok(Box::new(h))
+}
+
+/// `{"code"}` -> `{"ok": true}`, or `{"error": "invalid_code" | "code_disabled" | "code_full" | "unreachable"}`. The
+/// device pass exists by then: `status` registered it when it found the invite missing.
+fn redeem(p: &Value) -> Value {
+    let url = if cfg!(test) { "http://127.0.0.1:9".into() } else { Config::load().api_url };
+    let code: String = p["code"].as_str().unwrap_or("").chars().take(64).collect();
+    match autoheal_agent::provider::post_with_pass(&url, "/v1/redeem", &json!({ "code": code })) {
+        Ok(_) => json!({"ok": true}),
+        Err(e) if matches!(e.as_str(), "invalid_code" | "code_disabled" | "code_full") => json!({"error": e}),
+        Err(_) => json!({"error": "unreachable"}),
+    }
+}
+
+/// `earlier`: the conversation so far; `still_broken`: the user says `rules` did not solve it.
+#[allow(clippy::too_many_arguments)]
+fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &str, rules: Option<Value>, confirmed: Option<String>, earlier: Option<Convo>, still_broken: bool, progress: Progress) -> Result<Value, String> {
+    let mut cfg = Config::load();
+    cfg.iface = p["iface"].as_str().map(String::from);
+    cfg.confirmed = confirmed;
+    cfg.earlier = earlier;
+    cfg.still_broken = still_broken;
+    cfg.locale = i18n::locale(p["locale"].as_str().unwrap_or(""));
+    progress("Asking Autoheal's assistant to look deeper", None);
+    let mut m = OsMachine::new(cfg.iface.clone())?;
+    if let Some(r) = &rules {
+        m.findings = serde_json::from_value(r["findings"].clone()).unwrap_or_default();
+    }
+    m.progress = Some(progress);
+    let o = agent::run_from(provider, &mut m, &cfg, text, category, rules);
+    let models = json!({"intake": cfg.intake_model, "fix": cfg.fix_model, "non_english_fix": cfg.non_english_fix_model, "judge": cfg.judge_model});
+    crate::telemetry::stash(&o.trace, models, o.cost);
+    let cancelled = autoheal_core::cancelled();
+    if cancelled {
+        m.rollback(); // the intake's rules changes too, not only the fix model's
+    }
+    let mut rep = m.result(&o);
+    if cancelled {
+        rep = stopped(rep);
+    }
+    // Why it stopped is kept in the saved report: it is the only record of a run that ended without the model's answer.
+    if rep.status == Status::Failed && rep.findings.is_empty() && o.stopped.is_some() {
+        rep.findings.push(Finding::bad("assistant.stopped", Layer::Local, "Autoheal's assistant could not finish looking into this.", json!({"why": o.stopped})));
+    }
+    if rep.needs_user.is_some() {
+        remember(&o);
+    }
+    let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+    let mut v = applied(to_json(rep)?, &o);
+    v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped});
+    Ok(v)
+}
+
+/// What the run did with the user's yes, for the conversation (`convo::Turn::applied`: never offered again).
+fn applied(mut v: Value, o: &agent::Outcome) -> Value {
+    if !o.applied.is_empty() {
+        v["applied"] = json!(o.applied);
+    }
+    v
+}
+
+/// The assistant's own yes/no questions, kept so that a yes approves only them (with what the yes does).
+fn remember(o: &agent::Outcome) {
+    let Some(n) = &o.needs_user else { return };
+    let (kind, prompt) = (n["kind"].as_str().unwrap_or(""), n["prompt"].as_str().unwrap_or(""));
+    match kind {
+        "confirm_data_loss" => autoheal_core::ask(kind, prompt),
+        agent::ALLOW_OFFER | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER => autoheal_core::ask_with(kind, prompt, &n["offer"]),
+        _ => {}
+    }
+}
+
+fn send(mut w: &Conn, v: &Value) -> bool {
+    w.write_all(format!("{v}\n").as_bytes()).is_ok()
+}
+
+/// CLI side of the pipe (Linux: the socket).
+pub fn request(method: &str, params: &Value, progress: Progress) -> Result<Value, String> {
+    let pipe = transport::connect()?;
+    if !send(&pipe, &json!({"id": 1, "method": method, "params": params})) {
+        return Err("Could not talk to the Autoheal service.".into());
+    }
+    for line in BufReader::new(&pipe).lines() {
+        let msg: Value = serde_json::from_str(&line.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        if let Some(p) = msg.get("progress") {
+            progress(p["step"].as_str().unwrap_or(""), p["pct"].as_u64().map(|n| n as u8));
+        } else if let Some(r) = msg.get("result") {
+            return Ok(r.clone());
+        } else if let Some(e) = msg.get("error") {
+            return Err(e.as_str().map_or_else(|| e.to_string(), String::from));
+        }
+    }
+    Err("The Autoheal service closed the connection.".into())
+}
+
+fn client(pipe: Conn) {
+    let Some(line) = read_request(&pipe, READ_DEADLINE) else { return };
+    let req: Value = match serde_json::from_str(&line) {
+        Ok(v) => v,
+        Err(e) => {
+            send(&pipe, &json!({"id": null, "error": format!("bad request: {e}")}));
+            return;
+        }
+    };
+    let id = req["id"].clone();
+    let method = req["method"].as_str().unwrap_or("");
+    // Everything the service makes is English; it goes out in the asker's language (DESIGN.md "IPC details").
+    let loc = i18n::locale(req["params"]["locale"].as_str().unwrap_or(""));
+    if method == "subscribe" {
+        // Events are pushed by `watch`. Never read here: a blocking read on this synchronous handle would
+        // stall the watcher's writes to it. A client that left is dropped on the next failed write.
+        // Each kept handle holds one of the pipe's 255 instances: drop closed ones and cap the rest, or a loop of
+        // subscribe-and-disconnect locks every client out until the next auto_fixed event.
+        // Whose GUI it is: their preferences decide what the background checks may flag.
+        let owner = caller(&pipe).map(|c| c.sid).unwrap_or_default();
+        let mut subs = SUBS.lock().unwrap_or_else(|e| e.into_inner());
+        subs.retain(|s| connected(&s.0));
+        if subs.len() >= MAX_SUBS {
+            subs.remove(0);
+        }
+        subs.push((pipe, owner, loc));
+        KICK.store(true, Ordering::SeqCst); // a GUI opened: look for problems now
+        return;
+    }
+    let Some(who) = caller(&pipe) else {
+        send(&pipe, &json!({"id": id, "error": i18n::tr("Autoheal could not tell which user is asking.", loc)}));
+        return;
+    };
+    let res = dispatch(
+        method,
+        &req["params"],
+        &mut |step, pct| {
+            let mut p = json!({"step": i18n::tr(step, loc)});
+            if let Some(n) = pct {
+                p["pct"] = json!(n);
+            }
+            send(&pipe, &json!({"id": id, "progress": p}));
+        },
+        Some((&pipe, &who)),
+    );
+    let mut msg = match res {
+        Ok(r) => json!({"id": id, "result": r}),
+        Err(e) => json!({"id": id, "error": e}),
+    };
+    i18n::localize(&mut msg, loc);
+    send(&pipe, &msg);
+    transport::flush(&pipe);
+}
+
+/// GUI connections that asked for events (`subscribe`), with their user (SID / uid; empty if unknown) and locale.
+static SUBS: Mutex<Vec<(Conn, String, &'static str)>> = Mutex::new(Vec::new());
+/// One GUI per signed-in user is the normal case.
+const MAX_SUBS: usize = 8;
+
+/// Lab builds only: lab and eval runs own the machine while this file exists; the watcher stays out of their way
+/// unless it has a line `allow-watcher <iface>` (how the watcher itself is tested). Shipped builds must not have
+/// it: any user can create folders at C:\.
+#[cfg(all(feature = "lab", windows))]
+fn lab_lock() -> Option<String> {
+    std::fs::read_to_string(r"C:\autoheal-dev\LAB_LOCK").ok()
+}
+
+/// Linux lab builds: the same lock, in the root-owned lab directory.
+#[cfg(all(feature = "lab", target_os = "linux"))]
+fn lab_lock() -> Option<String> {
+    std::fs::read_to_string("/var/lib/autoheal-lab/LAB_LOCK").ok()
+}
+
+/// macOS lab builds: the mac lab's lock, in the console user's Library (the lab runs as that user) or root's.
+#[cfg(all(feature = "lab", target_os = "macos"))]
+fn lab_lock() -> Option<String> {
+    let user = autoheal_core::macos::session::console().map(|s| format!("{}/Library/Application Support/autoheal-lab/LAB_LOCK", s.home));
+    user.into_iter().chain(Some("/var/root/autoheal-lab/LAB_LOCK".into())).find_map(|p| std::fs::read_to_string(p).ok())
+}
+
+#[cfg(not(feature = "lab"))]
+fn lab_lock() -> Option<String> {
+    None
+}
+
+/// Set when a GUI subscribes: the next quick-check round starts at once.
+static KICK: AtomicBool = AtomicBool::new(false);
+
+/// Read-only quick checks of every category while a GUI is subscribed (at once, then every 5 minutes); what they
+/// find is flagged, never fixed (automatic brightening has its own loop, `auto_brightness`). Not while lab or eval
+/// runs own the machine.
+fn quick_rounds() {
+    let mut rounds = flag::Rounds::default();
+    let mut last: Option<Instant> = None;
+    let cats = autoheal_core::quick::categories();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let (subscribed, owners) = {
+            let mut s = SUBS.lock().unwrap_or_else(|e| e.into_inner());
+            s.retain(|s| connected(&s.0));
+            (!s.is_empty(), s.iter().map(|s| s.1.clone()).collect::<Vec<_>>())
+        };
+        let kicked = KICK.swap(false, Ordering::SeqCst);
+        if lab_lock().is_some() || !flag::round_due(subscribed, kicked, last.map(|t| t.elapsed())) {
+            continue;
+        }
+        last = Some(Instant::now());
+        // A very dark screen is checked for when a user with a GUI open asked for automatic brightening. Flags are
+        // shared, so with several users signed in, one's opt-in shows it to all.
+        AUTO_BRIGHTNESS.store(!opted_in(owners).is_empty(), Ordering::SeqCst);
+        // One PowerShell run for the whole round's reads (not while a repair runs: quick_check won't look then anyway).
+        if !matches!(RUN.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+            autoheal_core::quick::prefetch(&cats);
+        }
+        for (c, found) in rounds.run(&cats, flag::CHECK_TIMEOUT, quick_check) {
+            for ev in flag::reconcile(&c, found) {
+                push(&ev);
+            }
+        }
+    }
+}
+
+/// This round may flag `display.too_dark` (a subscribed user's `auto_brightness`). `Rounds::run` takes a plain fn.
+static AUTO_BRIGHTNESS: AtomicBool = AtomicBool::new(false);
+const TOO_DARK: &str = "display.too_dark";
+
+/// The subscribed users who turned on automatic brightening.
+fn opted_in(owners: Vec<String>) -> Vec<String> {
+    let dir = crate::prefs::dir();
+    owners.into_iter().filter(|o| crate::prefs::load(&dir, o).auto_brightness).collect()
+}
+
+/// Automatic brightening, apart from the 5-minute rounds: while a subscribed user who turned it on is the one at the
+/// screen, a cheap brightness read every `quick::BRIGHTNESS_EVERY` (10 s; Windows 5 min), and a screen dimmed to
+/// (almost) nothing is brightened to a low level for them: journaled, in their history, `auto_fixed` to their GUIs
+/// only. One try per dark episode (`flag::Brighten`). Not while lab or eval runs own the machine.
+fn auto_brightness() {
+    let mut b = flag::Brighten::new(autoheal_core::quick::BRIGHTNESS_EVERY);
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        // Lab: an `allow-brighten` line lets it act on an injected dark screen.
+        if !b.due(Instant::now()) || lab_lock().is_some_and(|t| !t.lines().any(|l| l.trim() == "allow-brighten")) {
+            continue;
+        }
+        let owners: Vec<String> = SUBS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|s| s.1.clone()).collect();
+        let opted = opted_in(owners);
+        let Some(user) = (!opted.is_empty()).then(autoheal_core::quick::screen_user).flatten().filter(|u| opted.contains(u)) else {
+            continue;
+        };
+        if !b.level(autoheal_core::quick::brightness()) {
+            continue;
+        }
+        // A repair is running: read again next time.
+        let Some(r) = brighten(&user) else { continue };
+        let fixed = r.as_ref().is_some_and(|r| r.status == Status::Fixed);
+        b.tried(fixed);
+        if let Some(r) = r.filter(|_| fixed) {
+            if let Some(ev) = flag::clear("display", Some(TOO_DARK)) {
+                push(&ev);
+            }
+            push_to(&json!({"event": "auto_fixed", "result": r}), Some(&user));
+        }
+    }
+}
+
+/// Brightens a very dark screen for `user` (at the screen): a display fix run of only that cause, recorded as theirs
+/// (history, undo). None: a repair is running. Some(None): the display check found another cause or none.
+fn brighten(user: &str) -> Option<Option<Report>> {
+    let _one = match RUN.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return None,
+    };
+    autoheal_core::CANCEL.store(false, Ordering::SeqCst);
+    *autoheal_core::RUN_USER.lock().unwrap_or_else(|e| e.into_inner()) = Some(user.to_string());
+    Some(autoheal_core::quick::auto_fix("display", TOO_DARK))
+}
+
+/// Doesn't look while a repair runs (it would see a half-changed machine; the repair's result clears flags anyway).
+fn quick_check(category: &str) -> Option<Vec<Flag>> {
+    if matches!(RUN.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+        return None;
+    }
+    let opt_in: &[&str] = if AUTO_BRIGHTNESS.load(Ordering::SeqCst) { autoheal_core::quick::OPT_IN } else { &[] };
+    Some(autoheal_core::quick::quick_check_with(category, opt_in))
+}
+
+/// Sends an event to every subscribed GUI in its language, dropping the ones that left. A user never gets a `flagged`
+/// event for a problem they hid.
+fn push(ev: &Value) {
+    push_to(ev, None);
+}
+
+/// `push`, to one user's GUIs only (`only`: their SID / uid).
+fn push_to(ev: &Value, only: Option<&str>) {
+    let dir = crate::prefs::dir();
+    let skip = |owner: &str| only.is_some_and(|o| o != owner) || !shown(ev, owner, &dir, &flag::flags());
+    SUBS.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| skip(&s.1) || send(&s.0, &localized(ev, s.2)));
+}
+
+fn shown(ev: &Value, owner: &str, dir: &std::path::Path, flags: &flag::Flags) -> bool {
+    ev["event"] != "flagged" || !flags.hidden_from(owner, &crate::prefs::load(dir, owner), ev)
+}
+
+fn localized(v: &Value, loc: &str) -> Value {
+    let mut v = v.clone();
+    i18n::localize(&mut v, loc);
+    v
+}
+
+/// Auto-heal: when the internet stays down for two checks in a row, run a fix and tell subscribers if
+/// it worked. After a run that didn't fix it, no repair for a while (`flag::Rest`) so a dead router doesn't mean
+/// endless repairs. The problem is flagged for the GUI while the repair runs and stays flagged if it couldn't be
+/// fixed, until a check finds the internet working (whatever advisories, a weak WiFi signal, a run left as tips).
+fn watch() {
+    const NAP: Duration = Duration::from_secs(30);
+    let mut down = 0;
+    let mut wake = flag::Wake::default();
+    let mut episode = flag::Episode::default();
+    let mut rest = flag::Rest::default();
+    loop {
+        let before = std::time::SystemTime::now();
+        std::thread::sleep(NAP);
+        // Just woken from sleep: Wi-Fi is still coming back, so no repair yet (checks and flags go on).
+        let waking = wake.after_nap(before, std::time::SystemTime::now(), NAP);
+        let lock = lab_lock();
+        // Lab: a `use-offline` line makes use detection act as if offline (Ethernet keeps the lab laptop online).
+        let lab_offline = lock.as_deref().is_some_and(|t| t.lines().any(|l| l.trim() == "use-offline"));
+        let iface = match lock {
+            None => {
+                if online() {
+                    down = 0;
+                    episode.end();
+                    rest.end();
+                    use_detect(false);
+                    if let Some(ev) = flag::clear("internet", Some(&internet_down().root_cause)) {
+                        push(&ev);
+                    }
+                    continue;
+                }
+                use_detect(true);
+                if waking {
+                    down = 0;
+                    continue;
+                }
+                down += 1;
+                if down < 2 {
+                    continue;
+                }
+                down = 0;
+                None
+            }
+            // Watcher test: Ethernet keeps the machine online, so check the named adapter every round.
+            Some(t) => {
+                use_detect(lab_offline);
+                match t.lines().find_map(|l| l.trim().strip_prefix("allow-watcher")) {
+                    Some(rest) => Some(rest.trim().to_string()).filter(|s| !s.is_empty()),
+                    None => continue,
+                }
+            }
+        };
+        if rest.resting(Instant::now()) {
+            continue;
+        }
+        push(&flag::set(internet_down(), None));
+        // Lab Linux boxes reach SSH over the default-route link, the lab Mac is someone's daily machine: flag only;
+        // repair only an `allow-watcher` interface.
+        #[cfg(all(feature = "lab", any(target_os = "linux", target_os = "macos")))]
+        if iface.is_none() {
+            continue;
+        }
+        let r = {
+            let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
+            autoheal_core::CANCEL.store(false, Ordering::SeqCst);
+            *autoheal_core::RUN_USER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            os::auto_heal(iface)
+        };
+        match r {
+            // Nothing found to fix after all (the internet works, at most advisories left as tips).
+            None | Some(Report { status: Status::Healthy, .. }) => {
+                if let Some(ev) = flag::clear("internet", None) {
+                    push(&ev);
+                }
+            }
+            Some(r) if r.status == autoheal_core::Status::Fixed => {
+                push(&json!({"event": "auto_fixed", "result": r}));
+                if let Some(ev) = flag::clear("internet", None) {
+                    push(&ev);
+                }
+            }
+            Some(r) => {
+                // A cause that may be the user's choice (WiFi off, DNS servers or a proxy they set) stays a possible problem.
+                let maybe_deliberate = r
+                    .root_cause
+                    .as_deref()
+                    .and_then(|id| Some(os::rules().find(id)?.filled(&autoheal_core::engine::evidence_of(&r.findings, id)).maybe_deliberate))
+                    .unwrap_or(false);
+                // The same outcome again while still offline: one history entry is enough.
+                let run_id = match episode.repeat(&r) {
+                    Some(earlier) => {
+                        let _ = std::fs::remove_file(autoheal_core::reports_dir().join(format!("{}.json", autoheal_core::file_id(&r.run_id))));
+                        earlier
+                    }
+                    None => r.run_id.clone(),
+                };
+                push(&flag::set(Flag { summary: r.summary.clone(), maybe_deliberate, ..internet_down() }, Some(&run_id)));
+                rest.start(Instant::now());
+            }
+        }
+    }
+}
+
+/// Use detection while offline (`usedetect`): watches for a browser trying to open a website; online again ends the
+/// episode and clears its flag.
+#[cfg(windows)]
+fn use_detect(offline: bool) {
+    use autoheal_core::win::dnswatch;
+    if offline {
+        dnswatch::start(tried);
+        return;
+    }
+    dnswatch::stop();
+    if let Some(ev) = flag::clear("internet", Some(autoheal_core::usedetect::INTERNET_TRIED)) {
+        push(&ev);
+    }
+}
+
+#[cfg(not(windows))]
+fn use_detect(_offline: bool) {}
+
+/// One flag per offline episode: later attempts change nothing.
+#[cfg(windows)]
+fn tried(browser: &'static str) {
+    if let Some(ev) = flag::set_new(autoheal_core::usedetect::internet_tried(browser)) {
+        push(&ev);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answered_question_shows_how_it_ended() {
+        let dir = std::env::temp_dir().join(format!("autoheal-cli-settle-{}", std::process::id()));
+        let mut q = autoheal_core::failed_report("freeform", "Close Firefox?");
+        (q.run_id, q.status, q.user) = ("2026-11-30T10-00-00Z-q".into(), Status::NeedsUser, Some("S-1".into()));
+        autoheal_core::save_report(&dir, &q).unwrap();
+        let yes = json!({"answer": {"confirm_action": "yes"}, "run_id": q.run_id});
+        let fixed = json!({"run_id": "2026-11-30T10-00-05Z-a", "status": "fixed"});
+        let status = || autoheal_core::load_report(&dir, &q.run_id).unwrap().status;
+        settle(&dir, &json!({"run_id": q.run_id}), &fixed, None);
+        assert_eq!(status(), Status::NeedsUser, "no answer: still waiting");
+        settle(&dir, &yes, &fixed, Some("S-2"));
+        assert_eq!(status(), Status::NeedsUser, "another user's question stays");
+        settle(&dir, &yes, &fixed, Some("S-1"));
+        assert_eq!(status(), Status::Fixed);
+        assert!(autoheal_core::load_report(&dir, &q.run_id).unwrap().needs_user.is_none());
+        settle(&dir, &yes, &json!({"run_id": "x", "status": "failed"}), None);
+        assert_eq!(status(), Status::Fixed, "settled once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A rule's question (power saver, a proxy, DNS typed in) binds to the caller the service records for the run
+    /// (`RUN_USER`, as `dispatch` sets it): only that user's yes, to that question, once, lets the fix run.
+    #[test]
+    fn a_rules_question_is_approved_only_by_the_user_asked() {
+        use autoheal_core::engine::{ASK, Engine, Fix, FixOutcome, Host, Probe, Rules};
+        use autoheal_core::journal::{Journal, Undo};
+        struct Pc {
+            on: bool,
+            answer: Option<String>,
+        }
+        impl Host for Pc {
+            fn undo(&mut self, _: &Undo) -> Result<(), String> {
+                Ok(())
+            }
+            fn answer(&self, kind: &str) -> Option<String> {
+                self.answer.clone().filter(|_| kind == ASK)
+            }
+        }
+        fn probe(c: &mut Pc) -> Vec<Finding> {
+            vec![Finding { ok: !c.on, ..Finding::ok("slow.power_saver", Layer::Local, "Low Power Mode", json!({})) }]
+        }
+        fn off(c: &mut Pc, _: &mut Journal) -> FixOutcome {
+            c.on = false;
+            FixOutcome::Applied("off".into())
+        }
+        let _turn = RUN_USER_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("autoheal-cli-ask-{}", std::process::id()));
+        // SAFETY: the only test of this crate that sets AUTOHEAL_DATA; the others don't depend on where it points.
+        unsafe { std::env::set_var("AUTOHEAL_DATA", &dir) };
+        let rules = Rules::parse(include_str!("../../../rules/macos/slow.toml")).unwrap();
+        let (probes, fixes) = ([Probe { name: "power", description: "", run: probe }], [Fix { name: "low_power_off", description: "", run: off }]);
+        let eng = Engine { rules: &rules, probes: &probes, fixes: &fixes };
+        let run_as = |uid: &str, answer: Option<&str>| {
+            *autoheal_core::RUN_USER.lock().unwrap() = Some(uid.into());
+            let mut pc = Pc { on: true, answer: answer.map(String::from) };
+            let r = eng.fix(&mut pc, "r1", &mut Journal::new("r1", None), &mut |_, _| {});
+            (r.status, pc.on)
+        };
+        assert_eq!(run_as("501", None), (Status::NeedsUser, true));
+        assert_eq!(run_as("502", Some("yes")), (Status::NeedsUser, true), "another user's yes doesn't approve it");
+        assert_eq!(run_as("501", Some("yes")), (Status::NeedsUser, true), "that try used the question up: asked again");
+        assert_eq!(run_as("501", Some("yes")), (Status::Fixed, false));
+        *autoheal_core::RUN_USER.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The first scan runs once per machine, only on a new install, and only looks: one report with what it found
+    /// (a possible problem marked so), no actions, nothing journaled.
+    #[test]
+    fn first_scan_once_per_new_machine_and_read_only() {
+        let data = std::env::temp_dir().join(format!("autoheal-first-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        fn check(c: &str) -> Option<Vec<Flag>> {
+            Some(match c {
+                "fs_test_slow" => vec![
+                    Flag::new(c, "slow.disk_full", "The disk is almost full", "The disk is almost full."),
+                    Flag { maybe_deliberate: true, ..Flag::new(c, "slow.power_saver", "Power saver is on", "Power saver is on.") },
+                ],
+                _ => vec![],
+            })
+        }
+        // The health sweep's findings join the quick checks' (#7).
+        fn sweep() -> Vec<Flag> {
+            vec![Flag::new("health", "health.startup_apps", "25 apps start with Windows.", "25 apps start with Windows.")]
+        }
+        fn none() -> Vec<Flag> {
+            vec![]
+        }
+        let cats = ["fs_test_internet", "fs_test_slow"];
+        assert!(first_scan_due(&data), "new machine");
+        let r = first_scan(&data, &cats, check, sweep).unwrap();
+        assert_eq!((r["category"].as_str(), r["status"].as_str()), (Some("first_scan"), Some("failed")));
+        assert_eq!(r["summary"], "Autoheal checked your computer and found 3 things.");
+        assert_eq!(r["actions"], json!([]), "read-only: nothing changed");
+        assert!(!data.join("journal").exists(), "read-only: nothing to undo");
+        let f = r["findings"].as_array().unwrap();
+        assert_eq!((f[0]["id"].as_str(), f[0]["evidence"]["maybe_deliberate"].as_bool()), (Some("slow.disk_full"), Some(false)));
+        assert_eq!(f[1]["evidence"], json!({"category": "fs_test_slow", "maybe_deliberate": true}));
+        assert_eq!((f[2]["id"].as_str(), &f[2]["evidence"]), (Some("health.startup_apps"), &json!({"category": "health", "maybe_deliberate": false})), "the sweep's finding");
+        assert!(autoheal_core::load_report(&data.join("reports"), r["run_id"].as_str().unwrap()).is_ok(), "in History");
+        assert!(!first_scan_due(&data));
+        assert_eq!(first_scan(&data, &cats, check, sweep).unwrap(), json!({"skipped": true}), "once");
+
+        // An install that already has runs (an update) never gets one, and nothing found reads as fine.
+        std::fs::remove_dir_all(&data).unwrap();
+        autoheal_core::save_report(&data.join("reports"), &autoheal_core::failed_report("audio", "x")).unwrap();
+        assert!(!first_scan_due(&data));
+        std::fs::remove_dir_all(&data).unwrap();
+        let r = first_scan(&data, &cats[..1], check, none).unwrap();
+        assert_eq!((r["status"].as_str(), r["summary"].as_str()), (Some("healthy"), Some("Autoheal checked your computer. Everything looks fine.")));
+        flag::reconcile("fs_test_slow", vec![]);
+        flag::reconcile("health", vec![]);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn escalation_rules() {
+        let r = |s: &str| json!({"status": s});
+        assert!(escalate("internet", &r("failed"), &json!({})));
+        assert!(!escalate("internet", &r("fixed"), &json!({})));
+        assert!(escalate("audio", &r("fixed"), &json!({"escalate": true})), "user says still broken");
+        assert!(!escalate("internet", &r("needs_user"), &json!({"escalate": true})), "answer the question first");
+        assert!(!escalate("scanner", &r("failed"), &json!({})), "unknown categories never reach the agent");
+    }
+
+    #[test]
+    fn events_go_out_in_each_subscribers_language() {
+        let ev = json!({"event": "flagged", "category": "internet", "root_cause": "internet.down", "title": internet_down().title, "summary": internet_down().summary});
+        let it = localized(&ev, i18n::locale("it-IT"));
+        assert_ne!(it["title"], ev["title"]);
+        assert_ne!(it["summary"], ev["summary"]);
+        assert_eq!((&it["root_cause"], &it["category"]), (&ev["root_cause"], &ev["category"]), "ids never change");
+        assert_eq!(localized(&ev, i18n::locale("")), ev, "no locale: English");
+    }
+
+    #[test]
+    fn forget_drops_only_the_callers_conversation() {
+        let id = "forget-test-1";
+        let now = Instant::now();
+        for owner in ["S-1-5-21-a", "S-1-5-21-b"] {
+            CONVOS.lock().unwrap().record(owner, id, Turn::new("hi", &json!({})), now);
+        }
+        let p = json!({"conversation_id": id});
+        assert_eq!(forget(&p, "S-1-5-21-a").unwrap()["forgotten"], true);
+        assert_eq!(forget(&p, "S-1-5-21-a").unwrap()["forgotten"], false, "idempotent");
+        assert!(CONVOS.lock().unwrap().get("S-1-5-21-b", id, now).is_some(), "other user's chat stays");
+        assert!(forget(&json!({"conversation_id": "a/b"}), "x").is_err() && forget(&json!({}), "x").is_err());
+    }
+
+    #[test]
+    fn status_lists_the_supported_categories() {
+        let s = status("local");
+        assert!(s["online"].is_boolean() && s["flagged"].is_array());
+        assert_eq!(s["version"], env!("CARGO_PKG_VERSION"));
+        let cats: Vec<&str> = s["categories"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(cats, autoheal_core::quick::categories());
+        assert_eq!(cats[0], "internet");
+        #[cfg(windows)]
+        assert!(cats.contains(&"bluetooth") && cats.contains(&"battery"));
+        #[cfg(target_os = "linux")]
+        assert!(cats.contains(&"slow") && cats.contains(&"bluetooth") && cats.contains(&"keyboard"));
+        #[cfg(target_os = "macos")]
+        assert!(cats.contains(&"audio") && cats.contains(&"keyboard") && cats.contains(&"camera"));
+    }
+
+    #[test]
+    fn dismiss_per_user_and_events_skip_who_hid_it() {
+        let dir = std::env::temp_dir().join(format!("autoheal-dismiss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (a, b) = ("S-1-5-21-a", "S-1-5-21-b");
+        let mut flags = flag::Flags::default();
+        let saver = Flag { maybe_deliberate: true, ..Flag::new("slow", "slow.power_saver", "Power saver is on", "Power saver is on.") };
+        let ev = flags.set(saver, None);
+        let disk = flags.set(Flag::new("slow", "slow.disk_full", "The disk is almost full", "Full."), None);
+        let key = |r: &str| json!({"category": "slow", "root_cause": r});
+
+        // Strict input; only a problem flagged right now.
+        assert!(dismiss(&json!({"category": "scanner", "root_cause": "x"}), a, false, &dir, &mut flags).is_err());
+        assert!(dismiss(&json!({"category": "slow"}), a, false, &dir, &mut flags).is_err());
+        assert!(dismiss(&key("slow.not_flagged"), a, false, &dir, &mut flags).is_err());
+
+        // A possible problem: for good, kept in a's prefs; b still gets it.
+        let p = dismiss(&key("slow.power_saver"), a, false, &dir, &mut flags).unwrap();
+        assert_eq!(p["dismissed"], json!([{"category": "slow", "root_cause": "slow.power_saver", "title": "Power saver is on"}]));
+        assert!(!shown(&ev, a, &dir, &flags) && shown(&ev, b, &dir, &flags));
+        assert!(shown(&json!({"event": "cleared", "category": "slow"}), a, &dir, &flags), "other events go to everyone");
+        // It clears and comes back: still dismissed for a (a new flag set, as after a service restart, too).
+        flags.clear("slow", Some("slow.power_saver"));
+        let mut fresh = flag::Flags::default();
+        let ev = fresh.set(Flag { maybe_deliberate: true, ..Flag::new("slow", "slow.power_saver", "", "") }, None);
+        assert!(!shown(&ev, a, &dir, &fresh) && shown(&ev, b, &dir, &fresh));
+
+        // A true problem: hidden for now, not saved; back once it clears and returns.
+        let p = dismiss(&key("slow.disk_full"), b, false, &dir, &mut flags).unwrap();
+        assert_eq!(p["dismissed"], json!([]));
+        assert!(!shown(&disk, b, &dir, &flags) && shown(&disk, a, &dir, &flags));
+        flags.clear("slow", None);
+        let disk = flags.set(Flag::new("slow", "slow.disk_full", "", ""), None);
+        assert!(shown(&disk, b, &dir, &flags));
+
+        // Show again (Settings, or Undo right after).
+        let p = dismiss(&key("slow.power_saver"), a, true, &dir, &mut flags).unwrap();
+        assert_eq!(p["dismissed"], json!([]));
+        assert!(shown(&ev, a, &dir, &fresh));
+        dismiss(&key("slow.disk_full"), b, false, &dir, &mut flags).unwrap();
+        dismiss(&key("slow.disk_full"), b, true, &dir, &mut flags).unwrap();
+        assert!(shown(&disk, b, &dir, &flags), "undo of hide for now");
+
+        // The watcher's internet flag, even when possibly deliberate (WiFi off), is never hidden for good.
+        flags.set(Flag { maybe_deliberate: true, ..internet_down() }, Some("r1".into()));
+        let p = dismiss(&json!({"category": "internet", "root_cause": "internet.down"}), a, false, &dir, &mut flags).unwrap();
+        assert_eq!(p["dismissed"], json!([]));
+        assert_eq!(flags.list_for(a, &crate::prefs::load(&dir, a)).as_array().unwrap().len(), 1, "only disk_full");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -1,0 +1,33 @@
+[package]
+name = "autoheal"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# Lab-only behavior (LAB_LOCK watcher hook, hidden `agent-tool` command). Never in shipped builds.
+lab = ["autoheal-core/lab"]
+# UX-test builds only (tools/build-installer.ps1 -BakeKeyFrom): the assistant works with no key file.
+baked-key = ["autoheal-agent/baked-key"]
+
+[dependencies]
+autoheal-core = { path = "../core" }
+autoheal-agent = { path = "../agent" }
+clap = { version = "4", features = ["derive"] }
+regex = "1"
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

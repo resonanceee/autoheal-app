@@ -1,0 +1,767 @@
+// Fake engine for demos and UI work. Pick a scenario with ?scenario=<name> (and ?offline, ?stepMs=),
+// VITE_AUTOHEAL_SCENARIO / VITE_AUTOHEAL_OFFLINE=1, or the dev panel at the bottom of the window.
+// Every scenario has content for every category; confirm_* scenarios are Slow-computer questions.
+import type { Action, Finding, Flag, Found, Known, NeedsUser, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverSearch, Result, RunParams, ServiceEvent, Status } from "./api";
+import { lang } from "./strings.svelte";
+import { demoRecover } from "./demo-content";
+
+// A healthy result as the service sends it (rules/macos/bluetooth.toml `healthy` + `healthy_tips`, translated by the
+// service: English and German here), whatever the category.
+const healthy = {
+  en: {
+    summary: "Bluetooth is on and working",
+    tips: [
+      "Switch the headphones, earbuds or speaker off and on again, and make sure they are charged.",
+      "Click the {ui:control_center} Control Center icon in the menu bar, click {ui:bluetooth} Bluetooth and choose your headphones or speaker.",
+      "If your headphones or speaker connect but there is no sound, open {ui:settings} System Settings, then {ui:sound} Sound, and choose them under Output.",
+    ],
+  },
+  de: {
+    summary: "Bluetooth ist eingeschaltet und funktioniert",
+    tips: [
+      "Schalten Sie Kopfhörer, Ohrhörer oder Lautsprecher aus und wieder ein, und achten Sie darauf, dass sie geladen sind.",
+      "Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum, dann auf {ui:bluetooth} „Bluetooth“, und wählen Sie Ihre Kopfhörer oder Ihren Lautsprecher aus.",
+      "Wenn Ihre Kopfhörer oder Ihr Lautsprecher verbunden sind, aber kein Ton kommt, öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:sound} „Ton“, und wählen Sie sie unter „Ausgabe“.",
+    ],
+  },
+};
+
+export const scenarios = [
+  "fixed", "healthy", "not_your_fault", "needs_user", "confirm_empty_recycle_bin", "confirm_close_app",
+  "needs_reboot", "failed", "agent_long", "agent_offline", "service_down",
+  // Internet: WiFi switched back on, but the internet still doesn't answer after the wait (never "not your computer").
+  "still_down",
+  // Ask Autoheal: the assistant couldn't solve it (battery); home stays OK, chat and history show it neutrally.
+  "agent_failed",
+  // The assistant found nothing wrong (any button, or Ask Autoheal): a few sentences and its steps as tips.
+  "agent_healthy",
+  // The service flagged problems in the background: a main row turns yellow in place, any other category gets a
+  // temporary row on top (spawned_*); fixing one clears its category's flags.
+  "flagged_internet", "flagged_slow", "flagged_audio", "flagged_printer", "flagged_pointer", "flagged_bluetooth",
+  "flagged_two", "spawned_camera", "spawned_three", "spawned_more",
+  // spawned_three, then the service clears one problem every few seconds.
+  "flagged_clearing",
+  // Ask Autoheal: "Nobody can see me on the google meet call", then a follow-up ("I already pressed block") that
+  // continues the same conversation instead of starting over.
+  "chat_followup",
+  // macOS pointer.bt_disconnected: a run that ends with steps only the user can do (no question), any category.
+  "bt_disconnected",
+  // Printer (Windows rules, English and Italian). printer_choose: two real printers and the default works: healthy,
+  // with "Use a different printer", which asks "Which printer do you want to use?". printer_off: the default is
+  // switched off, so the other one is offered straight away. Answered: that printer is made the default (fixed).
+  "printer_choose", "printer_off",
+] as const;
+export type Scenario = (typeof scenarios)[number];
+
+const q = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+export const settings = {
+  scenario: (q.get("scenario") ?? import.meta.env.VITE_AUTOHEAL_SCENARIO ?? "fixed") as Scenario,
+  online: !(q.has("offline") || import.meta.env.VITE_AUTOHEAL_OFFLINE === "1"),
+  stepMs: Number(q.get("stepMs") ?? 900),
+  /** `?assistant=not_set_up|offline`: why the assistant can't run, as the service says it (with `?offline`). */
+  assistant: q.get("assistant") ?? undefined,
+  /** Website demo (lib/Demo.svelte): resolves when it may go on (paused while the visitor looks). */
+  gate: undefined as (() => Promise<void>) | undefined,
+};
+/** Website demo: what the service has already noticed when the page opens. */
+export const noticed: Flag[] = [];
+/** Website demo: its own runs by category (progress lines and result, in the page's language and OS). */
+export const scripted = new Map<string, { steps: string[]; result: Omit<Result, "run_id"> }>();
+const demo = import.meta.env.VITE_AUTOHEAL_DEMO === "1";
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const runId = (ago = 0) => new Date(Date.now() - ago).toISOString().slice(0, 19) + "Z-" + Math.random().toString(16).slice(2, 6);
+const ok = (id: string, summary: string, layer = "local"): Finding => ({ id, layer, ok: true, summary });
+const bad = (id: string, summary: string, layer = "local"): Finding => ({ id, layer, ok: false, summary });
+// A check that failed before the run and passes after it (the engine's after-state, rule's `resolved` line).
+const resolved = (id: string, summary: string, layer = "local"): Finding => ({ id, layer, ok: true, before_ok: false, summary });
+const wifiOk = [
+  ok("wlan.connected", "Connected to WiFi.", "association"), ok("ip.ok", "This computer has a network address.", "ip"),
+  ok("ip.gateway", "The router answers.", "ip"), ok("dns.ok", "Website names can be looked up.", "dns"),
+];
+const act = (fix: string, summary: string, status: Action["status"] = "applied"): Action => ({ fix, status, summary, journal_id: fix + "-1" });
+const router = [
+  "Unplug the router (the box with the blinking lights) from the wall socket.",
+  "Wait 30 seconds.",
+  "Plug it back in and wait about 2 minutes, until the lights stop blinking.",
+  "Come back here and press “Check again”.",
+];
+
+const steps: Record<Known, string[]> = {
+  internet: ["Checking that WiFi is switched on", "Looking for your WiFi network", "Checking the connection to your router", "Checking that websites can be found", "Testing the internet connection"],
+  slow: ["Checking what's using the computer", "Checking free disk space", "Looking for programs that start by themselves", "Checking for stuck updates"],
+  audio: ["Finding your speakers and microphone", "Checking volume and mute", "Checking which microphone your call app uses", "Testing the microphone"],
+  printer: ["Looking for your printer", "Checking the print queue", "Checking the printer connection", "Sending a test page"],
+  pointer: ["Looking for the touchpad", "Checking it is switched on", "Checking the touchpad setting", "Checking for a connected mouse"],
+  bluetooth: ["Looking for the Bluetooth hardware", "Checking the Bluetooth service", "Checking Bluetooth is switched on"],
+  freeform: ["Reading your description", "Checking the most likely causes", "Testing the fix"],
+};
+// An AI run: many steps, no percentage, minutes long.
+const agentSteps = [
+  "Reading your description", "Running the usual checks", "Looking at the email app's settings", "Checking the date and time",
+  "Checking the connection to the mail server", "Looking at recent changes on this computer", "Thinking about what else could cause this",
+  "Trying a likely fix", "Checking whether that helped", "Undoing it, because it didn't help", "Trying another approach",
+  "Checking the security software", "Checking whether that helped", "Putting everything back the way it was", "Writing up what was checked",
+];
+
+/** `after`: findings once a question was answered yes (default: the fine ones). */
+interface Content { summary: string; findings: Finding[]; actions?: Action[]; steps?: string[]; need?: NeedsUser; yes?: string; no?: string; after?: Finding[] }
+type Kind = Exclude<Scenario, "service_down" | "agent_long" | "agent_offline" | "agent_failed" | "agent_healthy" | "chat_followup" | "bt_disconnected" | `flagged_${string}` | `spawned_${string}` | `printer_${string}`>;
+
+const slowConfirm: Record<"confirm_empty_recycle_bin" | "confirm_close_app", Content> = {
+  confirm_empty_recycle_bin: {
+    summary: "The disk is almost full. Autoheal cleared 2 GB of temporary files, but the computer needs more room.",
+    findings: [bad("slow.disk_full", "The disk is almost full")],
+    after: [resolved("slow.disk_ok", "The main disk was almost full · made room")],
+    actions: [act("clean_temp", "Deleted 2 GB of old temporary files")],
+    need: { kind: "confirm_empty_recycle_bin", prompt: "The Recycle Bin holds 9 GB of deleted files. Empty it to make room? Those files will be gone for good." },
+    yes: "Autoheal emptied the Recycle Bin and freed 9 GB. The computer has room to work again.",
+    no: "Autoheal freed 2 GB by deleting old temporary files and left the Recycle Bin as it is. The disk is still quite full.",
+  },
+  confirm_close_app: {
+    summary: "One program is using most of the computer's memory.",
+    findings: [bad("slow.memory_hog", "One program is using most of the memory")],
+    after: [resolved("slow.memory_ok", "The computer was almost out of memory · biggest program closed")],
+    need: { kind: "confirm_close_app", prompt: "“Chrome” is using most of the computer's memory. Close it? Anything not saved in it will be lost." },
+    yes: "Autoheal closed “Chrome”, which was using most of the memory. You can open it again whenever you like.",
+    no: "Autoheal left “Chrome” open. The computer may stay slow while it uses so much memory.",
+  },
+};
+
+const content: Record<Known, Partial<Record<Kind, Content>>> = {
+  internet: {
+    fixed: {
+      summary: "I switched WiFi back on.",
+      findings: [resolved("wlan.radio_on", "WiFi was switched off · switched back on"), ...wifiOk, ok("internet.ok", "The internet works over WiFi.", "upstream")],
+      actions: [act("radio_on", "Switched WiFi back on.")],
+    },
+    still_down: {
+      summary: "I switched WiFi back on. Your WiFi and router work, but the internet behind the router is down. The computer is fine. Autoheal could not fix this automatically.",
+      findings: [resolved("wlan.radio_on", "WiFi was switched off · switched back on"), ...wifiOk.slice(0, 3), bad("internet.unreachable", "The router is reachable but the internet behind it is not.", "upstream")],
+      actions: [act("radio_on", "Switched WiFi back on.")],
+      steps: router,
+    },
+    not_your_fault: {
+      summary: "Your computer is connected to your router, but the router can't reach the internet. The problem is with the router or your internet provider.",
+      findings: [ok("wlan.assoc", "Connected to your WiFi “Home”", "association"), ok("ip.gateway", "The router answers", "ip"), bad("upstream.no_internet", "The router has no internet", "upstream")],
+      steps: router,
+    },
+    needs_user: {
+      summary: "The computer forgot the password for your WiFi network “Home”.",
+      findings: [bad("wlan.profile_missing", "The WiFi password is missing", "association")],
+      after: [resolved("wlan.connected", "Your WiFi network wasn't saved · connected", "association"), ...wifiOk.slice(1)],
+      need: { kind: "wifi_password", ssid: "Home", prompt: "Type the WiFi password for “Home”. It's often printed on a sticker on the bottom of the router." },
+      yes: "Autoheal saved your WiFi password and you're connected to “Home” again.",
+    },
+    needs_reboot: {
+      summary: "Autoheal repaired the WiFi driver (the small program that runs your WiFi). A restart finishes the repair.",
+      findings: [bad("wlan.driver_broken", "The WiFi driver had stopped working")],
+      actions: [act("reinstall_driver", "Reinstalled the WiFi driver from a saved copy")],
+    },
+    failed: {
+      summary: "The WiFi part of your computer isn't responding, even after Autoheal reset it. It may need a repair.",
+      findings: [bad("wlan.adapter_unresponsive", "The WiFi hardware doesn't respond")],
+      actions: [act("reset_adapter", "Reset the WiFi hardware"), act("reinstall_driver", "Tried to reinstall its driver", "failed")],
+      steps: ["To get online meanwhile, connect your phone with its USB cable and turn on “USB tethering” in the phone's settings."],
+    },
+  },
+  slow: {
+    fixed: {
+      summary: "A stuck update was using most of the computer's power. Autoheal finished it and cleared 6 GB of temporary files.",
+      findings: [resolved("slow.update", "An update was stuck · finished"), ok("slow.disk", "There is enough free space now")],
+      actions: [act("finish_update", "Finished the stuck update"), act("clean_temp", "Deleted 6 GB of old temporary files")],
+    },
+    not_your_fault: {
+      summary: "Your computer is in good shape. Web pages feel slow because your internet connection is slow right now.",
+      findings: [ok("slow.cpu", "The processor isn't busy"), ok("slow.disk", "There is enough free space"), bad("upstream.slow", "The internet connection is slow", "upstream")],
+      steps: ["Try again in an hour; evenings are often busier.", "If it stays slow, restart the router: unplug it, wait 30 seconds, plug it back in."],
+    },
+    needs_user: slowConfirm.confirm_empty_recycle_bin,
+    ...slowConfirm,
+    needs_reboot: {
+      summary: "Autoheal finished installing waiting updates. A restart completes them and makes the computer fast again.",
+      findings: [bad("slow.pending_updates", "Updates were waiting to finish")],
+      actions: [act("finish_update", "Finished installing the updates")],
+    },
+    failed: {
+      summary: "The disk is full of your own files (photos, videos, documents). Autoheal never deletes your files, so it couldn't make enough room.",
+      findings: [bad("slow.disk_full", "The disk is almost full"), ok("slow.temp", "There are no temporary files left to delete")],
+      steps: ["Ask someone you trust to copy old photos and videos to a USB stick, then delete them from this computer."],
+    },
+  },
+  audio: {
+    fixed: {
+      summary: "Your call app was using the laptop's built-in microphone instead of your headset. Autoheal switched it to the headset.",
+      findings: [resolved("audio.default_mic", "The wrong microphone was selected · headset chosen")],
+      actions: [act("set_default_mic", "Made your headset the microphone for calls")],
+    },
+    not_your_fault: {
+      summary: "Your headset's own mute switch is on, so the computer gets no sound from its microphone.",
+      findings: [ok("audio.mic_found", "Your headset is connected"), bad("audio.hw_muted", "The headset is muted by its own switch")],
+      steps: ["Look for a small switch or button with a microphone symbol on the headset cable or ear cup.", "Press it once, then come back here and press “Check again”."],
+    },
+    needs_user: {
+      summary: "Another program is holding on to your microphone, so your call app can't use it.",
+      findings: [bad("audio.mic_busy", "Another program is using the microphone")],
+      need: { kind: "confirm_close_app", prompt: "“Skype” is holding on to the microphone. Close Skype? Anything not saved in it will be lost." },
+      yes: "Autoheal closed Skype. Your call app can use the microphone again.",
+      no: "Autoheal left Skype open. Your call app may not hear you while Skype holds the microphone.",
+    },
+    needs_reboot: {
+      summary: "Autoheal reinstalled the sound driver (the small program that runs your speakers and microphone). A restart finishes the repair.",
+      findings: [bad("audio.driver_broken", "The sound driver had stopped working")],
+      actions: [act("reinstall_driver", "Reinstalled the sound driver")],
+    },
+    failed: {
+      summary: "The computer can't find any microphone. If you use a headset, it may be broken or not plugged in properly.",
+      findings: [bad("audio.no_mic", "No microphone found"), ok("audio.speakers", "The speakers work")],
+      steps: ["Unplug the headset and plug it back in firmly.", "If it has a USB plug, try a different USB socket."],
+    },
+  },
+  printer: {
+    fixed: {
+      summary: "An old document was stuck in the print queue and blocking everything else. Autoheal cleared it and printing works again.",
+      findings: [resolved("print.queue", "A document was stuck in the print queue · removed")],
+      actions: [act("clear_print_queue", "Cleared the stuck print queue")],
+    },
+    not_your_fault: {
+      summary: "The printer says it's out of paper.",
+      findings: [ok("print.found", "Your printer is connected"), ok("print.queue", "The print queue is fine"), bad("print.no_paper", "The printer is out of paper")],
+      steps: ["Put paper in the printer's tray.", "Press “Check again”. Your document will print by itself."],
+    },
+    // A kind the GUI doesn't know: shown as a plain text question.
+    needs_user: {
+      summary: "The printer wants a PIN before it will connect to this computer.",
+      findings: [bad("print.pairing", "The printer is waiting for a PIN")],
+      need: { kind: "printer_pin", prompt: "Type the 4-digit PIN shown on the printer's screen." },
+      yes: "The printer is connected again and ready to print.",
+    },
+    needs_reboot: {
+      summary: "Autoheal reinstalled the printer driver (the small program that runs your printer). A restart finishes the repair.",
+      findings: [bad("print.driver_broken", "The printer driver had stopped working")],
+      actions: [act("reinstall_driver", "Reinstalled the printer driver")],
+    },
+    failed: {
+      summary: "Autoheal can't reach the printer. It may be switched off, or not connected to your WiFi.",
+      findings: [bad("print.unreachable", "The printer doesn't answer"), ok("print.driver", "The printer driver is fine")],
+      steps: ["Check that the printer is switched on and its screen is lit.", "Switch the printer off and on again, wait a minute, then try again."],
+    },
+  },
+  pointer: {
+    fixed: {
+      summary: "The touchpad was turned off in Windows Settings, so the pointer didn't move. Autoheal turned it back on.",
+      findings: [ok("pointer.touchpad", "The touchpad hardware is switched on"), resolved("pointer.setting_on", "The touchpad was off in Settings · turned back on")],
+      actions: [act("turn_on_touchpad", "Turned the touchpad back on")],
+    },
+    not_your_fault: {
+      summary: "The touchpad is fine. Your wireless mouse isn't talking to the computer, most likely because its batteries are flat.",
+      findings: [ok("pointer.touchpad", "The touchpad is switched on and working"), bad("pointer.mouse_silent", "The wireless mouse isn't responding")],
+      steps: ["Put new batteries in the mouse, or charge it.", "Check that its small USB receiver is plugged in firmly."],
+    },
+    needs_user: {
+      summary: "The touchpad turns itself off while a mouse is connected, and a mouse (or its small USB receiver) is plugged in.",
+      findings: [ok("pointer.touchpad", "The touchpad is switched on"), bad("pointer.off_with_mouse", "A plugged-in mouse switches the touchpad off")],
+      steps: ["Unplug the mouse or its small USB receiver, then try the touchpad.", "To use both: press the Windows key, type “touchpad”, press Enter, open “Touchpad” and tick “Leave touchpad on when a mouse is connected”."],
+    },
+    needs_reboot: {
+      summary: "Autoheal turned the touchpad's driver (the small program that runs it) back on. A restart finishes the repair.",
+      findings: [bad("pointer.touchpad_driver_problem", "The touchpad's driver had stopped working")],
+      actions: [act("enable_touchpad_driver", "Turned the touchpad driver back on")],
+    },
+    failed: {
+      summary: "Windows can't find the touchpad. It may be switched off in the computer's setup screen (BIOS), which Autoheal can't change.",
+      findings: [bad("pointer.no_touchpad", "Windows can't find the touchpad")],
+      actions: [act("scan_for_touchpad", "Asked Windows to look for the touchpad again")],
+      steps: ["On a laptop, look for a key with a touchpad picture (often F5, F6 or F9) and press it, alone or together with the Fn key.", "If the touchpad still does nothing, ask the shop or the computer maker's support to switch it back on in the setup screen (BIOS)."],
+    },
+  },
+  bluetooth: {
+    fixed: {
+      summary: "Bluetooth was switched off, so your headphones couldn't connect. Autoheal switched it back on.",
+      findings: [ok("bluetooth.adapter", "The Bluetooth hardware is working."), ok("bluetooth.service", "The Bluetooth service is running."), resolved("bluetooth.on", "Bluetooth was switched off · switched back on")],
+      actions: [act("bluetooth_on", "Switched Bluetooth back on.")],
+    },
+    not_your_fault: {
+      summary: "Bluetooth on this computer works. Your headphones aren't answering, most likely because their battery is flat or they're connected to your phone.",
+      findings: [ok("bluetooth.on", "Bluetooth is switched on"), bad("bluetooth.device_silent", "The headphones don't answer")],
+      steps: ["Charge the headphones, or switch them off and on again.", "Turn off Bluetooth on your phone for a moment, so the headphones connect to the computer instead."],
+    },
+    needs_user: {
+      summary: "Bluetooth is switched off with a key or switch on the computer.",
+      findings: [bad("bluetooth.radio_hw_off", "Bluetooth is off by a key or switch")],
+      steps: ["Look for a key with an airplane or wireless picture and press it, alone or together with the Fn key.", "Some laptops have a small wireless switch on the side or front: slide it on."],
+    },
+    needs_reboot: {
+      summary: "Autoheal turned the Bluetooth driver (the small program that runs it) back on. A restart finishes the repair.",
+      findings: [bad("bluetooth.driver_problem", "The Bluetooth driver had stopped working")],
+      actions: [act("enable_bluetooth_driver", "Turned the Bluetooth driver back on")],
+    },
+    failed: {
+      summary: "Windows can't find any Bluetooth hardware. Not every computer has Bluetooth, or it may be switched off in the computer's setup screen (BIOS).",
+      findings: [bad("bluetooth.no_adapter", "Windows can't find any Bluetooth hardware")],
+      actions: [act("scan_for_bluetooth", "Asked Windows to look for the Bluetooth hardware again")],
+      steps: ["On a desktop computer, a small USB Bluetooth adapter adds Bluetooth.", "On a laptop, look for a key with an airplane or wireless picture and press it, alone or together with the Fn key."],
+    },
+  },
+  freeform: {
+    fixed: {
+      summary: "The computer's clock was a day behind, so secure websites and email refused to connect. Autoheal set the correct time.",
+      findings: [resolved("time.ok", "The clock was wrong · set right")],
+      actions: [act("sync_time", "Set the correct date and time")],
+    },
+    not_your_fault: {
+      summary: "Your computer and internet are fine. The email service itself is having problems right now, for everyone.",
+      findings: [ok("net.internet", "The internet works", "upstream"), bad("upstream.service_down", "The email service isn't answering", "upstream")],
+      steps: ["Wait an hour and try again.", "You can check the email company's website on your phone for news about the outage."],
+    },
+    needs_user: {
+      summary: "The email app's saved settings are damaged.",
+      findings: [bad("mail.profile_corrupt", "The email app's settings are damaged")],
+      need: { kind: "confirm_data_loss", prompt: "To fix email, Autoheal needs to reset the email app. Emails not yet sent will be lost; everything else stays. Go ahead?" },
+      yes: "Autoheal reset the email app. Your emails are back.",
+      no: "Autoheal left the email app as it is. Email may keep failing until it's reset.",
+    },
+    needs_reboot: {
+      summary: "Autoheal repaired a system file the email app needs. A restart finishes the repair.",
+      findings: [bad("sys.file_damaged", "A system file was damaged")],
+      actions: [act("repair_system_files", "Repaired the damaged system file")],
+    },
+    failed: {
+      summary: "Autoheal couldn't figure out what's wrong. Here's everything it checked; a report will help whoever looks at it next.",
+      findings: [ok("net.internet", "The internet works", "upstream"), ok("time.ok", "The date and time are right"), ok("mail.server", "The mail server answers", "upstream"), bad("mail.unknown", "The email app still won't open")],
+      actions: [act("reset_mail_cache", "Tried clearing the email app's temporary files", "rolled_back")],
+    },
+  },
+};
+
+const statusOf: Record<Kind, Status> = {
+  fixed: "fixed", still_down: "failed", healthy: "healthy", not_your_fault: "not_your_fault", needs_user: "needs_user",
+  confirm_empty_recycle_bin: "needs_user", confirm_close_app: "needs_user", needs_reboot: "needs_reboot", failed: "failed",
+};
+// Categories the mock has no story for (the ones only background checks flag: camera, display, …).
+const other: Content = {
+  summary: "Autoheal found what was wrong and fixed it.",
+  findings: [bad("problem", "Found the problem")],
+  actions: [act("fix", "Fixed it")],
+};
+
+function result(s: Scenario, p: RunParams): Result {
+  if (s === "service_down") throw new Error("mock: service not reachable");
+  const r: Result = { run_id: runId(), category: p.category, status: "failed", summary: "", root_cause: null, findings: [], actions: [], needs_user: null, steps_for_user: [] };
+  if (s === "agent_offline")
+    return { ...r, summary: "Understanding a problem in your own words needs the internet, and this computer is offline. Go back and pick one of the big buttons instead, or try again once you're connected." };
+  if (s === "agent_failed" && p.category === "freeform") return { ...battery, run_id: r.run_id };
+  if (s === "agent_healthy") return { ...soundOk, run_id: r.run_id };
+  if (p.escalate && p.run_id && !p.answer) return stillBroken(past.find((x) => x.run_id === p.run_id) ?? r);
+  if (s === "bt_disconnected") return { ...btDisconnected, run_id: r.run_id };
+  if (p.category === "freeform" && /firefox/i.test(p.text ?? "")) return { ...firefox(p.answer?.confirm_action), run_id: r.run_id };
+  if ((s === "printer_choose" || s === "printer_off") && p.category === "printer") return { ...printerStory(s, p.answer?.choose_printer), run_id: r.run_id };
+  if (s === "chat_followup" && p.category === "freeform") return { ...(said(p.conversation_id) ? meetAllow : meetCamera), run_id: r.run_id };
+  const kind: Kind = s === "agent_long" || s === "agent_failed" ? "failed" : /^(flagged|spawned|chat)_/.test(s) ? "fixed" : (s as Kind);
+  if (kind === "healthy")
+    return { ...r, status: "healthy", ...(healthy[lang.current === "de" ? "de" : "en"]), findings: [ok("all", "Everything Autoheal knows how to check is working")] };
+  const c = content[p.category as Known]?.[kind] ?? (slowConfirm as Partial<Record<Kind, Content>>)[kind] ?? other;
+  const base = { ...r, findings: c.findings, actions: c.actions ?? [], steps_for_user: c.steps ?? [], root_cause: c.findings.find((f) => !f.ok)?.id ?? null };
+  const [k, v] = Object.entries(p.answer ?? {})[0] ?? [];
+  if (!k) return { ...base, status: statusOf[kind], summary: c.summary, needs_user: statusOf[kind] === "needs_user" ? c.need! : null };
+  // Answered: confirm_* "no" skips the risky fix (what the engine should do), anything else completes it.
+  if (k.startsWith("confirm_") && v !== "yes")
+    return { ...base, status: "failed", summary: c.no ?? "Autoheal left it as it is.", actions: [...base.actions, act(k.replace("confirm_", ""), "Skipped, as you asked", "skipped")] };
+  return { ...base, status: "fixed", findings: c.after ?? c.findings.filter((f) => f.ok), summary: c.yes ?? "Done. Autoheal finished the repair.", actions: [...base.actions, act(k.replace("confirm_", ""), c.yes ?? "Finished the repair")] };
+}
+
+// The texts of rules/printer.toml (printer.choose, printer.off) and win/printer.rs, as the service sends them.
+const OLD = "HP LaserJet 1020";
+const NEW = "Canon PIXMA TS5350";
+const printerTexts = {
+  en: {
+    ready: (n: string) => `The printer "${n}" is ready.`,
+    queue: "Nothing is stuck in the print queue.",
+    spooler: "The printing service is running.",
+    choose: `The printer is ready. Documents go to "${OLD}".`,
+    chooseAsk: "Which printer do you want to use? Autoheal also stops Windows from changing it by itself.",
+    off: `The printer "${OLD}" is switched off or can't be reached, so documents can't get to it.`,
+    offAsk: `"${OLD}" is switched off or can't be reached. Which printer do you want to use instead?`,
+    fixed: "Documents now go to the printer you chose.",
+    chosen: `Documents went to "${OLD}" · the printer you chose is the default now`,
+    offChosen: `The printer "${OLD}" is switched off · another printer chosen`,
+    made: (n: string) => `Made "${n}" the default printer, so documents go to it.`,
+    goes: (n: string) => `Documents go to "${n}".`,
+    healthy: "The printer is ready to print",
+    tips: ["If nothing prints, check that the printer is switched on.", "Make sure the printer has paper and ink."],
+  },
+  it: {
+    ready: (n: string) => `La stampante "${n}" è pronta.`,
+    queue: "Nessun documento è bloccato nella coda di stampa.",
+    spooler: "Il servizio di stampa è attivo.",
+    choose: `La stampante è pronta. I documenti vanno a "${OLD}".`,
+    chooseAsk: "Quale stampante vuoi usare? Autoheal impedisce anche a Windows di cambiarla da solo.",
+    off: `La stampante "${OLD}" è spenta o non raggiungibile, quindi i documenti non le arrivano.`,
+    offAsk: `"${OLD}" è spenta o non raggiungibile. Quale stampante vuoi usare al suo posto?`,
+    fixed: "Ora i documenti vanno alla stampante che hai scelto.",
+    chosen: `I documenti andavano a "${OLD}" · ora la predefinita è la stampante che hai scelto`,
+    offChosen: `La stampante "${OLD}" è spenta · scelta un'altra stampante`,
+    made: (n: string) => `Ho reso "${n}" la stampante predefinita, così i documenti vanno lì.`,
+    goes: (n: string) => `I documenti vanno a "${n}".`,
+    healthy: "La stampante è pronta a stampare",
+    tips: ["Se non viene stampato nulla, controlla che la stampante sia accesa.", "Controlla che la stampante abbia carta e inchiostro."],
+  },
+};
+function printerStory(s: "printer_choose" | "printer_off", chosen?: string): Omit<Result, "run_id"> {
+  const x = printerTexts[lang.current === "it" ? "it" : "en"];
+  const off = s === "printer_off";
+  const base = { category: "printer", tips: [], steps_for_user: [] as string[] };
+  const head = [ok("printer.spooler", x.spooler)];
+  // Two real printers and the default works: healthy, with "Use a different printer" (evidence.choices).
+  if (!off && chosen === undefined) {
+    const def: Finding = { ...ok("printer.default", x.goes(OLD)), evidence: { choices: [OLD, NEW] } };
+    return { ...base, status: "healthy", root_cause: null, actions: [], needs_user: null, summary: x.healthy, tips: x.tips, findings: [...head, ok("printer.ready", x.ready(OLD)), ok("printer.queue", x.queue), def] };
+  }
+  if (!chosen) {
+    const options = off ? [NEW] : [OLD, NEW];
+    return {
+      ...base, status: "needs_user", root_cause: off ? "printer.off" : "printer.choose", actions: [],
+      summary: off ? x.off : x.choose,
+      findings: off ? [...head, bad("printer.off", x.off)] : [...head, ok("printer.ready", x.ready(OLD)), ok("printer.queue", x.queue), bad("printer.choose", x.choose)],
+      needs_user: { kind: "choose_printer", prompt: off ? x.offAsk : x.chooseAsk, options },
+    };
+  }
+  return {
+    ...base, status: "fixed", root_cause: off ? "printer.off" : "printer.choose", needs_user: null, summary: x.fixed,
+    findings: [...head, resolved(off ? "printer.off" : "printer.choose", off ? x.offChosen : x.chosen), ok("printer.ready", x.ready(chosen)), ok("printer.queue", x.queue)],
+    actions: [act("choose_default_printer", x.made(chosen))],
+  };
+}
+
+// The texts of rules/macos/pointer.toml (pointer.bt_disconnected), as the service sends them.
+const btDisconnected: Result = {
+  run_id: "", category: "pointer", status: "needs_user", root_cause: "pointer.bt_disconnected", needs_user: null, actions: [], os_limit: true,
+  summary: "The Bluetooth mouse or trackpad \"DIERYA-M1\" is paired with this Mac but not connected.",
+  findings: [ok("pointer.trackpad", "The built-in trackpad works"), bad("pointer.bt_disconnected", "DIERYA-M1 is paired but not connected")],
+  steps_for_user: [
+    "Switch \"DIERYA-M1\" off and on again (the switch is on its underside) and make sure it is charged.",
+    "Click the {ui:control_center} Control Center icon in the menu bar, click {ui:bluetooth} Bluetooth and click \"DIERYA-M1\" to connect it.",
+  ],
+};
+
+// Ask Autoheal, any scenario, a message naming Firefox (Linux snap): a fix offered as one line (confirm_action), the
+// why only in `details` (History, the report). Yes: reinstalled; no: left as it is.
+function firefox(answer?: string): Omit<Result, "run_id"> {
+  const base = { category: "freeform", root_cause: "app.snap_launch_denied", steps_for_user: [], needs_user: null };
+  const broken = bad("app.snap_launch_denied", "Firefox stops as soon as it starts");
+  if (answer === undefined) {
+    const prompt = "Firefox is damaged. Reinstall it? About 1 minute, needs the internet.";
+    return {
+      ...base, status: "needs_user", summary: prompt, findings: [broken], actions: [],
+      needs_user: { kind: "confirm_action", prompt },
+      details: "Firefox can't start because the helper that launches snap apps lost a security permission, so every launch stops at once. Reinstalling Firefox repairs it. Your bookmarks and passwords are kept. It can be undone.",
+    };
+  }
+  if (answer !== "yes")
+    return { ...base, status: "failed", summary: "Autoheal left Firefox as it is.", findings: [broken], actions: [act("reinstall_firefox", "Skipped, as you asked", "skipped")] };
+  return {
+    ...base, status: "fixed", summary: "Firefox works again.",
+    findings: [resolved("app.snap_launch_denied", "Firefox stopped as soon as it started · reinstalled")],
+    actions: [act("reinstall_firefox", "Reinstalled Firefox")],
+    details: "Firefox couldn't start because the helper that launches snap apps had lost a security permission. Autoheal reinstalled Firefox, which repaired it. Your bookmarks and passwords were kept. You can undo it in History.",
+  };
+}
+
+// The user asked Ask Autoheal why the battery runs down; the assistant found nothing it could change.
+const battery: Result = {
+  run_id: "", category: "freeform", status: "failed", root_cause: null, needs_user: null,
+  summary: "Nothing on this computer is draining the battery: no program keeps it busy and the power settings are normal. The battery itself holds less charge than when it was new, which is normal wear after a few years.",
+  findings: [ok("power.plan", "The power settings are normal"), ok("power.apps", "No program keeps the computer busy"), bad("battery.wear", "The battery holds less charge than when it was new")],
+  actions: [],
+  steps_for_user: ["Lower the screen brightness a little; it uses the most power.", "If the battery runs out within an hour, a shop can replace it."],
+};
+
+// The assistant's healthy answer, as the service sends it: its steps come as tips (crates/agent `healthy_tips`).
+const soundOk: Result = {
+  run_id: "", category: "audio", status: "healthy", root_cause: null, needs_user: null, actions: [], steps_for_user: [],
+  summary: "Your sound works: the speakers are on, the volume is at 60% and nothing is muted. Zoom may be using a different speaker than this computer.",
+  findings: [ok("audio.speakers", "The speakers are on and not muted"), ok("audio.volume", "The volume is at 60%")],
+  tips: [
+    "In Zoom, click the arrow next to the microphone button and choose your speakers under “Select a speaker”.",
+    "Leave the call and join it again.",
+    "If there is still no sound, restart the computer.",
+  ],
+};
+
+// The reported conversation: the camera works, so Meet itself isn't showing video; then "I already pressed block".
+const cameraOk = [ok("camera.device", "A camera is connected and switched on"), ok("camera.privacy", "Apps are allowed to use the camera")];
+const meetCamera: Result = {
+  run_id: "", category: "camera", status: "needs_user", root_cause: "meet.camera_off", needs_user: null,
+  summary: "Your camera works and Windows lets apps use it, so Google Meet itself isn't showing your video.",
+  findings: cameraOk,
+  actions: [],
+  steps_for_user: ["In the call, click the camera button at the bottom so it isn't crossed out.", "If Meet asks to use the camera, choose Allow."],
+};
+const meetAllow: Result = {
+  run_id: "", category: "camera", status: "needs_user", root_cause: "browser.site_camera_blocked", needs_user: null,
+  summary: "Pressing Block told your browser to keep Google Meet away from the camera. Allow it again for that website:",
+  findings: [],
+  actions: [],
+  steps_for_user: [
+    "Click the small icon just left of meet.google.com in the address bar.",
+    "Next to Camera, choose Allow.",
+    "Reload the page and turn the camera on in the call.",
+  ],
+};
+// Conversations the mock service has seen (it keeps no more than the real one: that they exist).
+const convos = new Set<string>();
+const said = (id?: string) => !!id && convos.has(id);
+
+/** "Still not working": the assistant starts from what that run checked and looks beyond it. */
+function stillBroken(prior: Result): Result {
+  const passed = prior.findings.every((f) => f.ok);
+  return {
+    run_id: runId(), category: prior.category, status: "needs_user", root_cause: "browser.site_blocked", needs_user: null,
+    summary: passed
+      ? "Everything Autoheal checked before still works, so it looked at the app you're using: your browser was keeping this website from using the camera and microphone."
+      : "Autoheal started from what it found before and looked further: your browser was keeping this website from using the camera and microphone.",
+    findings: prior.findings,
+    actions: [],
+    steps_for_user: ["Click the small icon just left of the website's address.", "Next to Camera and Microphone, choose Allow.", "Reload the page."],
+  };
+}
+
+const past: Result[] = demo ? [] : [
+  { ...battery, run_id: runId(2 * 36e5) },
+  { ...result("fixed", { category: "printer" }), run_id: runId(3 * 864e5) },
+  { ...result("not_your_fault", { category: "internet" }), run_id: runId(9 * 864e5) },
+  // History labels: a run the user stopped, and a fix undone later.
+  { ...result("failed", { category: "audio" }), stopped: true, summary: "You stopped the repair. Autoheal put back everything it had changed.", run_id: runId(10 * 864e5) },
+  (() => {
+    const r = result("fixed", { category: "bluetooth" });
+    return { ...r, actions: r.actions.map((a) => ({ ...a, status: "rolled_back" as const })), run_id: runId(11 * 864e5) };
+  })(),
+];
+
+const flag = (category: string, root_cause: string, title: string, summary: string, maybe_deliberate = false): Flag =>
+  ({ category, root_cause, title, summary, ...(maybe_deliberate && { maybe_deliberate }) });
+const known: Record<string, Flag> = {
+  internet: flag("internet", "internet.down", "The internet isn't working", "WiFi is switched off", true),
+  slow: flag("slow", "slow.disk_full", "The disk is almost full", "The disk is almost full."),
+  audio: flag("audio", "audio.mic_muted", "The microphone is muted", "The microphone is muted."),
+  printer: flag("printer", "printer.offline", "The printer is offline", "The printer is offline."),
+  pointer: flag("pointer", "pointer.off", "The touchpad is switched off", "The touchpad is switched off."),
+  bluetooth: flag("bluetooth", "bluetooth.off", "Bluetooth is switched off", "Bluetooth was switched off.", true),
+  camera: flag("camera", "camera.privacy_off", "Your camera is turned off", "Apps aren't allowed to use the camera."),
+  display: flag("display", "display.too_dark", "The screen is very dark", "Brightness is set to 0%.", true),
+  keyboard: flag("keyboard", "keyboard.filter_keys", "Keys only work when held down", "Filter Keys is switched on."),
+  driver: flag("driver", "driver.error", "A device has a driver problem", "The fingerprint reader reports an error."),
+  driver2: flag("driver", "driver.disabled", "A device is switched off", "The SD card reader is turned off in Device Manager."),
+  battery: flag("battery", "battery.not_charging", "The battery isn't charging", "The laptop is plugged in, but the battery isn't charging."),
+};
+const scenarioFlags = (s: Scenario): string[] =>
+  s === "flagged_two" ? ["internet", "audio"]
+  : s === "spawned_camera" ? ["camera"]
+  : s === "spawned_three" || s === "flagged_clearing" ? ["internet", "camera", "display", "printer", "keyboard"]
+  : s === "spawned_more" ? ["camera", "display", "audio", "keyboard", "driver", "driver2", "battery"]
+  : s.startsWith("flagged_") ? [s.slice(8)]
+  : [];
+
+// The mock service's flag set: rebuilt when the scenario changes, cleared by a fixed run like the real one.
+let flags: Flag[] = [];
+let flagsFor = "";
+let emit: (e: ServiceEvent) => void = () => {};
+let clearing: ReturnType<typeof setInterval> | undefined;
+export const setEmitter = (fn: typeof emit) => (emit = fn);
+
+// `?categories=internet,slow`: a service that reports its supported categories (left out: an older service).
+const categories = q.get("categories")?.split(",");
+
+export async function status(): Promise<{ online: boolean; flagged: Flag[]; categories?: string[] }> {
+  if (settings.scenario === "service_down") throw new Error("mock: service not reachable");
+  if (flagsFor !== settings.scenario) {
+    flagsFor = settings.scenario;
+    flags = demo ? [...noticed] : scenarioFlags(settings.scenario).map((k) => known[k]);
+    hiddenNow = [];
+    clearInterval(clearing);
+    if (settings.scenario === "flagged_clearing")
+      clearing = setInterval(() => {
+        const f = flags.pop();
+        if (f) emit({ event: "cleared", category: f.category, root_cause: f.root_cause });
+        else clearInterval(clearing);
+      }, Number(q.get("clearMs") ?? 3000));
+  }
+  // The website demo shows only the rows it has a scripted fix for (lib/Demo.svelte fills them before the first call).
+  const cats = demo ? [...scripted.keys()] : categories;
+  const assistant = settings.assistant;
+  return { online: settings.online, flagged: flags.filter(shown), ...(cats && { categories: cats }), ...(assistant && { assistant }) };
+}
+
+const mockPrefs: Prefs = { auto_brightness: false, dismissed: [], share_chats: true };
+/** The service's per-user preferences (in memory here). */
+export async function prefs(set?: Partial<Prefs>) {
+  if (settings.scenario === "service_down") throw new Error("mock: service not reachable");
+  Object.assign(mockPrefs, set);
+  return { ...mockPrefs, dismissed: [...mockPrefs.dismissed!] };
+}
+
+// Like the service: a possible problem is dismissed for good, a true one (and internet.down) hidden until it clears.
+const key = (f: { category: string; root_cause: string }) => `${f.category}/${f.root_cause}`;
+let hiddenNow: string[] = [];
+const shown = (f: Flag) => !hiddenNow.includes(key(f)) && !mockPrefs.dismissed!.some((d) => key(d) === key(f));
+export async function dismiss(f: { category: string; root_cause: string }, again: boolean) {
+  const k = key(f);
+  if (again) {
+    mockPrefs.dismissed = mockPrefs.dismissed!.filter((d) => key(d) !== k);
+    hiddenNow = hiddenNow.filter((h) => h !== k);
+    return prefs();
+  }
+  const up = flags.find((x) => key(x) === k);
+  if (!up) throw new Error("That problem isn't showing any more.");
+  if (up.maybe_deliberate && up.root_cause !== "internet.down") mockPrefs.dismissed!.push({ category: up.category, root_cause: up.root_cause, title: up.title });
+  else hiddenNow.push(k);
+  return prefs();
+}
+
+/** Website demo: the service notices `f` (so its row's × works like the real one). */
+export function raise(f: Flag) {
+  if (!flags.some((x) => key(x) === key(f))) flags.push(f);
+}
+
+/** Dev panel: the service notices one more problem (cycles through the spawned examples); null when hidden from this user. */
+export function newFlag(): Flag | null {
+  const f = ["camera", "display", "keyboard", "driver", "driver2", "battery"].map((k) => known[k]).find((f) => !flags.includes(f)) ?? known.camera;
+  if (!flags.includes(f)) flags.push(f);
+  return shown(f) ? f : null;
+}
+
+let current = 0;
+export const cancel = () => current++;
+
+export async function run(p: RunParams, onProgress: (p: Progress) => void): Promise<Result> {
+  const me = ++current;
+  const long = settings.scenario === "agent_long";
+  const script = scripted.get(p.category);
+  const list = script ? script.steps : p.answer ? ["Finishing the repair", "Checking that it worked"]
+    : p.escalate ? ["Starting from what Autoheal already checked", "Looking at the apps and the browser", "Writing up what to do"]
+    : said(p.conversation_id) ? ["Reading your reply", "Looking at what Autoheal already found"]
+    : long ? agentSteps : (steps[p.category as Known] ?? ["Looking at the problem", "Fixing it", "Checking that it worked"]);
+  for (const [i, step] of list.entries()) {
+    onProgress(long ? { step } : { step, pct: Math.round((i / list.length) * 100) });
+    await wait(settings.stepMs * (long ? 2.5 : 1));
+    await settings.gate?.();
+    if (me !== current) throw new Error("cancelled");
+  }
+  const r = script ? { ...script.result, run_id: runId() } : result(settings.scenario, p);
+  if (p.conversation_id) convos.add(p.conversation_id);
+  past.unshift(r);
+  if (r.status === "fixed" || r.status === "healthy") {
+    flags = flags.filter((f) => f.category !== r.category);
+    hiddenNow = hiddenNow.filter((k) => !k.startsWith(r.category + "/"));
+  }
+  return r;
+}
+
+export async function rollback(id: string): Promise<Result> {
+  await wait(settings.stepMs * 2);
+  const r = past.find((x) => x.run_id === id)!;
+  r.actions = r.actions.map((a) => (a.status === "applied" ? { ...a, status: "rolled_back" } : a));
+  return { ...r };
+}
+
+export const history = async () => past;
+
+/** `?firstscan`: the first scan (once per page load) finds the disk almost full and Bluetooth off (a possible
+ *  problem); without it the scan already ran. */
+let scanned = !q.has("firstscan");
+export async function firstScan(): Promise<Result | null> {
+  if (scanned) return null;
+  scanned = true;
+  await wait(settings.stepMs * 4);
+  const found = [known.slow, known.bluetooth];
+  const r: Result = {
+    run_id: `${Date.now()}-scan`, category: "first_scan", status: "failed", summary: "Autoheal checked your computer and found 2 things.", root_cause: null,
+    findings: found.map((f) => ({ id: f.root_cause, layer: "local", ok: false, summary: f.summary, evidence: { category: f.category, maybe_deliberate: !!f.maybe_deliberate } })),
+    actions: [], needs_user: null, steps_for_user: [],
+  };
+  past.unshift(r);
+  return r;
+}
+
+// Recover a deleted file. A query containing "budget" finds copies, "thesis" a deleted folder; anything else finds
+// none (website demo: any part of a name, the names in the page's language). Empty states: `?disk=hdd|unknown` (default ssd), `?onedrive=1|business`, `?gdrive=1`, `?dropbox=1`,
+// `?fh=on|off|unreachable` (also whether File History shows up as an earlier copy).
+const hoursAgo = (h: number) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19) + "Z";
+const words = () => demoRecover[demo && lang.current in demoRecover ? (lang.current as keyof typeof demoRecover) : "en"];
+const found = (n = words().names): Found[] => [
+  { id: "rb-1", name: n.budget, from: "C:\\Users\\Anna\\Documents", source: "recycle_bin", when: hoursAgo(3), kind: "file", size: 48_310 },
+  { id: "rp-1", name: n.budget, from: "C:\\Users\\Anna\\Documents", source: "restore_point", when: hoursAgo(27), kind: "file", size: 46_902 },
+  { id: "fh-1", name: n.draft, from: "C:\\Users\\Anna\\Desktop", source: "file_history", when: hoursAgo(75), kind: "file", size: 1_288_490 },
+  { id: "rp-2", name: n.notes, from: "C:\\Users\\Anna\\Documents\\Home", source: "restore_point", when: hoursAgo(24 * 9), kind: "file", size: 15_222 },
+  { id: "rp-3", name: n.thesis, from: "C:\\Users\\Anna\\Documents", source: "restore_point", when: hoursAgo(27), kind: "folder", files: 23, size: 18_406_112 },
+];
+const missing = (n = words().names): Found[] => [
+  found(n)[4],
+  { id: "rp-4", name: n.tax, from: "C:\\Users\\Anna\\Documents", source: "restore_point", when: hoursAgo(27), kind: "file", size: 220_118 },
+  { id: "rp-5", name: n.photos, from: "C:\\Users\\Anna\\Documents", source: "restore_point", when: hoursAgo(27), kind: "folder", files: 1, size: 3_104_220 },
+];
+
+export async function recoverSearch(query: string, folder?: RecoverFolder): Promise<RecoverSearch> {
+  const me = ++current;
+  await wait(1500);
+  if (me !== current) throw new Error("cancelled");
+  const od = q.get("onedrive");
+  const fh = q.get("fh");
+  const hits = found().filter((f) => demo ? f.name.toLowerCase().includes(query.trim().toLowerCase())
+    : (/budget/i.test(query) && f.kind === "file") || (/thesis/i.test(query) && f.kind === "folder"));
+  return {
+    results: hits.filter((f) => !folder || f.from.toLowerCase().includes(folder)),
+    disk: (["hdd", "unknown"].includes(q.get("disk") ?? "") ? q.get("disk") : "ssd") as RecoverSearch["disk"],
+    drive: "C:",
+    onedrive: !!od,
+    onedrive_business: od === "business",
+    google_drive: q.has("gdrive"),
+    dropbox: q.has("dropbox"),
+    file_history: fh === "on" || fh === "unreachable" ? fh : "off",
+    restore_points: 3,
+    truncated: q.has("truncated"),
+  };
+}
+
+export async function recoverPoints(_folder?: RecoverFolder): Promise<{ points: RecoverPoint[]; file_history: RecoverSearch["file_history"] }> {
+  await wait(400);
+  const fh = q.get("fh");
+  const points: RecoverPoint[] = [{ source: "restore_point", when: hoursAgo(27) }, { source: "restore_point", when: hoursAgo(24 * 9) }];
+  if (fh === "on") points.push({ source: "file_history" });
+  return { points, file_history: fh === "on" || fh === "unreachable" ? fh : "off" };
+}
+
+/** Documents in the newer restore point lacks a few items; anything else has nothing missing. */
+export async function recoverMissing(folder: RecoverFolder | undefined, point: RecoverPoint): Promise<{ results: Found[]; truncated: boolean }> {
+  const me = ++current;
+  await wait(1500);
+  if (me !== current) throw new Error("cancelled");
+  const newest = point.source === "restore_point" && point.when! > hoursAgo(48);
+  return { results: newest && (!folder || folder === "documents") ? missing() : [], truncated: false };
+}
+
+/** Copies to the Desktop and records it like the service: a "recover" run History lists and Undo removes. A
+ *  folder counts its files up; a cancel stops it (the service removes the partial copy). */
+export async function recoverRestore(id: string, onProgress: (p: Progress) => void): Promise<{ path: string; run_id: string }> {
+  const me = ++current;
+  const f = [...found(), ...missing()].find((x) => x.id === id);
+  if (!f) throw new Error("That file is no longer in the list. Search again.");
+  if (f.kind === "folder") {
+    const total = f.files ?? 0;
+    for (let n = 0; n <= total; n += Math.max(1, Math.ceil(total / 8))) {
+      onProgress({ step: words().copiedOf(n, total), pct: total ? Math.round((n / total) * 100) : 100 });
+      await wait(400);
+      if (me !== current) throw new Error("cancelled");
+    }
+  } else await wait(700);
+  const run_id = runId();
+  const summary = words().copied(f.name);
+  past.unshift({ run_id, category: "recover", status: "fixed", summary, root_cause: null, findings: [], actions: [act("recover_copy", summary)], needs_user: null, steps_for_user: [] });
+  return { path: `C:\\Users\\Anna\\Desktop\\Recovered by Autoheal\\${f.name}`, run_id };
+}
+
+export function backgroundFix(): Result {
+  const r = result("fixed", { category: "internet" });
+  past.unshift(r);
+  return r;
+}

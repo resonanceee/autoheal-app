@@ -1,0 +1,324 @@
+# Internet decision tree for Linux. Same format and engine as rules/internet.toml
+# (see the field list there); probes are in crates/core/src/linux/probes.rs and
+# fixes in crates/core/src/linux/fixes.rs. `wait` (as on Windows): right after a repair these causes are
+# re-checked for up to 30 s, e.g. a reloaded WiFi driver has not scanned yet (seen on the Jetson lab).
+
+healthy = "Your internet is working"
+healthy_tips = [
+    "If only one website fails, reload it or try another website: the problem may be on that site's side.",
+    "If pages load slowly over WiFi, move closer to the router.",
+    "If the internet still doesn't work, restart the computer.",
+]
+
+# --- This computer: hardware, driver, radio, network service ---------------
+
+[[rule]]
+id = "device.missing"
+fixes = ["rescan_devices"]
+problem = "The computer can't see its network hardware."
+fixed = "I got the computer to find the network hardware again."
+steps = [
+  "Restart the computer.",
+  "To get online meanwhile, connect your phone with its USB cable and turn on \"USB tethering\" in the phone's settings.",
+]
+
+[[rule]]
+id = "device.no_driver"
+fixes = ["load_driver"]
+problem = "The WiFi driver (the software that runs the WiFi hardware) is not loaded."
+fixed = "I loaded the WiFi driver."
+steps = [
+  "Restart the computer.",
+  "To get online meanwhile, connect your phone with its USB cable and turn on \"USB tethering\" in the phone's settings.",
+]
+
+[[rule]]
+id = "wlan.radio_hw_off"
+maybe_deliberate = true
+status = "needs_user"
+problem = "WiFi is switched off with a key or switch on the computer itself."
+steps = [
+  "Press the WiFi key on the keyboard (it often shows an antenna or a plane), or slide the WiFi switch on the side of the computer.",
+  "Then run Autoheal again.",
+]
+
+[[rule]]
+id = "wlan.radio_off"
+maybe_deliberate = true
+fixes = ["radio_on"]
+problem = "WiFi is switched off."
+fixed = "I switched WiFi back on."
+steps = ["Open the {ui:system_menu} network menu (usually at the top or bottom corner of the screen) and turn {ui:wifi} WiFi on."]
+
+[[rule]]
+id = "net.manager_stopped"
+fixes = ["start_network_manager"]
+problem = "The part of the system that runs the network (NetworkManager) is stopped."
+fixed = "I started the part of the system that runs the network again."
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "adapter.disabled"
+fixes = ["bring_link_up"]
+problem = "The network connection is switched off."
+fixed = "I switched the network connection back on."
+
+[[rule]]
+id = "net.unmanaged"
+fixes = ["manage_device"]
+problem = "The network service is set to leave this network connection alone."
+fixed = "I let the network service look after this connection again."
+
+[[rule]]
+id = "link.no_carrier"
+wait = "Waiting for the cable connection…"
+status = "needs_user"
+problem = "No network cable is plugged in, or the other end is switched off."
+steps = [
+  "Check the network cable is plugged in firmly at both ends.",
+  "Check the router is plugged in and its lights are on.",
+]
+
+[[rule]]
+id = "fw.outbound_block"
+fixes = ["disable_block_rules"]
+problem = "A firewall setting blocks the internet."
+fixed = "I turned off the firewall setting that blocked the internet."
+
+[[rule]]
+id = "proxy.dead"
+# Someone set this proxy: the watcher only flags it; a click asks first.
+maybe_deliberate = true
+fixes = ["disable_proxy"]
+ask = "Web pages go through a proxy (a go-between server) that does not work. Turn the proxy off?"
+problem = "Web pages are sent through a proxy (a go-between server) that does not work."
+fixed = "I turned off the broken proxy setting."
+steps = ["Log out and log back in, then try again."]
+
+# --- Joining the WiFi network ----------------------------------------------
+
+[[rule]]
+id = "wlan.autoconnect_off"
+fixes = ["set_autoconnect"]
+problem = "Your WiFi network is saved, but set not to connect by itself."
+fixed = "I set your WiFi network to connect by itself and connected."
+
+[[rule]]
+id = "net.autoconnect_off"
+fixes = ["set_autoconnect"]
+problem = "Your cable connection is saved, but set not to connect by itself."
+fixed = "I set your cable connection to connect by itself and connected."
+
+[[rule]]
+id = "net.not_connected"
+fixes = ["renew_dhcp"]
+problem = "The computer is not using its network cable connection."
+fixed = "I connected the network cable connection again."
+
+[[rule]]
+id = "wlan.not_connected"
+fixes = ["connect_wifi"]
+problem = "The computer is not connected to your WiFi, even though it is nearby."
+fixed = "I connected to your WiFi network."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "wlan.no_profile"
+wait = "Waiting for WiFi to reconnect…"
+fixes = ["connect_wifi"]
+status = "not_your_fault"
+problem = "This computer has no saved settings for your WiFi network."
+fixed = "I connected to your WiFi network."
+steps = [
+  "Check the router is plugged in and its lights are on.",
+  "Open the {ui:system_menu} network menu (usually at the top or bottom corner of the screen) and choose your WiFi network.",
+]
+
+[[rule]]
+id = "wlan.ssid_absent"
+wait = "Waiting for WiFi to reconnect…"
+status = "not_your_fault"
+problem = "The WiFi network this computer knows is not in range. The computer is fine."
+steps = [
+  "Check the router is plugged in and its lights are on.",
+  "Move closer to the router.",
+  "If you got a new router, open the {ui:system_menu} network menu and choose its WiFi network.",
+]
+
+# --- Network address and routing -------------------------------------------
+
+[[rule]]
+id = "ip.static_bad"
+fixes = ["use_dhcp"]
+problem = "The network connection is set to a wrong fixed network address."
+fixed = "I set the network connection to get its address automatically."
+
+[[rule]]
+id = "ip.dhcp_failed"
+wait = "Waiting for the internet to come back…"
+fixes = ["renew_dhcp"]
+status = "not_your_fault"
+problem = "The router doesn't give this computer a network address."
+fixed = "The router gave this computer a network address."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.gateway_unreachable"
+wait = "Waiting for the internet to come back…"
+fixes = ["renew_dhcp"]
+status = "not_your_fault"
+problem = "The computer is connected but the router does not answer. The computer is fine."
+fixed = "The router answers again."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.route_hijack"
+fixes = ["remove_bad_routes"]
+problem = "A network setting sends internet traffic to a dead end."
+fixed = "I removed the network setting that sent internet traffic to a dead end."
+
+# --- Website names -----------------------------------------------------------
+
+[[rule]]
+id = "dns.unreachable"
+# DNS servers the user set in NetworkManager (evidence `manual`) are only flagged by the watcher; a click asks first.
+maybe_deliberate_if = "manual"
+ask = "The DNS servers typed in on this computer do not answer, so websites won't open. Replace them with working ones?"
+wait = "Waiting for the internet to come back…"
+fixes = ["reset_dns", "use_public_dns"]
+problem = "The service that turns website names into addresses (DNS) does not answer."
+fixed = "I fixed how the computer looks up website names (DNS)."
+
+[[rule]]
+id = "dns.hosts_hijack"
+fixes = ["clean_hosts"]
+problem = "A hidden settings file sends important websites to the wrong place."
+fixed = "I removed the lines that sent websites to the wrong place (a copy of the file was kept)."
+
+# --- Beyond the router -------------------------------------------------------
+
+[[rule]]
+id = "internet.captive_portal"
+status = "needs_user"
+problem = "This network wants you to sign in or accept terms on a web page first."
+steps = ["Open your web browser. A page should appear asking you to sign in or accept the terms."]
+
+[[rule]]
+# As internet.captive_portal, when the network said where its sign-in page is (a redirect).
+id = "internet.captive_portal_url"
+status = "needs_user"
+problem = "This network wants you to sign in or accept terms on a web page first."
+steps = [
+  "Open your web browser. A page should appear asking you to sign in or accept the terms.",
+  "If no page appears, type this address in the browser: {portal_url}",
+]
+
+[[rule]]
+id = "internet.unreachable"
+wait = "Waiting for the internet to come back…"
+requires = ["ip.ok", "ip.gateway"]
+status = "not_your_fault"
+problem = "Your network and router work, but the internet behind the router is down. The computer is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the internet still does not work, your internet provider may have a problem. Check their status page or call them from your phone.",
+]
+
+[[rule]]
+id = "dns.router_failed"
+# As dns.unreachable: DNS the user set in NetworkManager (evidence `manual`) is only flagged by the watcher.
+maybe_deliberate_if = "manual"
+wait = "Waiting for the internet to come back…"
+title = "The router can't look up website names"
+fixes = ["reset_dns", "use_public_dns"]
+problem = "The router's service that turns website names into addresses (DNS) does not answer, but other ones on the internet do."
+fixed = "I fixed how the computer looks up website names (DNS)."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+# --- The router itself (crates/core/src/router.rs) ----------------------------
+# What the router says without a password (UPnP), and whether it answers at all. The first three take the place of
+# internet.unreachable when the internet is down; the last three come after a working internet check.
+
+[[rule]]
+id = "router.wan_down"
+wait = "Waiting for the internet to come back…"
+requires = ["ip.ok", "ip.gateway"]
+title = "Your router has lost its internet line"
+status = "not_your_fault"
+problem = "The router reports that its connection to the internet provider is down. The computer and the network are fine."
+steps = [
+  "Check that the cable from the router to the wall socket (phone line or fiber) is plugged in firmly at both ends.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the router's internet light stays off or red, call your internet provider from your phone: the line may be down.",
+]
+
+[[rule]]
+id = "router.upstream_down"
+wait = "Waiting for the internet to come back…"
+requires = ["ip.ok", "ip.gateway"]
+title = "Your internet provider isn't letting traffic through"
+status = "not_your_fault"
+problem = "The router is connected to the internet provider, but nothing past it answers. The computer and the router are fine."
+steps = [
+  "Wait a few minutes: the provider may already be fixing a fault.",
+  "Check your provider's status page or call them from your phone.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "router.unresponsive"
+wait = "Waiting for the internet to come back…"
+requires = ["ip.ok", "ip.gateway"]
+title = "Your router has stopped responding"
+status = "not_your_fault"
+problem = "The router is on the network but does not respond, so nothing gets through it. The computer is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the router stops responding often, it may be overheating or failing: ask your internet provider to check or replace it.",
+]
+
+[[rule]]
+id = "wlan.weak_signal"
+advisory = true
+requires = ["internet.ok"]
+title = "The WiFi signal is weak here"
+status = "needs_user"
+problem = "The WiFi signal from the router is weak where this computer is, so the internet can be slow or drop."
+steps = [
+  "Move closer to the router, or put the router higher up in an open spot, away from thick walls and metal.",
+  "For a big home, a WiFi extender or a mesh system brings the signal further.",
+]
+
+[[rule]]
+id = "wlan.crowded_channel"
+advisory = true
+requires = ["internet.ok"]
+title = "Many WiFi networks share your channel"
+status = "needs_user"
+problem = "Many nearby WiFi networks use the same radio channel as yours, so they slow each other down."
+steps = [
+  "If the router offers a second WiFi network (often named with \"5G\" or \"5GHz\"), use it when you are near the router: it is much less crowded.",
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+]
+
+[[rule]]
+id = "router.double_nat"
+advisory = true
+requires = ["internet.ok"]
+title = "Two routers are connected in a row"
+status = "not_your_fault"
+problem = "Your internet works, but it goes through two routers in a row (double NAT). Online games, video calls and reaching home devices from outside can have trouble."
+steps = [
+  "If you added your own router behind the provider's one, set one of them to bridge or access point mode (see its manual), or ask your provider to do it.",
+  "If everything you use works, you can leave the two routers as they are.",
+]
+
+[[rule]]
+# NetworkManager's own check (GNOME shows it as a "?" on the network icon) fails while ours passes: its address is blocked.
+id = "internet.nm_check_blocked"
+advisory = true
+requires = ["internet.ok"]
+title = "The network icon shows a question mark"
+status = "not_your_fault"
+problem = "The question mark on the network icon comes from the computer's own internet check, which this network blocks. Your internet works."
+steps = ["There is nothing you need to do. The question mark may stay while you use this network."]

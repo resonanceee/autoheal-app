@@ -1,0 +1,33 @@
+# German texts of rules/macos/driver.toml. Machine-translated: needs native review.
+
+healthy = "Keine Gerätesoftware ist blockiert"
+healthy_tips = [
+  "Wenn ein Gerät nicht funktioniert, ziehen Sie es ab und stecken Sie es wieder ein.",
+  "Installieren Sie die neueste Version der App des Geräteherstellers.",
+]
+
+[rule."driver.extension_waiting"]
+title = "Gerätesoftware wartet auf Ihre Zustimmung"
+problem = "Software für ein Gerät oder eine App ({names}) wurde installiert, aber macOS führt sie erst aus, wenn Sie sie erlauben, daher funktioniert das Gerät vielleicht nicht."
+steps = [
+    "Öffnen Sie {ui:settings} Systemeinstellungen, dann „Allgemein“, dann „Anmeldeobjekte & Erweiterungen“.",
+    "Öffnen Sie unter „Erweiterungen“ die Liste, zu der die Software gehört (zum Beispiel „Treibererweiterungen“, „Kameraerweiterungen“ oder „Netzwerkerweiterungen“), und schalten Sie {names} ein.",
+    "Wenn macOS nach Ihrem Passwort fragt, geben Sie es ein und starten Sie dann die App neu, die das Gerät nutzt.",
+]
+
+[rule."driver.extension_disabled"]
+title = "Gerätesoftware ist ausgeschaltet"
+problem = "Software für ein Gerät oder eine App ({names}) ist in den Systemeinstellungen ausgeschaltet, daher funktioniert das Gerät oder die App, die sie braucht, vielleicht nicht."
+steps = [
+    "Wenn Sie {names} absichtlich ausgeschaltet haben, ist nichts zu tun.",
+    "Andernfalls öffnen Sie {ui:settings} Systemeinstellungen, dann „Allgemein“, dann „Anmeldeobjekte & Erweiterungen“, und schalten Sie unter „Erweiterungen“ {names} wieder ein.",
+]
+
+[rule."driver.kext_blocked"]
+title = "macOS hat einen Gerätetreiber blockiert"
+problem = "macOS hat einen Treiber von {names} blockiert, daher funktioniert das Gerät, das ihn braucht, nicht."
+steps = [
+    "Öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:privacy} „Datenschutz & Sicherheit“, und scrollen Sie nach unten zu „Sicherheit“.",
+    "Wenn auf der Seite steht, dass Software von {names} blockiert wurde, klicken Sie auf „Erlauben“ und starten Sie den Mac neu.",
+    "Ältere Treiber laufen auf einem Mac mit Apple Chip vielleicht nicht: Laden Sie die neueste Version von der Website des Herstellers oder fragen Sie den Support des Herstellers.",
+]

@@ -1,0 +1,69 @@
+# Italian texts of rules/linux/display.toml. Machine-translated: needs native review.
+
+healthy = "Gli schermi sono impostati normalmente"
+healthy_tips = [
+  "Se un monitor resta nero, controlla il suo pulsante di accensione e il cavo.",
+  "Premi insieme il tasto Super e P per scegliere come usare gli schermi.",
+]
+
+[rule."display.rotated"]
+title = "Lo schermo è girato di lato"
+problem = "L'immagine dello schermo è girata di lato o capovolta."
+fixed = "Ho rimesso dritta l'immagine dello schermo."
+resolved = "Lo schermo era girato o capovolto · rimesso dritto"
+steps = [
+  "Apri {ui:settings} Impostazioni e scegli Schermi.",
+  "Imposta \"Orientamento\" su \"Orizzontale\", fai clic su \"Applica\" e poi su \"Mantieni modifiche\".",
+]
+
+[rule."display.screen_unused"]
+title = "Uno schermo collegato è spento"
+problem = "Uno schermo è collegato ma non mostra niente."
+fixed = "Ho acceso tutti gli schermi collegati."
+resolved = "Uno schermo collegato non mostrava niente · acceso"
+steps = [
+  "Premi insieme il tasto Super (quello con il logo di Windows) e P.",
+  "Scegli \"Unisci schermi\" (oppure \"Duplica\" per mostrare la stessa immagine su entrambi).",
+]
+
+[rule."display.too_dark"]
+title = "Lo schermo è molto scuro"
+problem = "La luminosità dello schermo è abbassata quasi del tutto."
+fixed = "Ho alzato la luminosità dello schermo."
+resolved = "Lo schermo era molto scuro · luminosità alzata"
+steps = [
+  "Premi qualche volta il tasto per alzare la luminosità (con il disegno di un sole, spesso tra i tasti F, a volte insieme a Fn).",
+]
+
+[rule."display.external_dark"]
+title = "La luminosità del monitor è molto bassa"
+problem = "La luminosità del monitor esterno è abbassata quasi del tutto."
+steps = [
+  "Usa i pulsanti del monitor (di solito sotto o dietro il bordo) per aprire il suo menu e alzare la luminosità.",
+]
+
+[rule."display.blank_too_soon"]
+title = "Lo schermo si oscura dopo pochi secondi"
+problem = "Lo schermo è impostato per oscurarsi dopo meno di un minuto di inattività."
+fixed = "Ora lo schermo resta acceso per 5 minuti di inattività."
+resolved = "Lo schermo si oscurava troppo presto · ora resta acceso 5 minuti"
+steps = [
+  "Apri {ui:settings} Impostazioni, scegli Energia e imposta \"Oscuramento schermo\" su 5 minuti o più.",
+]
+
+[rule."display.scaling_odd"]
+title = "Gli elementi dello schermo hanno dimensioni strane"
+problem = "Testo e immagini sullo schermo sono impostati su una dimensione insolita, quindi sembrano minuscoli o enormi."
+steps = [
+  "Apri {ui:settings} Impostazioni, scegli Schermi e imposta \"Scala\" su 100% (o 200% su uno schermo molto nitido).",
+  "In {ui:settings} Impostazioni, Accessibilità, disattiva \"Testo grande\" se il testo è troppo grande.",
+]
+
+[rule."display.night_light"]
+title = "La Luce notturna colora lo schermo"
+problem = "La Luce notturna è attiva e fa sembrare lo schermo arancione."
+fixed = "Ho disattivato la Luce notturna."
+resolved = "La Luce notturna colorava lo schermo · disattivata"
+steps = [
+  "Apri {ui:settings} Impostazioni, scegli Schermi, poi Luce notturna, e disattivala (oppure cambia i suoi orari).",
+]

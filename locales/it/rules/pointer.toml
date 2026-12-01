@@ -1,0 +1,54 @@
+# Italian texts of rules/pointer.toml. Machine-translated: needs native review.
+
+healthy = "Il touchpad è attivo e funziona"
+healthy_tips = [
+  "Se un mouse non muove il puntatore, scollegalo e ricollegalo.",
+  "Se il mouse è senza fili, controlla le pile e il suo piccolo ricevitore USB.",
+]
+
+[rule."pointer.no_touchpad"]
+title = "Windows non trova il touchpad"
+problem = "Windows non trova il touchpad."
+fixed = "Windows ha ritrovato il touchpad."
+resolved = "Windows non trovava il touchpad · ritrovato"
+steps = [
+  "Se è un computer fisso, stacca il mouse e ricollegalo, oppure prova un'altra porta USB (se il mouse è senza fili, controlla le pile).",
+  "Su un portatile, cerca un tasto con il disegno di un touchpad (spesso F5, F6 o F9) e premilo, da solo o insieme al tasto Fn.",
+  "Se il touchpad ancora non risponde, potrebbe essere disattivato nella schermata di configurazione del computer (BIOS). Chiedi al negozio o all'assistenza del produttore del computer di riattivarlo lì.",
+]
+
+[rule."pointer.touchpad_disabled"]
+title = "Il touchpad è disattivato"
+problem = "Il touchpad è disattivato in Windows, quindi il puntatore non si muove."
+fixed = "Ho riattivato il touchpad."
+resolved = "Il touchpad era disattivato · riattivato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."pointer.touchpad_driver_problem"]
+title = "Il driver del touchpad non funziona"
+problem = "Il driver del touchpad ha smesso di funzionare, quindi il puntatore non si muove."
+fixed = "Ho rimesso in funzione il driver del touchpad."
+resolved = "Il driver del touchpad non funzionava · riparato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."pointer.touchpad_off"]
+title = "Il touchpad è disattivato in Impostazioni"
+problem = "Il touchpad è disattivato nelle Impostazioni di Windows, quindi il puntatore non si muove."
+fixed = "Ho riattivato il touchpad."
+resolved = "Il touchpad era disattivato in Impostazioni · riattivato"
+steps = [
+  "Premi il tasto Windows, scrivi \"touchpad\" e premi Invio.",
+  "Premi Tab finché l'interruttore \"Touchpad\" non è evidenziato, poi premi la barra spaziatrice per attivarlo.",
+]
+
+[rule."pointer.off_with_mouse"]
+title = "Il touchpad si spegne con un mouse collegato"
+problem = "Il touchpad si spegne da solo quando è collegato un mouse, e un mouse (o il suo piccolo ricevitore USB) è collegato."
+steps = [
+  "Stacca il mouse o il suo piccolo ricevitore USB, poi prova il touchpad.",
+  "Per usarli entrambi: premi il tasto Windows, scrivi \"touchpad\", premi Invio, apri \"Touchpad\" e spunta \"Lascia il touchpad attivo quando è connesso un mouse\".",
+]

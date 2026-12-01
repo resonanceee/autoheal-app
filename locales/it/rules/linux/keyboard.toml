@@ -1,0 +1,26 @@
+# Italian texts of rules/linux/keyboard.toml. Machine-translated: needs native review.
+
+healthy = "La tastiera è impostata normalmente"
+healthy_tips = [
+  "Se i tasti non rispondono, controlla che non ci siano briciole o un tasto incastrato.",
+  "Se la tastiera è senza fili, controlla le sue pile.",
+]
+
+[rule."keyboard.wrong_layout"]
+title = "La tastiera scrive in un'altra lingua"
+problem = "La tastiera è passata a un'altra lingua, quindi alcuni tasti scrivono lettere o simboli sbagliati."
+steps = [
+  "Premi insieme il tasto Super (quello con il logo di Windows) e la barra spaziatrice finché non è scelta la tua lingua abituale.",
+  "Oppure fai clic sulle lettere della lingua (come \"en\" o \"it\") in alto a destra dello schermo e scegli la tua lingua abituale.",
+]
+
+[rule."keyboard.accessibility_on"]
+title = "È attivo un aiuto per tastiera o schermo"
+problem = "È attivo un aiuto per tastiera o schermo (come Tasti permanenti o il lettore schermo), che cambia il comportamento dei tasti o dello schermo."
+fixed = "Ho disattivato l'aiuto."
+resolved = "Era attivo un aiuto per tastiera o schermo · disattivato"
+steps = [
+  "Apri {ui:settings} Impostazioni e scegli Accessibilità.",
+  "In Digitazione, apri \"Assistenza digitazione\" e disattiva \"Tasti permanenti\", \"Tasti lenti\" e \"Tasti rimbalzo\" se non li usi. In Puntamento e clic, disattiva \"Tasti del mouse\".",
+  "In Vista, disattiva \"Lettore schermo\", \"Ingrandimento\" e \"Contrasto elevato\" se non li usi. Il lettore schermo si ferma anche premendo insieme Alt, Super e S.",
+]

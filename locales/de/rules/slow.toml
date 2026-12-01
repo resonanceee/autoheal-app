@@ -1,0 +1,84 @@
+# German texts of rules/slow.toml. Machine-translated: needs native review.
+
+healthy = "Nichts bremst diesen Computer aus"
+healthy_tips = [
+  "Wenn der Computer trotzdem langsam ist, speichern Sie Ihre Arbeit und schließen Sie Ihre Programme.",
+  "Klicken Sie auf {ui:start} Start, dann auf die Ein/Aus-Schaltfläche, und wählen Sie „Neu starten“.",
+]
+
+[rule."slow.disk_full"]
+title = "Ihre Hauptfestplatte ist fast voll"
+problem = "Die Hauptfestplatte ist fast voll, und das macht Windows sehr langsam."
+fixed = "Ich habe Platz auf der Festplatte geschaffen."
+resolved = "Die Hauptfestplatte war fast voll · Platz geschaffen"
+steps = [
+    "Kopieren Sie Fotos und Videos auf einen USB-Stick oder in einen Online-Speicher und löschen Sie sie dann vom Computer.",
+    "Deinstallieren Sie Programme, die Sie nicht mehr nutzen ({ui:settings} Einstellungen, dann „Apps“).",
+]
+
+[rule."slow.memory_low"]
+title = "Der Arbeitsspeicher ist fast voll"
+problem = "Der Arbeitsspeicher des Computers ist fast voll, und das macht alles langsam."
+fixed = "Ich habe das Programm geschlossen, das den meisten Arbeitsspeicher belegt hat."
+resolved = "Der Arbeitsspeicher war fast voll · größtes Programm geschlossen"
+steps = [
+    "Schließen Sie Programme und Browser-Tabs, die Sie nicht nutzen.",
+    "Wenn der Computer langsam bleibt, starten Sie ihn neu.",
+]
+
+[rule."slow.cpu_hog"]
+title = "Ein Programm hält den Computer beschäftigt"
+problem = "Ein Programm beschäftigt den Prozessor ständig, daher ist alles andere langsam."
+fixed = "Ich habe das Programm in den Hintergrund verschoben, der Computer reagiert wieder schnell."
+resolved = "Ein Programm hielt den Computer beschäftigt · in den Hintergrund verschoben"
+steps = ["Schließen Sie das Programm, wenn Sie es nicht brauchen, oder starten Sie den Computer neu."]
+
+[rule."slow.power_saver"]
+ask = "Der Computer ist im Energiesparplan „Energiesparmodus“, der ihn bremst. Auf „Ausbalanciert“ umstellen?"
+title = "Energiesparmodus bremst den Computer"
+problem = "Der Computer ist im Energiesparplan „Energiesparmodus“, der ihn bremst, um Strom zu sparen."
+fixed = "Ich habe den Energiesparplan auf „Ausbalanciert“ gestellt, der Computer läuft wieder normal schnell."
+resolved = "Der Energiesparmodus bremste den Computer · auf „Ausbalanciert“ gestellt"
+
+[rule."slow.cpu_capped"]
+title = "Energieeinstellungen bremsen den Prozessor"
+problem = "Die Energieeinstellungen haben den Prozessor auf einen Bruchteil seiner Geschwindigkeit begrenzt."
+fixed = "Ich habe den Prozessor wieder mit voller Geschwindigkeit laufen lassen."
+resolved = "Energieeinstellungen bremsten den Prozessor · volle Geschwindigkeit"
+
+[rule."slow.two_antivirus"]
+title = "Zwei Antivirenprogramme bremsen den Computer"
+problem = "Zwei Antivirenprogramme prüfen jede Datei gleichzeitig ({names}), und das lastet den Prozessor aus."
+steps = [
+    "Behalten Sie ein Antivirenprogramm und deinstallieren Sie das andere unter {ui:settings} Einstellungen, dann „Apps“.",
+]
+
+[rule."slow.defender_quick_scan"]
+title = "Microsoft Defender durchsucht den Computer"
+problem = "Microsoft Defender durchsucht diesen Computer nach Viren (seit {since}), und das lastet den Prozessor aus. Eine Schnellüberprüfung ist meist innerhalb von 15 Minuten fertig."
+steps = [
+    "Arbeiten Sie weiter oder machen Sie eine kurze Pause: Der Computer ist wieder schnell, sobald die Überprüfung von Microsoft Defender fertig ist.",
+]
+
+[rule."slow.defender_full_scan"]
+title = "Microsoft Defender durchsucht den Computer"
+problem = "Microsoft Defender durchsucht den ganzen Computer nach Viren (seit {since}), und das lastet den Prozessor aus. Eine vollständige Überprüfung kann eine Stunde oder länger dauern."
+steps = [
+    "Lassen Sie den Computer eingeschaltet, bis die Überprüfung von Microsoft Defender fertig ist, zum Beispiel über die Mittagspause.",
+]
+
+[rule."slow.defender_update"]
+title = "Microsoft Defender aktualisiert sich"
+problem = "Microsoft Defender hat gerade seine Virenliste aktualisiert und prüft Dateien erneut, das lastet den Prozessor für ein paar Minuten aus."
+steps = [
+    "Warten Sie ein paar Minuten: Der Computer ist wieder schnell, sobald Microsoft Defender fertig ist.",
+]
+
+[rule."slow.defender_busy"]
+title = "Microsoft Defender lastet den Prozessor aus"
+problem = "Die Virenscans von Microsoft Defender lasten den Prozessor aus (gerade eben {pct}%)."
+fixed = "Die Scans von Microsoft Defender nutzen jetzt weniger Prozessor und laufen im Leerlauf. Der Schutz bleibt an."
+resolved = "Microsoft Defender lastete den Prozessor aus · seine Scans nutzen jetzt weniger"
+steps = [
+    "Lassen Sie den Computer ab und zu eine Stunde eingeschaltet und unbenutzt, damit Microsoft Defender scannt, während niemand daran arbeitet.",
+]

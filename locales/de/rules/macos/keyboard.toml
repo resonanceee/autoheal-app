@@ -1,0 +1,53 @@
+# German texts of rules/macos/keyboard.toml. Machine-translated: needs native review.
+
+healthy = "Die Tastatureinstellungen sind normal"
+healthy_tips = [
+  "Wenn Tasten nicht reagieren, prüfen Sie auf Krümel oder eine klemmende Taste.",
+  "Wenn die Tastatur kabellos ist, achten Sie darauf, dass sie geladen ist.",
+]
+
+[rule."keyboard.accessibility_recent"]
+title = "Eine Hilfe für Tastatur oder Bildschirm ging versehentlich an"
+problem = "Eine Hilfe für Tastatur oder Bildschirm (etwa Einfingerbedienung oder Maustasten) wurde kürzlich eingeschaltet und verändert, wie Tasten oder der Bildschirm reagieren. Das passiert oft durch ein versehentlich gedrücktes Tastenkürzel."
+fixed = "Ich habe die Hilfe wieder ausgeschaltet."
+resolved = "Eine Hilfe für Tastatur oder Bildschirm wurde eingeschaltet · ausgeschaltet"
+steps = [
+  "Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Bedienungshilfen“, dann auf „Tastatur“, und schalten Sie „Einfingerbedienung“ und „Tastenverzögerung“ aus, wenn Sie sie nicht nutzen.",
+  "Schalten Sie unter „Bedienungshilfen“, „Zeigersteuerung“ die „Maustasten“ aus. Um VoiceOver zu beenden, drücken Sie Befehl und F5 gleichzeitig.",
+]
+
+[rule."keyboard.zoomed_in"]
+title = "Ihr Bildschirm ist vergrößert"
+problem = "Der Bildschirm ist mit Zoom vergrößert, daher sehen Sie nur einen Teil davon."
+steps = [
+  "Drücken Sie Wahl, Befehl und die Minustaste gleichzeitig, bis wieder der ganze Bildschirm zu sehen ist (Wahl, Befehl und 8 schalten Zoom aus).",
+  "Oder öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Bedienungshilfen“, dann auf „Zoom“, und schalten Sie die Zoom-Optionen aus.",
+]
+
+[rule."keyboard.wrong_layout"]
+title = "Ihre Tastatur schreibt in einer anderen Sprache"
+problem = "Die Tastatur ist auf eine andere Sprache umgestellt, daher schreiben manche Tasten falsche Buchstaben oder Zeichen."
+steps = [
+  "Drücken Sie die Globus-Taste (oder Control und die Leertaste gleichzeitig), bis Ihre übliche Sprache gewählt ist.",
+  "Oder klicken Sie in der Menüleiste auf das Sprachkürzel oder die Flagge und wählen Sie Ihre übliche Sprache.",
+]
+
+[rule."keyboard.repeat_off"]
+title = "Gedrückt gehaltene Tasten werden nicht wiederholt"
+problem = "Die Tastenwiederholung ist aus, daher wird eine gedrückt gehaltene Taste nur einmal geschrieben."
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Tastatur“ und schieben Sie den Regler „Tastenwiederholrate“ weg von „Aus“. Melden Sie sich dann ab und wieder an."]
+
+[rule."keyboard.repeat_extreme"]
+title = "Tasten wiederholen sich von selbst"
+problem = "Die Tastenwiederholung ist schneller eingestellt, als die Tastatureinstellungen erlauben, daher schreibt eine Taste mehrmals, wenn sie einmal gedrückt wird."
+steps = ["Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Tastatur“ und schieben Sie die Regler „Tastenwiederholrate“ und „Ansprechverzögerung“ in die Mitte. Melden Sie sich dann ab und wieder an."]
+
+[rule."keyboard.accessibility_on"]
+title = "Eine Hilfe für Tastatur oder Bildschirm ist an"
+problem = "Eine Hilfe für Tastatur oder Bildschirm (etwa Einfingerbedienung oder VoiceOver) ist eingeschaltet und verändert, wie Tasten oder der Bildschirm reagieren."
+fixed = "Ich habe die Hilfe ausgeschaltet."
+resolved = "Eine Hilfe für Tastatur oder Bildschirm war an · ausgeschaltet"
+steps = [
+  "Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Bedienungshilfen“, dann auf „Tastatur“, und schalten Sie „Einfingerbedienung“ und „Tastenverzögerung“ aus, wenn Sie sie nicht nutzen.",
+  "Schalten Sie unter „Bedienungshilfen“, „Zeigersteuerung“ die „Maustasten“ aus. Um VoiceOver zu beenden, drücken Sie Befehl und F5 gleichzeitig.",
+]

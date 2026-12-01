@@ -1,0 +1,112 @@
+//! CoreWLAN. Since macOS 14, SSID/BSSID come back nil unless the calling *app* has Location
+//! authorization (CWInterface.h / CWNetwork.h notes), and a root daemon can't get it. So nothing here
+//! decides on an SSID: power, interface mode and signal are not gated; the preferred-network list comes
+//! from `networksetup`, which still shows names.
+
+use objc2::rc::Retained;
+use objc2_core_wlan::{CWInterface, CWInterfaceMode, CWWiFiClient};
+use objc2_foundation::NSString;
+use serde::Serialize;
+
+#[derive(Serialize, Debug, Clone)]
+pub struct Info {
+    pub name: String,
+    pub power_on: bool,
+    /// Associated as a client (kCWInterfaceModeStation).
+    pub associated: bool,
+    pub rssi: i64,
+    pub security: i64,
+    /// False when the OS hides the network name from this process (Location gate) while associated.
+    pub ssid_visible: bool,
+}
+
+fn iface(name: Option<&str>) -> Option<Retained<CWInterface>> {
+    unsafe {
+        let c = CWWiFiClient::sharedWiFiClient();
+        match name {
+            Some(n) => c.interfaceWithName(Some(&NSString::from_str(n))),
+            None => c.interface(),
+        }
+    }
+    .filter(|i| unsafe { i.interfaceName() }.is_some())
+}
+
+/// The Wi-Fi interface (`name`, or the default one) and its state; None if the Mac has no such Wi-Fi interface.
+pub fn info(name: Option<&str>) -> Option<Info> {
+    let i = iface(name)?;
+    unsafe {
+        let associated = i.interfaceMode() == CWInterfaceMode::Station;
+        Some(Info {
+            name: i.interfaceName()?.to_string(),
+            power_on: i.powerOn(),
+            associated,
+            rssi: i.rssiValue() as i64,
+            security: i.security().0 as i64,
+            ssid_visible: !associated || i.ssid().is_some(),
+        })
+    }
+}
+
+/// Signal, channel and the last scan's networks (channel and signal only: names need Location, these don't).
+/// Passive: CoreWLAN's cached scan, no new one. None when not associated.
+pub fn radio(name: &str) -> Option<crate::router::Wifi> {
+    let i = iface(Some(name))?;
+    unsafe {
+        if i.interfaceMode() != CWInterfaceMode::Station {
+            return None;
+        }
+        let nearby = i
+            .cachedScanResults()
+            .map(|set| set.iter().filter_map(|n| Some((n.wlanChannel()?.channelNumber() as u32, crate::router::pct(n.rssiValue() as i64)))).collect())
+            .unwrap_or_default();
+        Some(crate::router::Wifi { signal: crate::router::pct(i.rssiValue() as i64), channel: i.wlanChannel().map(|c| c.channelNumber() as u32), nearby })
+    }
+}
+
+/// Also the undo of `radio_on` (Undo::Radio). Needs root.
+pub fn set_power(name: &str, on: bool) -> Result<(), String> {
+    let i = iface(Some(name)).ok_or("Wi-Fi interface not found")?;
+    unsafe { i.setPower_error(on) }.map_err(|e| format!("CoreWLAN error {}", e.code()))
+}
+
+/// Networks found by a directed scan for `ssid` (count only: names may be hidden). Active scan: fixes and
+/// a disconnected Wi-Fi only.
+pub fn in_range(name: &str, ssid: &str) -> Result<usize, String> {
+    let i = iface(Some(name)).ok_or("Wi-Fi interface not found")?;
+    unsafe { i.scanForNetworksWithName_error(Some(&NSString::from_str(ssid))) }.map(|s| s.count()).map_err(|e| format!("CoreWLAN error {}", e.code()))
+}
+
+/// Join `ssid` with `password` (password stays out of process arguments). Err carries the CoreWLAN error code.
+pub fn associate(name: &str, ssid: &str, password: &str) -> Result<(), i64> {
+    let i = iface(Some(name)).ok_or(-3931i64)?;
+    unsafe {
+        let nets = i.scanForNetworksWithName_error(Some(&NSString::from_str(ssid))).map_err(|e| e.code() as i64)?;
+        let net = nets.anyObject().ok_or(-3909i64)?;
+        i.associateToNetwork_password_error(&net, Some(&NSString::from_str(password))).map_err(|e| e.code() as i64)
+    }
+}
+
+/// CoreWLAN errors that mean "wrong password" (kCWInvalidPMKErr, kCWChallengeFailureErr, kCWEAPOLErr,
+/// kCWAuthenticationAlgorithmUnsupportedErr, kCWSupplicantTimeoutErr).
+pub fn is_auth_failure(code: i64) -> bool {
+    matches!(code, -3924 | -3912 | 1 | -3910 | -3925)
+}
+
+/// Preferred (remembered) networks, most preferred first. `networksetup` prints one name per tab-indented line.
+pub fn preferred(name: &str) -> Vec<String> {
+    super::run("networksetup", &["-listpreferredwirelessnetworks", name]).map(|o| parse_preferred(&o)).unwrap_or_default()
+}
+
+pub fn parse_preferred(out: &str) -> Vec<String> {
+    out.lines().filter_map(|l| l.strip_prefix('\t')).map(|s| s.trim_end().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn preferred_list() {
+        let out = "Preferred networks on en0:\n\tHome\n\tCafe Wi-Fi \n\n";
+        assert_eq!(super::parse_preferred(out), ["Home", "Cafe Wi-Fi"]);
+        assert!(super::parse_preferred("en9 is not a Wi-Fi interface.\n").is_empty());
+    }
+}

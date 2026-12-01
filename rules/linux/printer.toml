@@ -1,0 +1,64 @@
+# Printing (category "printer"), Linux: CUPS. Probes and fixes: crates/core/src/linux/printer.rs. Lab faults:
+# lab/cat-linux.sh. `title` is the GUI's flagged row; `resolved` the past-tense line once a fix cleared it.
+healthy = "The printer is ready to print"
+healthy_tips = [
+    "If nothing prints, check that the printer is on.",
+    "Check that the printer has paper and ink.",
+]
+
+[[rule]]
+id = "printer.no_cups"
+title = "This computer has no printing system"
+status = "needs_user"
+problem = "This computer has no printing system installed (CUPS), so it can't print. Autoheal doesn't install programs."
+steps = ["Ask the person who set up this computer to install the printing system (the \"cups\" package).", "Then add the printer in {ui:settings} Settings, Printers."]
+
+[[rule]]
+id = "printer.spooler_stopped"
+title = "The printing service is off"
+fixes = ["start_cups"]
+problem = "The printing service (CUPS) is switched off, so nothing can be printed."
+fixed = "I switched the printing service back on."
+resolved = "The printing service was off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "printer.none"
+title = "No printer is set up"
+status = "needs_user"
+problem = "No printer is set up on this computer."
+steps = ["Turn the printer on and connect it (cable, or the same WiFi as the computer).", "Open {ui:settings} Settings, then Printers, and choose \"Add Printer\"."]
+
+[[rule]]
+id = "printer.paused"
+title = "Your printer is paused"
+fixes = ["resume_printer"]
+problem = "The printer is paused, so documents wait and never print."
+fixed = "I resumed the printer, so waiting documents print now."
+resolved = "The printer was paused · resumed"
+
+[[rule]]
+id = "printer.rejecting"
+title = "Your printer refuses new documents"
+fixes = ["accept_jobs"]
+problem = "The printer is set to refuse new documents."
+fixed = "I set the printer to accept documents again."
+resolved = "The printer refused new documents · accepts them again"
+
+[[rule]]
+id = "printer.stuck_jobs"
+title = "A document is stuck in the print queue"
+fixes = ["clear_stuck_jobs"]
+problem = "A document is stuck in the print queue and blocks everything after it."
+fixed = "I removed the stuck document from the queue. Please print it again."
+resolved = "A document was stuck in the print queue · removed"
+steps = ["Turn the printer off, wait 10 seconds and turn it on again.", "Then print the document again."]
+
+[[rule]]
+id = "printer.default_wrong"
+title = "Your printer isn't the default one"
+fixes = ["set_default_printer"]
+problem = "Documents aren't going to your printer: no default printer is set, or the default is a \"save as file\" printer."
+fixed = "I made your printer the default, so documents go to it."
+resolved = "Your printer wasn't the default · made default"
+steps = ["Open {ui:settings} Settings, then Printers, click the menu next to your printer and choose \"Use Printer by Default\"."]

@@ -1,0 +1,168 @@
+# German texts of rules/macos/internet.toml. Machine-translated: needs native review.
+
+healthy = "Ihr Internet funktioniert"
+healthy_tips = [
+  "Wenn nur eine Website oder App nicht geht, laden Sie sie neu oder versuchen Sie eine andere. Diese Website ist vielleicht gestört.",
+  "Wenn Sie WLAN nutzen und das Internet langsam ist, gehen Sie näher an den Router.",
+  "Wenn das Internet trotzdem nicht geht, starten Sie den Mac neu: Klicken Sie auf das {ui:apple_menu} Apple-Menü und wählen Sie „Neustart“.",
+]
+
+[rule."adapter.missing"]
+problem = "macOS findet die WLAN-Hardware nicht."
+steps = [
+  "Starten Sie den Mac neu.",
+  "Um in der Zwischenzeit ins Internet zu kommen, verbinden Sie Ihr Handy per Kabel und schalten Sie in den Handy-Einstellungen „Persönlicher Hotspot“ ein.",
+]
+
+[rule."adapter.no_service"]
+problem = "WLAN fehlt in den Netzwerkeinstellungen des Mac."
+fixed = "Ich habe WLAN wieder zu den Netzwerkeinstellungen hinzugefügt."
+steps = ["Öffnen Sie {ui:settings} Systemeinstellungen, dann „Netzwerk“, klicken Sie auf die Taste „…“, wählen Sie „Dienst hinzufügen“ und dann „WLAN“."]
+
+[rule."adapter.disabled"]
+problem = "WLAN ist in den Netzwerkeinstellungen des Mac ausgeschaltet."
+fixed = "Ich habe WLAN in den Netzwerkeinstellungen wieder eingeschaltet."
+steps = ["Öffnen Sie {ui:settings} Systemeinstellungen, dann „Netzwerk“, klicken Sie auf {ui:wifi} „WLAN“ und achten Sie darauf, dass es nicht auf inaktiv gestellt ist."]
+
+[rule."wlan.radio_off"]
+problem = "Das WLAN ist ausgeschaltet."
+fixed = "Ich habe das WLAN wieder eingeschaltet."
+steps = ["Klicken Sie oben rechts auf dem Bildschirm auf das {ui:wifi} WLAN-Symbol und schalten Sie das WLAN ein."]
+
+[rule."fw.outbound_block"]
+problem = "Eine Firewall-Einstellung sperrt das Internet im WLAN."
+fixed = "Ich habe die Firewall-Einstellung ausgeschaltet, die das Internet gesperrt hat."
+
+[rule."proxy.dead"]
+ask = "Webseiten laufen über einen Proxy (einen Zwischenserver), der nicht funktioniert. Den Proxy ausschalten?"
+problem = "Webseiten werden über einen Proxy (einen Zwischenserver) geleitet, der nicht funktioniert."
+fixed = "Ich habe die defekte Proxy-Einstellung ausgeschaltet."
+
+[rule."wlan.not_connected"]
+problem = "Der Mac ist nicht mit Ihrem WLAN verbunden, obwohl es in der Nähe ist."
+fixed = "Ich habe die Verbindung zu Ihrem WLAN-Netzwerk hergestellt."
+steps = [
+  "Klicken Sie oben rechts auf dem Bildschirm auf das {ui:wifi} WLAN-Symbol und wählen Sie Ihr Netzwerk.",
+  "Wenn sich der Mac beim nächsten Mal nicht von selbst mit Ihrem WLAN verbindet: {ui:settings} Systemeinstellungen, {ui:wifi} „WLAN“, neben Ihrem Netzwerk auf „Details“ klicken und „Automatisch verbinden“ einschalten.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."wlan.no_profile"]
+problem = "Auf diesem Mac ist kein WLAN-Netzwerk gespeichert."
+steps = [
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+  "Klicken Sie oben rechts auf dem Bildschirm auf das {ui:wifi} WLAN-Symbol und wählen Sie Ihr WLAN-Netzwerk.",
+]
+
+[rule."wlan.ssid_absent"]
+problem = "Die WLAN-Netzwerke, die dieser Mac kennt, sind nicht in Reichweite. Mit dem Mac ist alles in Ordnung."
+steps = [
+  "Prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+  "Gehen Sie näher an den Router heran.",
+  "Wenn Sie einen neuen Router haben, klicken Sie oben rechts auf dem Bildschirm auf das {ui:wifi} WLAN-Symbol und wählen Sie sein Netzwerk.",
+]
+
+[rule."ip.ipv4_off"]
+problem = "Eine grundlegende Internet-Einstellung (IPv4) ist für das WLAN ausgeschaltet."
+fixed = "Ich habe die grundlegende Internet-Einstellung (IPv4) wieder eingeschaltet."
+
+[rule."ip.static_bad"]
+problem = "Für das WLAN ist eine falsche feste Netzwerkadresse eingestellt."
+fixed = "Ich habe das WLAN so eingestellt, dass es seine Netzwerkadresse automatisch bezieht."
+
+[rule."ip.dhcp_failed"]
+problem = "Der Router gibt diesem Mac keine Netzwerkadresse."
+fixed = "Der Router hat diesem Mac eine Netzwerkadresse gegeben."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."ip.gateway_unreachable"]
+problem = "Der Mac ist im WLAN, aber der Router antwortet nicht. Mit dem Mac ist alles in Ordnung."
+fixed = "Der Router antwortet wieder."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."ip.route_hijack"]
+problem = "Eine Netzwerkeinstellung schickt den Internetverkehr in eine Sackgasse."
+fixed = "Ich habe die Netzwerkeinstellung entfernt, die den Internetverkehr in eine Sackgasse geschickt hat."
+
+[rule."dns.unreachable"]
+ask = "Die von Hand eingetragenen DNS-Server auf diesem Mac antworten nicht, deshalb öffnen sich keine Webseiten. Durch funktionierende ersetzen?"
+problem = "Der Dienst, der Webseitennamen in Adressen übersetzt (DNS), antwortet nicht."
+fixed = "Ich habe repariert, wie der Mac Webseitennamen nachschlägt (DNS)."
+
+[rule."dns.hosts_hijack"]
+problem = "Eine versteckte Einstellungsdatei schickt wichtige Webseiten an die falsche Stelle."
+fixed = "Ich habe die Zeilen entfernt, die Webseiten an die falsche Stelle geschickt haben (eine Kopie der Datei wurde aufbewahrt)."
+
+[rule."internet.captive_portal"]
+problem = "Dieses WLAN verlangt, dass Sie sich zuerst auf einer Webseite anmelden oder Bedingungen akzeptieren."
+steps = ["Öffnen Sie Safari. Es sollte eine Seite erscheinen, auf der Sie sich anmelden oder die Bedingungen akzeptieren."]
+
+[rule."internet.unreachable"]
+problem = "Ihr WLAN und Ihr Router funktionieren, aber das Internet hinter dem Router ist ausgefallen. Mit dem Mac ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn das Internet dann immer noch nicht geht, hat vielleicht Ihr Internetanbieter ein Problem. Sehen Sie auf seiner Störungsseite nach oder rufen Sie ihn vom Handy aus an.",
+]
+
+[rule."ip.vpn_blocking"]
+problem = "WLAN und Internet funktionieren, aber eine VPN-App auf diesem Mac fängt den Internetverkehr ab und leitet ihn nicht weiter."
+steps = [
+  "Öffnen Sie Ihre VPN-App und trennen Sie die Verbindung (oder beenden Sie die App), dann versuchen Sie es erneut.",
+  "Wenn Sie das VPN brauchen, melden Sie sich erneut dort an oder fragen Sie, wer es Ihnen eingerichtet hat.",
+]
+
+[rule."dns.router_failed"]
+title = "Der Router kann Webseitennamen nicht nachschlagen"
+problem = "Der Dienst des Routers, der Webseitennamen in Adressen umwandelt (DNS), antwortet nicht, andere im Internet aber schon."
+fixed = "Ich habe repariert, wie der Mac Webseitennamen nachschlägt (DNS)."
+steps = ["Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten."]
+
+[rule."router.wan_down"]
+title = "Ihr Router hat seine Internetleitung verloren"
+problem = "Der Router meldet, dass seine Verbindung zum Internetanbieter unterbrochen ist. Mit dem Mac und dem WLAN ist alles in Ordnung."
+steps = [
+  "Prüfen Sie, ob das Kabel vom Router zur Wanddose (Telefonleitung oder Glasfaser) an beiden Enden fest steckt.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn die Internet-Leuchte am Router aus oder rot bleibt, rufen Sie Ihren Internetanbieter vom Handy aus an: Die Leitung ist vielleicht gestört.",
+]
+
+[rule."router.upstream_down"]
+title = "Ihr Internetanbieter lässt nichts durch"
+problem = "Der Router ist mit dem Internetanbieter verbunden, aber dahinter antwortet nichts. Mit dem Mac und dem Router ist alles in Ordnung."
+steps = [
+  "Warten Sie ein paar Minuten: Der Anbieter behebt die Störung vielleicht schon.",
+  "Sehen Sie auf der Störungsseite Ihres Anbieters nach oder rufen Sie ihn vom Handy aus an.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."router.unresponsive"]
+title = "Ihr Router reagiert nicht mehr"
+problem = "Der Router ist im Netzwerk, reagiert aber nicht, deshalb kommt nichts durch. Mit dem Mac ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+  "Wenn der Router oft nicht mehr reagiert, wird er vielleicht zu heiß oder ist defekt: Bitten Sie Ihren Internetanbieter, ihn zu prüfen oder zu ersetzen.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Das WLAN-Signal ist hier schwach"
+problem = "Das WLAN-Signal des Routers ist dort, wo dieser Mac steht, schwach, deshalb kann das Internet langsam sein oder abbrechen."
+steps = [
+  "Gehen Sie näher an den Router, oder stellen Sie den Router höher an eine offene Stelle, weg von dicken Wänden und Metall.",
+  "In einer großen Wohnung bringt ein WLAN-Verstärker oder ein Mesh-System das Signal weiter.",
+]
+
+[rule."wlan.crowded_channel"]
+title = "Viele WLANs teilen sich Ihren Kanal"
+problem = "Viele WLANs in der Nähe nutzen denselben Funkkanal wie Ihres und bremsen sich gegenseitig aus."
+steps = [
+  "Wenn der Router ein zweites WLAN anbietet (oft mit \"5G\" oder \"5GHz\" im Namen), nutzen Sie es in der Nähe des Routers: Es ist viel weniger überlaufen.",
+  "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
+]
+
+[rule."router.double_nat"]
+title = "Zwei Router sind hintereinander geschaltet"
+problem = "Ihr Internet funktioniert, läuft aber über zwei Router hintereinander (doppeltes NAT). Onlinespiele, Videoanrufe und der Zugriff von außen auf Geräte zu Hause können Probleme haben."
+steps = [
+  "Wenn Sie hinter dem Router des Anbieters einen eigenen Router angeschlossen haben, stellen Sie einen davon auf Bridge- oder Access-Point-Modus (siehe Handbuch), oder bitten Sie Ihren Anbieter darum.",
+  "Wenn alles funktioniert, was Sie nutzen, können Sie die beiden Router so lassen.",
+]

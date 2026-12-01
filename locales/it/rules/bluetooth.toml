@@ -1,0 +1,75 @@
+# Italian texts of rules/bluetooth.toml. Machine-translated: needs native review.
+
+healthy = "Il Bluetooth è attivo e funziona"
+healthy_tips = [
+  "Spegni e riaccendi cuffie, auricolari o altoparlante, e assicurati che siano carichi.",
+  "Metti le cuffie, gli auricolari o l'altoparlante in modalità di associazione, di solito tenendo premuto il tasto di accensione o Bluetooth finché una luce lampeggia.",
+  "Fai clic sulle {ui:quick_settings} icone di rete, audio o batteria in basso a destra sullo schermo, poi sulla freccia accanto a {ui:bluetooth} Bluetooth, e scegli le cuffie o l'altoparlante per collegarli.",
+  "Se le cuffie o l'altoparlante si collegano ma non c'è audio, fai clic sulle {ui:quick_settings} icone di rete, audio o batteria in basso a destra sullo schermo, poi sulla freccia accanto al {ui:sound} cursore del volume, e sceglili.",
+]
+
+[rule."bluetooth.no_adapter"]
+title = "Windows non trova il Bluetooth"
+problem = "Windows non trova nessun componente Bluetooth."
+fixed = "Windows ha ritrovato il componente Bluetooth."
+resolved = "Windows non trovava il Bluetooth · ritrovato"
+steps = [
+  "Non tutti i computer hanno il Bluetooth. Su un computer fisso si può aggiungere con un piccolo adattatore Bluetooth USB.",
+  "Su un portatile, cerca un tasto con il disegno di un aereo o di onde radio e premilo, da solo o insieme al tasto Fn.",
+  "Se il Bluetooth manca ancora, potrebbe essere disattivato nella schermata di configurazione del computer (BIOS). Chiedi al negozio o all'assistenza del produttore del computer di riattivarlo lì.",
+]
+
+[rule."bluetooth.adapter_disabled"]
+title = "L'adattatore Bluetooth è disattivato"
+problem = "L'adattatore Bluetooth è disattivato in Windows, quindi niente può collegarsi via Bluetooth."
+fixed = "Ho riattivato l'adattatore Bluetooth."
+resolved = "L'adattatore Bluetooth era disattivato · riattivato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."bluetooth.driver_problem"]
+title = "Il driver Bluetooth non funziona"
+problem = "Il driver Bluetooth ha smesso di funzionare, quindi niente può collegarsi via Bluetooth."
+fixed = "Ho rimesso in funzione il driver Bluetooth."
+resolved = "Il driver Bluetooth non funzionava · riparato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."bluetooth.service_stopped"]
+title = "Il servizio Bluetooth è spento"
+problem = "Il servizio Bluetooth di Windows è spento, quindi i dispositivi Bluetooth non possono collegarsi."
+fixed = "Ho riattivato il servizio Bluetooth di Windows."
+resolved = "Il servizio Bluetooth era spento · riattivato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."bluetooth.airplane_mode"]
+title = "La modalità aereo ha spento il Bluetooth"
+problem = "La modalità aereo è attiva e ha spento il Bluetooth."
+fixed = "Ho riattivato il Bluetooth. La modalità aereo è ancora attiva, quindi il Wi-Fi resta spento finché non disattivi la modalità aereo."
+resolved = "La modalità aereo aveva spento il Bluetooth · riattivato"
+steps = [
+  "Fai clic sulle {ui:quick_settings} icone di rete, audio o batteria in basso a destra sullo schermo.",
+  "Fai clic su {ui:bluetooth} \"Bluetooth\" in modo che sia evidenziato (la modalità aereo può restare attiva).",
+]
+
+[rule."bluetooth.off"]
+title = "Il Bluetooth è spento"
+problem = "Il Bluetooth è spento."
+fixed = "Ho riattivato il Bluetooth. Le cuffie o gli altri dispositivi Bluetooth possono collegarsi di nuovo."
+resolved = "Il Bluetooth era spento · riattivato"
+steps = [
+  "Fai clic sulle {ui:quick_settings} icone di rete, audio o batteria in basso a destra sullo schermo.",
+  "Fai clic su {ui:bluetooth} \"Bluetooth\" in modo che sia evidenziato.",
+]
+
+[rule."bluetooth.radio_hw_off"]
+title = "Il Bluetooth è spento da un tasto o interruttore"
+problem = "Il Bluetooth è stato spento con un tasto o un interruttore sul computer."
+steps = [
+  "Cerca un tasto con il disegno di un aereo o di onde radio e premilo, da solo o insieme al tasto Fn.",
+  "Alcuni portatili hanno un piccolo interruttore senza fili sul lato o sul davanti: spostalo su acceso.",
+]

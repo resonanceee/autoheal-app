@@ -1,0 +1,42 @@
+# Italian texts of rules/macos/pointer.toml. Machine-translated: needs native review.
+
+healthy = "Il trackpad o il mouse funziona"
+healthy_tips = [
+  "Se toccare il trackpad non fa clic, apri {ui:settings} Impostazioni di Sistema, fai clic su Trackpad e attiva \"Tocca per fare clic\". Oppure premi il trackpad finché non fa clic.",
+  "Se un mouse non muove il puntatore, scollegalo e ricollegalo.",
+  "Se il mouse è senza fili, controlla che sia acceso e carico.",
+]
+
+[rule."pointer.bt_battery_low"]
+title = "La batteria di \"{name}\" è quasi scarica"
+problem = "La batteria del mouse o trackpad Bluetooth \"{name}\" è quasi scarica, quindi potrebbe smettere di funzionare da un momento all'altro."
+steps = ["Carica \"{name}\" (collegalo al Mac con il suo cavo) o cambia le batterie."]
+
+[rule."pointer.bt_disconnected"]
+title = "Il dispositivo \"{name}\" non è connesso"
+problem = "Il mouse o trackpad Bluetooth \"{name}\" è abbinato a questo Mac ma non è connesso."
+steps = [
+  "Spegni e riaccendi \"{name}\" (l'interruttore è sotto o sul bordo posteriore) e assicurati che sia carico.",
+  "Fai clic sull'icona di {ui:control_center} Centro di Controllo nella barra dei menu, fai clic su {ui:bluetooth} Bluetooth e fai clic su \"{name}\" per connetterlo.",
+]
+
+[rule."pointer.not_found"]
+title = "Nessun trackpad o mouse trovato"
+problem = "Il Mac non trova un trackpad o un mouse."
+steps = [
+  "Scollega il mouse e ricollegalo, oppure prova un'altra porta.",
+  "Per un mouse o trackpad senza fili, spegnilo e riaccendilo e assicurati che sia carico.",
+]
+
+[rule."pointer.off_with_mouse"]
+title = "Il trackpad si spegne con un mouse collegato"
+problem = "Il trackpad è impostato per essere ignorato quando è collegato un mouse o un trackpad senza fili, e uno è collegato."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, fai clic su Accessibilità, poi su Controllo puntatore.",
+  "Disattiva \"Ignora il trackpad integrato quando sono presenti un mouse o un trackpad wireless\".",
+]
+
+[rule."pointer.speed_extreme"]
+title = "La velocità del puntatore è al minimo o al massimo"
+problem = "La velocità del puntatore è impostata al minimo o al massimo, quindi il puntatore si muove pianissimo o salta."
+steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Trackpad (o Mouse) e sposta il cursore \"Velocità di trascinamento\" verso il centro."]

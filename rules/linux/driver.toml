@@ -1,0 +1,63 @@
+# Driver health (category "driver"), Linux. Probes and fixes: crates/core/src/linux/driver.rs. Lab: lab/cat-linux.sh.
+# Offline only: drivers that are already on the computer. A newer driver from the maker is online-only (AI tier hook
+# in driver.rs); nothing is ever downloaded or installed here. Network devices are only reported.
+healthy = "All devices have their drivers loaded"
+healthy_tips = [
+    "If a device started acting up after a system update, restart the computer first.",
+    "If the device plugs in, unplug it and plug it in again, or try another USB port.",
+]
+
+[[rule]]
+id = "driver.blacklisted"
+title = "A device's driver is switched off"
+fixes = ["unblacklist_module", "load_module"]
+problem = "A driver the computer needs is switched off by a setting file, so its device doesn't work."
+fixed = "I loaded the driver, so the device works again."
+resolved = "A device's driver was switched off · loaded"
+steps = ["Restart the computer.", "If the device still doesn't work, ask the person who set up this computer: a setting file in /etc/modprobe.d switches its driver off."]
+
+[[rule]]
+id = "driver.module_missing"
+title = "A device's driver isn't loaded"
+fixes = ["load_module"]
+problem = "A device's driver isn't loaded, so the device doesn't work."
+fixed = "I loaded the device's driver, so it works again."
+resolved = "A device's driver wasn't loaded · loaded"
+steps = ["Restart the computer.", "If the device still doesn't work, unplug it, wait 10 seconds and plug it in again."]
+
+[[rule]]
+id = "driver.probe_failed"
+title = "A device's driver isn't working"
+fixes = ["rescan_hardware"]
+problem = "A device's driver is loaded but can't start the device."
+fixed = "I asked the computer to look for the device again, and its driver took it."
+resolved = "A device's driver wasn't working · fixed"
+steps = ["Restart the computer.", "If the device is plugged in, unplug it, wait 10 seconds and plug it in again."]
+
+[[rule]]
+id = "driver.no_driver"
+title = "A device has no driver"
+status = "needs_user"
+problem = "No driver is installed for one of the computer's devices, so it can't be used."
+steps = ["Install the remaining system updates and restart the computer.", "Check the device maker's support website for a Linux driver, or ask the person who set up this computer."]
+
+[[rule]]
+id = "driver.network_problem"
+title = "The network driver isn't working"
+status = "needs_user"
+problem = "The WiFi or network hardware has no working driver."
+steps = ["Open Autoheal and choose \"Internet or WiFi\": that repair can load the network driver again.", "If the network still doesn't work, restart the computer."]
+
+[[rule]]
+id = "driver.load_failed"
+title = "A driver failed to load"
+status = "needs_user"
+problem = "A driver failed to load since the computer started. This often happens right after a system update, before a restart."
+steps = ["Restart the computer.", "If a driver fails to load again, install the remaining system updates and restart once more."]
+
+[[rule]]
+id = "driver.dkms_failed"
+title = "An added driver doesn't fit this system version"
+status = "needs_user"
+problem = "A driver that was added to this computer hasn't been rebuilt for the current system version, so its device may not work."
+steps = ["Install the remaining system updates and restart the computer.", "If the device still doesn't work, reinstall its driver (for example the graphics driver in Software & Updates, Additional Drivers)."]

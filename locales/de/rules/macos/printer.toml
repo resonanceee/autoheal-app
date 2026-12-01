@@ -1,0 +1,44 @@
+# German texts of rules/macos/printer.toml. Machine-translated: needs native review.
+
+healthy = "Drucker sind bereit, nichts hängt fest"
+healthy_tips = [
+  "Wenn nichts gedruckt wird, prüfen Sie, ob der Drucker eingeschaltet ist.",
+  "Prüfen Sie, ob der Drucker Papier und Tinte hat.",
+]
+
+[rule."printer.spooler_stopped"]
+title = "Der Druckdienst ist aus"
+resolved = "Der Druckdienst war aus · wieder eingeschaltet"
+problem = "Der Druckdienst des Mac ist ausgeschaltet, daher kann nichts gedruckt werden."
+fixed = "Ich habe den Druckdienst wieder eingeschaltet."
+steps = ["Starten Sie den Mac neu."]
+
+[rule."printer.none"]
+title = "Kein Drucker eingerichtet"
+problem = "Auf diesem Mac ist kein Drucker eingerichtet."
+steps = [
+    "Schalten Sie den Drucker ein und verbinden Sie ihn (per Kabel oder mit demselben WLAN wie der Mac).",
+    "Öffnen Sie {ui:settings} Systemeinstellungen, dann „Drucker & Scanner“, und klicken Sie auf „Drucker, Scanner oder Fax hinzufügen“.",
+]
+
+[rule."printer.paused"]
+title = "Ihr Drucker ist angehalten"
+resolved = "Der Drucker war angehalten · fortgesetzt"
+problem = "Der Drucker ist angehalten, daher warten Dokumente und werden nie gedruckt."
+fixed = "Ich habe den Drucker fortgesetzt, wartende Dokumente werden jetzt gedruckt."
+
+[rule."printer.rejecting"]
+title = "Ihr Drucker lehnt neue Dokumente ab"
+resolved = "Der Drucker lehnte neue Dokumente ab · nimmt sie wieder an"
+problem = "Der Drucker ist so eingestellt, dass er neue Dokumente ablehnt."
+fixed = "Ich habe den Drucker so eingestellt, dass er wieder Dokumente annimmt."
+
+[rule."printer.stuck_jobs"]
+title = "Ein Dokument hängt in der Warteschlange"
+resolved = "Ein Dokument hing in der Druckwarteschlange · entfernt"
+problem = "Ein Dokument hängt in der Druckwarteschlange fest und blockiert alles danach."
+fixed = "Ich habe das hängende Dokument aus der Warteschlange entfernt. Bitte drucken Sie es noch einmal."
+steps = [
+    "Schalten Sie den Drucker aus, warten Sie 10 Sekunden und schalten Sie ihn wieder ein.",
+    "Drucken Sie das Dokument dann noch einmal.",
+]

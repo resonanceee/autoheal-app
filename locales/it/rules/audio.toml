@@ -1,0 +1,105 @@
+# Italian texts of rules/audio.toml. Machine-translated: needs native review.
+
+healthy = "Audio e microfono funzionano"
+healthy_tips = [
+  "Se un'app è ancora senza audio, controlla il volume dentro quell'app.",
+  "Se l'audio esce dagli altoparlanti o dalle cuffie sbagliati, fai clic sulle {ui:quick_settings} icone di rete, audio o batteria in basso a destra sullo schermo, poi sulla freccia accanto al {ui:sound} cursore del volume, e scegli quelli giusti.",
+]
+
+[rule."audio.service_stopped"]
+title = "Il servizio audio è spento"
+problem = "Il servizio audio di Windows è spento, quindi il computer non può riprodurre né registrare alcun suono."
+fixed = "Ho riattivato il servizio audio di Windows."
+resolved = "Il servizio audio era spento · riattivato"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."audio.device_disabled"]
+title = "La scheda audio è disattivata"
+problem = "La scheda audio è disattivata in Windows, quindi mancano l'audio o il microfono."
+fixed = "Ho riattivato la scheda audio."
+resolved = "La scheda audio era disattivata · riattivata"
+steps = [
+  "Riavvia il computer.",
+]
+
+[rule."audio.no_speaker"]
+title = "Nessun altoparlante o cuffia trovati"
+problem = "Windows non trova altoparlanti o cuffie."
+steps = [
+  "Ricollega gli altoparlanti o le cuffie (o accendili, se sono senza fili).",
+  "Se usi gli altoparlanti del monitor, controlla che il suo cavo sia collegato.",
+]
+
+[rule."audio.speaker_muted"]
+title = "L'audio è disattivato"
+problem = "L'audio è disattivato."
+fixed = "Ho riattivato l'audio."
+resolved = "L'audio era disattivato · riattivato"
+
+[rule."audio.speaker_volume_low"]
+title = "Il volume è al minimo"
+problem = "Il volume è abbassato del tutto."
+fixed = "Ho rialzato il volume."
+resolved = "Il volume era al minimo · rialzato"
+
+[rule."audio.no_mic"]
+title = "Nessun microfono trovato"
+problem = "Windows non trova un microfono."
+steps = [
+  "Ricollega le cuffie con microfono o il microfono (o accendili, se sono senza fili).",
+  "Poi fai ripartire la chiamata.",
+]
+
+[rule."audio.mic_muted"]
+title = "Il microfono è disattivato"
+problem = "Il microfono è disattivato, quindi nelle chiamate non ti sentono."
+fixed = "Ho riattivato il microfono, così ora ti sentono di nuovo."
+resolved = "Il microfono era disattivato · riattivato"
+
+[rule."audio.mic_volume_low"]
+title = "Il microfono è al minimo"
+problem = "Il microfono è abbassato del tutto, quindi nelle chiamate non ti sentono."
+fixed = "Ho rialzato il microfono, così ora ti sentono di nuovo."
+resolved = "Il microfono era al minimo · rialzato"
+
+[rule."audio.mic_blocked"]
+title = "Le app non possono usare il microfono"
+problem = "Le impostazioni di privacy di Windows impediscono alle app di usare il microfono, quindi nelle chiamate non ti sentono."
+fixed = "Ho permesso di nuovo alle app di usare il microfono. Se l'app delle chiamate è aperta, riavviala."
+resolved = "Le app non potevano usare il microfono · di nuovo permesso"
+steps = [
+  "Apri {ui:settings} Impostazioni, poi Privacy e sicurezza, poi Microfono.",
+  "Attiva \"Accesso al microfono\", \"Consenti alle app di accedere al microfono\" e \"Consenti alle app desktop di accedere al microfono\".",
+]
+
+[rule."audio.browser_mic_off_for_all_sites"]
+title = "{browser} blocca il microfono per tutti i siti"
+problem = "{browser} è impostato in modo che nessun sito possa usare il microfono, quindi nelle chiamate sul web non ti sentono."
+fixed = "Ho rimesso {browser} in modo che chieda prima che un sito usi il microfono. Quando la chiamata lo chiede, scegli Consenti."
+resolved = "{browser} bloccava il microfono per tutti i siti · di nuovo chiede il permesso"
+steps = [
+  "In {browser}, apri Impostazioni e cerca \"microfono\".",
+  "Scegli \"I siti possono chiedere di usare il microfono\" (in Firefox: Permessi, Microfono, Impostazioni, poi togli la spunta a \"Blocca nuove richieste\").",
+  "Ricarica la pagina della chiamata.",
+]
+
+[rule."audio.site_mic_blocked"]
+title = "{site} non può usare il microfono"
+problem = "{browser} è impostato per bloccare il microfono su {site}, quindi nella chiamata non ti sentono."
+fixed = "Ho tolto il blocco in {browser}. La prossima volta che {site} chiede di usare il microfono, scegli Consenti."
+resolved = "{browser} bloccava il microfono su {site} · blocco tolto"
+steps = [
+  "Apri {site} in {browser}.",
+  "Fai clic sulla {ui:site_lock} piccola icona subito a sinistra dell'indirizzo web (un lucchetto o due cursori), trova Microfono e impostalo su Consenti (in Firefox, fai clic sulla × accanto a Bloccato).",
+  "Ricarica la pagina e rientra nella chiamata.",
+]
+
+[rule."audio.browser_mic_policy"]
+title = "{browser} non può usare il microfono"
+problem = "Un'impostazione messa su questo computer da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare il microfono. Autoheal non cambia queste impostazioni."
+steps = [
+  "Chiedi a chi gestisce questo computer di consentire il microfono in {browser}.",
+  "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
+]

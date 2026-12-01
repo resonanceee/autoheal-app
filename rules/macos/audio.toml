@@ -1,0 +1,100 @@
+# Sound and microphone (category "audio"), macOS. Probes: crates/core/src/macos/audio.rs. Lab plan: lab/README-macos.md.
+healthy = "Sound and microphone are working"
+healthy_tips = [
+  "If one app has no sound or can't hear you, check the volume inside that app.",
+  "If an app can't hear you, open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, then Microphone, and switch that app on.",
+]
+
+[[rule]]
+id = "audio.no_speaker"
+os_limit = false
+title = "No speakers or headphones found"
+problem = "The Mac can't find any speakers or headphones."
+steps = ["Plug the speakers or headphones in again (or turn them on if they are Bluetooth).", "Then open {ui:settings} System Settings, {ui:sound} Sound, and pick your speakers or headphones under \"Output\"."]
+
+[[rule]]
+id = "audio.speaker_muted"
+title = "Your sound is muted"
+fixes = ["unmute_speakers"]
+problem = "The sound is muted."
+fixed = "I unmuted the sound."
+resolved = "The sound was muted · unmuted"
+
+[[rule]]
+id = "audio.speaker_volume_low"
+title = "Your volume is all the way down"
+fixes = ["turn_up_speakers"]
+problem = "The volume is turned all the way down."
+fixed = "I turned the volume back up."
+resolved = "The volume was all the way down · turned back up"
+
+[[rule]]
+id = "audio.no_mic"
+os_limit = false
+title = "No microphone found"
+problem = "The Mac can't find a microphone."
+steps = ["Plug the headset or microphone in again (or turn it on if it is Bluetooth).", "Then open {ui:settings} System Settings, {ui:sound} Sound, and pick the microphone under \"Input\"."]
+
+[[rule]]
+id = "audio.mic_muted"
+title = "Your microphone is muted"
+fixes = ["unmute_microphone"]
+problem = "The microphone is muted, so people in calls can't hear you."
+fixed = "I unmuted the microphone, so people can hear you again."
+resolved = "The microphone was muted · unmuted"
+
+[[rule]]
+id = "audio.mic_volume_low"
+title = "Your microphone is turned all the way down"
+fixes = ["turn_up_microphone"]
+problem = "The microphone is turned all the way down, so people in calls can't hear you."
+fixed = "I turned the microphone back up, so people can hear you again."
+resolved = "The microphone was all the way down · turned back up"
+
+[[rule]]
+id = "audio.app_denied"
+os_limit = true
+title = "macOS doesn't let {apps} use the microphone"
+status = "needs_user"
+maybe_deliberate = true
+problem = "macOS doesn't let {apps} use the microphone, so people in calls can't hear you."
+steps = ["Open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, then Microphone.", "Switch on {apps}.", "Quit and reopen {apps}."]
+
+# Web browsers (Chrome, Edge, Brave, Arc, Vivaldi, Opera, Firefox, Safari): {browser} and {site} come from the finding.
+[[rule]]
+id = "audio.browser_mic_off_for_all_sites"
+os_limit = false
+title = "{browser} blocks the microphone for all websites"
+fixes = ["unblock_site_microphone"]
+status = "needs_user"
+problem = "{browser} is set so that no website may use the microphone, so people in web calls can't hear you."
+fixed = "I set {browser} back to asking before a website uses the microphone. When your call asks, choose Allow."
+resolved = "{browser} blocked the microphone for every website · set back to ask"
+steps = [
+    "In {browser}, open Settings and search for \"microphone\" (in Safari: Safari, Settings, Websites, Microphone).",
+    "Choose \"Sites can ask to use your microphone\" (in Firefox: Permissions, Microphone, Settings, then untick \"Block new requests\"; in Safari: set \"When visiting other websites\" to Ask).",
+    "Reload the call's page.",
+]
+
+[[rule]]
+id = "audio.site_mic_blocked"
+os_limit = false
+title = "{site} can't use your microphone"
+fixes = ["unblock_site_microphone"]
+status = "needs_user"
+problem = "{browser} is set to block the microphone for {site}, so people in the call can't hear you."
+fixed = "I removed the block in {browser}. The next time {site} asks to use the microphone, choose Allow."
+resolved = "{browser} blocked the microphone for {site} · block removed"
+steps = [
+    "Open {site} in {browser}.",
+    "Click the {ui:site_lock} small icon just left of the web address (a lock or two sliders), find Microphone and set it to Allow (in Firefox, click the × next to Blocked; in Safari: Safari, Settings for This Website, Microphone, Allow).",
+    "Reload the page and join the call again.",
+]
+
+[[rule]]
+id = "audio.browser_mic_policy"
+os_limit = false
+title = "{browser} isn't allowed to use the microphone"
+status = "needs_user"
+problem = "A setting put on this Mac by whoever manages it (for example work or school) stops {browser} from using the microphone. Autoheal doesn't change those settings."
+steps = ["Ask whoever manages this Mac to allow the microphone in {browser}.", "Until then, join the call in another browser or in the call's own app."]

@@ -1,0 +1,79 @@
+# German texts of rules/printer.toml. Machine-translated: needs native review.
+
+healthy = "Der Drucker ist bereit zum Drucken"
+healthy_tips = [
+  "Wenn nichts gedruckt wird, prüfen Sie, ob der Drucker eingeschaltet ist.",
+  "Achten Sie darauf, dass der Drucker Papier und Tinte hat.",
+]
+
+[rule."printer.spooler_stopped"]
+title = "Der Druckdienst ist aus"
+problem = "Der Windows-Druckdienst ist ausgeschaltet, daher kann nichts gedruckt werden."
+fixed = "Ich habe den Windows-Druckdienst wieder eingeschaltet."
+resolved = "Der Druckdienst war aus · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."printer.none"]
+title = "Kein Drucker eingerichtet"
+problem = "Auf diesem Computer ist kein Drucker eingerichtet."
+steps = [
+    "Schalten Sie den Drucker ein und verbinden Sie ihn (per Kabel oder mit demselben WLAN wie der Computer).",
+    "Öffnen Sie {ui:settings} Einstellungen, dann {ui:bluetooth} „Bluetooth und Geräte“, dann „Drucker und Scanner“, und wählen Sie „Gerät hinzufügen“.",
+]
+
+[rule."printer.paused"]
+title = "Ihr Drucker ist angehalten"
+problem = "Der Drucker „{name}“ ist angehalten, daher warten Dokumente und werden nie gedruckt."
+fixed = "Ich habe den Drucker „{name}“ fortgesetzt, wartende Dokumente werden jetzt gedruckt."
+resolved = "Der Drucker „{name}“ war angehalten · fortgesetzt"
+
+[rule."printer.offline"]
+title = "Ihr Drucker ist auf offline gestellt"
+problem = "Windows ist für „{name}“ auf „Drucker offline verwenden“ gestellt, daher hält es Dokumente zurück, statt sie an den Drucker zu schicken."
+fixed = "Ich habe den Drucker „{name}“ wieder online geschaltet, Dokumente gehen wieder an ihn."
+resolved = "Der Drucker „{name}“ war auf offline gestellt · wieder online"
+
+[rule."printer.stuck_jobs"]
+title = "Ein Dokument hängt in der Warteschlange"
+problem = "Ein Dokument hängt in der Druckwarteschlange fest und blockiert alles danach."
+fixed = "Ich habe das hängende Dokument aus der Warteschlange entfernt. Bitte drucken Sie es noch einmal."
+resolved = "Ein Dokument hing in der Druckwarteschlange · entfernt"
+steps = [
+    "Schalten Sie den Drucker aus, warten Sie 10 Sekunden und schalten Sie ihn wieder ein.",
+    "Drucken Sie das Dokument dann noch einmal.",
+]
+
+[rule."printer.default_wrong"]
+title = "Dokumente gehen an den falschen Drucker"
+problem = "Dokumente gehen an einen Drucker, der „als Datei speichert“, statt an Ihren echten Drucker."
+fixed = "Ich habe Ihren echten Drucker wieder zum Standard gemacht und verhindert, dass Windows das von selbst ändert."
+resolved = "Dokumente gingen an den falschen Drucker · echter Drucker als Standard festgelegt"
+steps = ["Öffnen Sie {ui:settings} Einstellungen, dann {ui:bluetooth} „Bluetooth und Geräte“, dann „Drucker und Scanner“, wählen Sie Ihren Drucker und dann „Als Standard festlegen“."]
+
+[rule."printer.off"]
+title = "Ihr Drucker ist ausgeschaltet"
+problem = "Der Drucker „{name}“ ist ausgeschaltet oder nicht erreichbar, daher kommen keine Dokumente bei ihm an."
+fixed = "Dokumente gehen jetzt an den Drucker, den Sie gewählt haben."
+resolved = "Der Drucker „{name}“ ist ausgeschaltet · anderer Drucker gewählt"
+steps = [
+  "Schalten Sie den Drucker „{name}“ ein und warten Sie, bis er bereit ist.",
+  "Prüfen Sie das Kabel des Druckers, oder ob der Drucker im selben WLAN ist wie der Computer.",
+]
+
+[rule."printer.choose"]
+title = "Mehrere Drucker sind eingerichtet"
+problem = "Der Drucker ist bereit. Dokumente gehen an „{name}“."
+fixed = "Dokumente gehen jetzt an den Drucker, den Sie gewählt haben."
+resolved = "Dokumente gingen an „{name}“ · der gewählte Drucker ist jetzt der Standard"
+steps = [
+  "Um den Drucker selbst zu wählen: Öffnen Sie {ui:settings} Einstellungen, dann {ui:bluetooth} „Bluetooth und Geräte“, dann „Drucker und Scanner“, wählen Sie den Drucker und dann „Als Standard festlegen“.",
+]
+
+[rule."printer.no_default"]
+title = "Kein Drucker für Ihre Dokumente gewählt"
+problem = "Dokumente gehen an keinen Ihrer Drucker."
+fixed = "Dokumente gehen jetzt an den Drucker, den Sie gewählt haben."
+resolved = "Kein Drucker war für Dokumente gewählt · der gewählte Drucker ist jetzt der Standard"
+steps = [
+  "Um den Drucker selbst zu wählen: Öffnen Sie {ui:settings} Einstellungen, dann {ui:bluetooth} „Bluetooth und Geräte“, dann „Drucker und Scanner“, wählen Sie den Drucker und dann „Als Standard festlegen“.",
+]

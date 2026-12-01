@@ -1,0 +1,49 @@
+# Printing (category "printer"), macOS. Probes: crates/core/src/macos/printer.rs. Lab plan: lab/README-macos.md.
+healthy = "Printers are ready and nothing is stuck"
+healthy_tips = [
+  "If nothing prints, check that the printer is switched on.",
+  "Check that the printer has paper and ink.",
+]
+
+[[rule]]
+id = "printer.spooler_stopped"
+os_limit = false
+title = "The printing service is off"
+fixes = ["start_cups"]
+problem = "The Mac's printing service is switched off, so nothing can be printed."
+fixed = "I switched the printing service back on."
+resolved = "The printing service was off · switched back on"
+steps = ["Restart the Mac."]
+
+[[rule]]
+id = "printer.none"
+os_limit = false
+title = "No printer is set up"
+problem = "No printer is set up on this Mac."
+steps = ["Turn the printer on and connect it (cable, or the same Wi-Fi as the Mac).", "Open {ui:settings} System Settings, then Printers & Scanners, and click \"Add Printer, Scanner or Fax\"."]
+
+[[rule]]
+id = "printer.paused"
+title = "Your printer is paused"
+fixes = ["resume_printer"]
+problem = "The printer is paused, so documents wait and never print."
+fixed = "I resumed the printer, so waiting documents print now."
+resolved = "The printer was paused · resumed"
+
+[[rule]]
+id = "printer.rejecting"
+title = "Your printer refuses new documents"
+fixes = ["accept_jobs"]
+problem = "The printer is set to refuse new documents."
+fixed = "I set the printer to accept documents again."
+resolved = "The printer refused new documents · accepts them again"
+
+[[rule]]
+id = "printer.stuck_jobs"
+os_limit = false
+title = "A document is stuck in the print queue"
+fixes = ["clear_stuck_jobs"]
+problem = "A document is stuck in the print queue and blocks everything after it."
+fixed = "I removed the stuck document from the queue. Please print it again."
+resolved = "A document was stuck in the print queue · removed"
+steps = ["Turn the printer off, wait 10 seconds and turn it on again.", "Then print the document again."]

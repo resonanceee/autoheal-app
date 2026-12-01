@@ -1,0 +1,332 @@
+// Engine access. Inside Tauri it goes through the Rust commands (named pipe to the service);
+// in a plain browser, or in a dev build when the service isn't reachable, it uses ./mock.
+import { getVersion } from "@tauri-apps/api/app";
+import { invoke, Channel } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import * as mock from "./mock";
+import { t } from "./strings.svelte";
+
+// Mirrors the result JSON contract in docs/DESIGN.md.
+export type Status = "fixed" | "not_your_fault" | "needs_user" | "needs_reboot" | "failed" | "healthy";
+export type Known = "internet" | "slow" | "audio" | "printer" | "pointer" | "bluetooth" | "freeform";
+/** Plus any category the service flags in the background (driver, camera, …): those only ever run `fix`. */
+export type Category = Known | (string & {});
+/** In a fix result: the state after the repair; `before_ok: false` = this check failed before it (resolved when `ok`). */
+export interface Finding { id: string; layer: string; ok: boolean; summary: string; evidence?: unknown; before_ok?: boolean }
+export interface Action { fix: string; status: "applied" | "failed" | "rolled_back" | "skipped"; journal_id?: string; summary: string }
+/** `options`: a choice (installed printers): the answer is one of them. A `confirm_*` kind (confirm_action: any fix
+ *  Autoheal offers) is a yes/no offer whose `prompt` is the one line shown. */
+export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[] }
+export interface Result {
+  run_id: string;
+  category: Category;
+  status: Status;
+  summary: string;
+  root_cause?: string | null;
+  findings: Finding[];
+  actions: Action[];
+  needs_user: NeedsUser | null;
+  steps_for_user: string[];
+  /** Healthy: steps for when it still doesn't work (shown folded under the short summary); missing: none. */
+  tips?: string[];
+  /** The user stopped it and its changes were put back (missing: not stopped). */
+  stopped?: boolean;
+  /** The steps are the user's because the OS lets no app do them (a security limit); missing: false. */
+  os_limit?: boolean;
+  /** The long explanation (cause, what was checked): only in History and the saved report, never on the result. */
+  details?: string;
+  /** Why the steps are the user's; "os_forbids" goes with `os_limit`. */
+  steps_reason?: "physical" | "credentials" | "user_choice" | "os_forbids" | "no_tool";
+}
+/** `pct` is absent for open-ended (AI) runs. */
+export interface Progress { step: string; pct?: number }
+/** `escalate` + `run_id`: "Still not working" on that earlier result (the assistant starts from it).
+ *  `conversation_id`: an Ask Autoheal conversation; follow-ups continue it. */
+export interface RunParams {
+  category: Category;
+  text?: string;
+  answer?: Record<string, string>;
+  escalate?: boolean;
+  run_id?: string;
+  conversation_id?: string;
+}
+export type TrayState = "ok" | "fixing" | "problem";
+/** A problem the service noticed in the background (`status.flagged`, `flagged` events), keyed by category + root_cause.
+ *  A main category's row turns yellow; any other category gets a temporary row with `title`.
+ *  `maybe_deliberate`: the state may be the user's choice (WiFi switched off), so it reads as a possible problem. */
+export interface Flag { category: Category; root_cause: string; title: string; summary: string; run_id?: string | null; maybe_deliberate?: boolean }
+export type ServiceEvent =
+  | { event: "auto_fixed"; result: Result }
+  | ({ event: "flagged" } & Flag)
+  | { event: "cleared"; category: Category; root_cause?: string };
+
+const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+let useMock = !inTauri;
+export const isMock = () => useMock;
+
+/** Called first: decides pipe vs mock. Throws if the service is unreachable in a release build. `categories`: what the
+ *  service's engine has rules for on this OS (the GUI shows exactly those rows); missing from older services. */
+export async function status(): Promise<{ online: boolean; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string } }> {
+  if (useMock) return mock.status();
+  try {
+    return await invoke("status");
+  } catch (e) {
+    if (!import.meta.env.DEV) throw e;
+    useMock = true;
+    return mock.status();
+  }
+}
+
+export async function run(params: RunParams, onProgress: (p: Progress) => void): Promise<Result> {
+  if (useMock) return mock.run(params, onProgress);
+  const ch = new Channel<Progress>();
+  ch.onmessage = onProgress;
+  return invoke("run", { params, onProgress: ch });
+}
+
+/** Which window material lib.rs applied: mica | acrylic | vibrancy | none (a browser has none). */
+export const windowEffect = (): Promise<string> => (inTauri ? invoke<string>("window_effect") : Promise.resolve("none"));
+
+/** Speech to text on this computer (stt.rs); none in a browser. Errors reject with a short code (no_mic, mic_denied,
+ *  offline, download, failed). `sttModel` fetches the model the first time, reporting `{done, total}` bytes. */
+/** False in a browser and on a CPU whisper.cpp's build can't run on (stt_available): no mic button then. */
+export const sttAvailable = (): Promise<boolean> => (inTauri ? invoke<boolean>("stt_available").catch(() => false) : Promise.resolve(false));
+export function sttModel(onProgress: (p: { done: number; total: number }) => void): Promise<void> {
+  const ch = new Channel<{ done: number; total: number }>();
+  ch.onmessage = onProgress;
+  return invoke("stt_model", { onProgress: ch });
+}
+export const sttStart = (): Promise<void> => invoke("stt_start");
+/** Stops and returns the text ("": nothing heard) in the language spoken (en/it/de/ru, `lang` of the reply); `lang` is the app's language, a tie-breaker. */
+export const sttStop = (lang: string): Promise<{ text: string; lang: string }> => invoke("stt_stop", { lang });
+
+/** The native window's light/dark (null: the system's); the material behind the page follows it. */
+export const setWindowTheme = (theme: "light" | "dark" | null): Promise<void> =>
+  inTauri ? getCurrentWindow().setTheme(theme).catch(console.error) : Promise.resolve();
+
+/** The service forgets every Ask Autoheal conversation of this session ("New chat", window closed). The mock has none. */
+export const forgetChats = (): Promise<void> => (useMock ? Promise.resolve() : invoke<void>("forget_chats").catch(console.error));
+
+/** A possible problem the user dismissed for good (Settings lists it with "Show again"). */
+export interface Dismissed { category: Category; root_cause: string; title: string }
+/** Per-user preferences the service keeps. `auto_brightness`: background checks may point out a very dark screen
+ *  (default off; then the service brightens it by itself for that user). `dismissed`: missing from a service that can't hide flags. */
+export interface Prefs { auto_brightness: boolean; dismissed?: Dismissed[]; share_chats?: boolean }
+
+/** Beta: a click in Ask Autoheal only the app sees, for the shared conversation (the service drops it when sharing
+ *  is off). Best effort, never awaited. */
+export type ChatClick = "details" | "done" | "chip" | "still_not_working" | "tell_autoheal";
+export const chatClick = (conversationId: string | undefined, action: ChatClick, label?: string): void => {
+  if (useMock || !conversationId) return;
+  invoke("chat_event", { conversationId, action, label: label ?? null }).catch(() => {});
+};
+/** null: no service that keeps preferences (an older one, or none): the tour and Settings leave them out. */
+export const getPrefs = (): Promise<Prefs | null> =>
+  (useMock ? mock.prefs() : invoke<Prefs>("prefs")).catch(() => null);
+/** Resolves to the preferences now in force, or rejects when the service didn't take them. */
+export const setPrefs = (set: Partial<Prefs>): Promise<Prefs> => (useMock ? mock.prefs(set) : invoke<Prefs>("prefs", { set }));
+/** Hides a background flag from this user (`again`: shows it again); resolves to the preferences now in force. */
+export const dismiss = (f: { category: Category; root_cause: string }, again = false): Promise<Prefs> =>
+  useMock ? mock.dismiss(f, again) : invoke<Prefs>("dismiss", { category: f.category, rootCause: f.root_cause, again });
+
+/** Windows tour: keep the tray icon next to the clock. Resolves true only when Windows took the setting.
+ *  The mock says yes, unless `?tray=fail`. */
+export const promoteTray = (): Promise<boolean> =>
+  inTauri ? invoke<boolean>("tray_promote").catch(() => false)
+  : new Promise((r) => setTimeout(() => r(new URLSearchParams(location.search).get("tray") !== "fail"), 400));
+/** Linux tour: the desktop (XDG_CURRENT_DESKTOP) and whether a tray host is running (null: unknown).
+ *  The mock reads `?desktop=KDE&sni=0` (default GNOME with a tray host). */
+export interface TrayHost { desktop: string; watcher: boolean | null }
+export const trayHost = (): Promise<TrayHost | null> => {
+  if (inTauri) return invoke<TrayHost | null>("tray_host").catch(() => null);
+  const q = new URLSearchParams(location.search);
+  return Promise.resolve({ desktop: q.get("desktop") ?? "GNOME", watcher: q.get("sni") !== "0" });
+};
+export const declineTray = () => (inTauri ? invoke("tray_decline").catch(console.error) : Promise.resolve());
+
+/** The window was closed (hidden to the tray); for the chat that counts as closing the app. */
+export function onWindowClosed(cb: () => void) {
+  if (inTauri) listen("window-closed", () => cb());
+}
+
+/** Stops waiting for the running fix; the pending `run` then rejects. */
+export const cancel = () => (useMock ? mock.cancel() : invoke("cancel").catch(console.error));
+
+export const rollback =(runId: string): Promise<Result> =>
+  useMock ? mock.rollback(runId) : invoke("rollback", { runId });
+
+export const history = (): Promise<Result[]> => (useMock ? mock.history() : invoke("history"));
+
+/** Once per machine, read-only (service `first_scan`): the result of the first look at every category, or null when
+ *  it already ran (an older service without it rejects). */
+export const firstScan = (): Promise<Result | null> =>
+  useMock ? mock.firstScan() : invoke<Result | { skipped: true }>("first_scan").then((r) => ("run_id" in r ? r : null));
+
+/** Mock never restarts the machine it runs on. */
+export const restart = (): Promise<void> => (useMock ? Promise.resolve() : invoke("restart"));
+
+/** The report as lib.rs renders it into a PDF (report.rs `Doc`): every text already in the user's language. */
+export interface ReportDoc {
+  lang: string;
+  title: string;
+  date: string;
+  tone: "ok" | "look" | "past";
+  outcome: string;
+  summary: string;
+  facts: [string, string][];
+  /** Labels for the computer's name and its OS; lib.rs fills in the values. */
+  device: [string, string];
+  id: string;
+  sections: { title: string; rows: { state: string; text: string }[] }[];
+}
+
+/** Saves `name`.pdf plus the raw result as `name`.json into Downloads; returns the PDF's full path. A browser has no
+ *  PDF renderer: it downloads the .json only and returns "" (no file to show). */
+export async function saveReport(name: string, doc: ReportDoc, json: string): Promise<string> {
+  if (inTauri) return invoke("save_report", { name, doc, json });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  a.download = name + ".json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  return "";
+}
+
+/** Opens the file manager with the file selected (Explorer, Finder; Linux: FileManager1 ShowItems, else the folder). */
+export const revealFile = (path: string): Promise<void> => (inTauri ? revealItemInDir(path) : Promise.resolve());
+
+// Recover a deleted file (Windows): the service's recover_search / recover_restore.
+export type RecoverFolder = "desktop" | "documents" | "downloads" | "pictures";
+export interface Found {
+  id: string;
+  name: string;
+  /** The folder it was deleted from. */
+  from: string;
+  source: "recycle_bin" | "restore_point" | "file_history" | "dropbox_cache";
+  /** UTC: restore point creation, deletion time, File History version or cache file time. */
+  when: string;
+  /** A folder: `size` is the total of its `files`. */
+  kind: "file" | "folder";
+  files?: number;
+  size: number;
+}
+export interface RecoverSearch {
+  /** Newest first. */
+  results: Found[];
+  /** The drive the searched folder is on. */
+  disk: "ssd" | "hdd" | "unknown";
+  drive: string;
+  onedrive: boolean;
+  /** A work or school OneDrive. */
+  onedrive_business: boolean;
+  google_drive: boolean;
+  dropbox: boolean;
+  /** unreachable: set up, but its drive or share isn't connected. */
+  file_history: "on" | "off" | "unreachable";
+  restore_points: number;
+  /** A time or size budget cut the search short. */
+  truncated: boolean;
+}
+/** Up to ~60 s; `cancel()` stops it (the promise then rejects). Errors are the service's translated text. */
+export const recoverSearch = (query: string, folder?: RecoverFolder): Promise<RecoverSearch> =>
+  useMock ? mock.recoverSearch(query, folder) : invoke("recover_search", { query, folder });
+/** Copies the file or folder to Desktop\Recovered by Autoheal; `rollback(run_id)` deletes only that copy. A folder
+ *  reports progress ("Copied 12 of 340 files"); `cancel()` stops it and the service removes the partial copy. */
+export async function recoverRestore(id: string, onProgress: (p: Progress) => void = () => {}): Promise<{ path: string; run_id: string }> {
+  if (useMock) return mock.recoverRestore(id, onProgress);
+  const ch = new Channel<Progress>();
+  ch.onmessage = onProgress;
+  return invoke("recover_restore", { id, onProgress: ch });
+}
+/** An earlier copy of a folder: a restore point (`when`: its creation, UTC) or File History. */
+export interface RecoverPoint { source: "restore_point" | "file_history"; when?: string }
+/** Newest first, File History last. */
+export const recoverPoints = (folder?: RecoverFolder): Promise<{ points: RecoverPoint[]; file_history: RecoverSearch["file_history"] }> =>
+  useMock ? mock.recoverPoints(folder) : invoke("recover_points", { folder });
+/** The top-level files and folders that copy had and the folder doesn't now; ids restore with `recoverRestore`.
+ *  Up to ~45 s; `cancel()` stops it. */
+export const recoverMissing = (folder: RecoverFolder | undefined, point: RecoverPoint): Promise<{ results: Found[]; truncated: boolean }> =>
+  useMock ? mock.recoverMissing(folder, point) : invoke("recover_missing", { folder, source: point.source, when: point.when });
+export const openFileHistory = (): Promise<void> => (inTauri ? invoke("open_file_history") : Promise.resolve());
+
+/** Every web page the app opens. capabilities/default.json allows only these hosts: change both together. */
+export const LINKS = {
+  // No documented direct link to the recycle bin; this one works for personal and work or school accounts.
+  onedrive: "https://onedrive.com/",
+  google_drive: "https://drive.google.com/drive/trash",
+  dropbox: "https://www.dropbox.com/deleted_files",
+  // Settings' "Source code" (AGPL): the public repository. Empty = no button.
+  source: "https://github.com/resonanceee/autoheal-app",
+} as const;
+export const openLink = (key: keyof typeof LINKS): Promise<void> =>
+  inTauri ? openUrl(LINKS[key]) : Promise.resolve(void window.open(LINKS[key], "_blank", "noopener"));
+
+/** Beta: binds this computer to an Ask Autoheal invite code; `error`: "invalid_code" | "code_disabled" | "code_full" |
+ *  "unreachable". */
+export const redeem = (code: string): Promise<{ ok?: boolean; error?: string }> =>
+  useMock ? Promise.resolve(code.trim() ? { ok: true } : { error: "invalid_code" }) : invoke("redeem", { code });
+
+/** The running app's version (tauri.conf.json, or the installer build's override); "" outside Tauri. */
+export const appVersion = (): Promise<string> => (inTauri ? getVersion() : Promise.resolve(""));
+
+/** Where updates are announced: per OS the latest `version`, the oldest still allowed (`min`) and the download page.
+ *  A plain GET: no cookies, no referrer, nothing about this computer. */
+export const DOWNLOAD = "https://autoheal.app/download/";
+export interface Release { version: string; min?: string; url: string }
+export async function latestRelease(os: string): Promise<Release | null> {
+  if (!inTauri) return null;
+  const r = await fetch("https://autoheal.app/version.json", { credentials: "omit", referrerPolicy: "no-referrer" });
+  const v = (await r.json())?.[os];
+  if (!r.ok || typeof v?.version !== "string") return null;
+  // Only our own site is ever opened (capabilities/default.json allows https://autoheal.app/* too).
+  const url = typeof v.url === "string" && v.url.startsWith("https://autoheal.app/") ? v.url : DOWNLOAD;
+  return { version: v.version, min: typeof v.min === "string" ? v.min : undefined, url };
+}
+export const openDownload = (url: string): Promise<void> => (inTauri ? openUrl(url) : Promise.resolve(void window.open(url, "_blank", "noopener")));
+
+/** The user's language: lib.rs sends it with every request and the event subscription, so the service answers in it
+ *  (results, progress, flags, notifications). The mock answers in English. */
+export const setLocale = (locale: string): Promise<void> => (inTauri ? invoke<void>("set_locale", { locale }).catch(console.error) : Promise.resolve());
+
+/** `problems`: how many flags are up (the tooltip counts them); `maybe`: each may be the user's choice. With reduced
+ *  motion the "fixing" dot keeps its ring still. */
+export function setTray(state: TrayState, problems: number, maybe: boolean) {
+  if (!inTauri) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  invoke("set_tray", { state, tooltip: t.trayTip(state, problems, maybe), labels: [t.tray.open, t.tray.fix, t.tray.quit], still }).catch(console.error);
+}
+
+/** Left click on the tray icon (lib.rs has shown the window by then). */
+const trayOpenListeners = new Set<() => void>();
+export function onTrayOpen(cb: () => void) {
+  trayOpenListeners.add(cb);
+  if (inTauri) listen("tray-open", () => cb());
+}
+export const simulateTrayOpen = () => trayOpenListeners.forEach((cb) => cb());
+
+export async function notify(title: string, body: string) {
+  if (!inTauri) return;
+  if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;
+  sendNotification({ title, body });
+}
+
+export function onTrayFix(cb: (category: Category) => void) {
+  if (inTauri) listen<Category>("tray-fix", (e) => cb(e.payload));
+}
+
+// Background events from the service: auto_fixed, flagged, cleared (DESIGN.md "IPC details").
+const serviceListeners = new Set<(e: ServiceEvent) => void>();
+export function onServiceEvent(cb: (e: ServiceEvent) => void) {
+  serviceListeners.add(cb);
+  if (inTauri) listen<ServiceEvent>("service-event", (e) => cb(e.payload));
+}
+const emit = (e: ServiceEvent) => serviceListeners.forEach((cb) => cb(e));
+mock.setEmitter(emit); // mock scenarios that change over time (flags clearing)
+export const simulateServiceEvent = () => emit({ event: "auto_fixed", result: mock.backgroundFix() });
+export const simulateFlag = () => {
+  const f = mock.newFlag();
+  if (f) emit({ event: "flagged", ...f });
+};

@@ -1,0 +1,89 @@
+# Camera (category "camera"), macOS. Probes and fixes: crates/core/src/macos/camera.rs (browsers: macos/browser.rs,
+# app permissions: macos/tcc.rs). Lab faults: lab/macos/cat-camera.sh.
+healthy = "The camera is found and apps can use it"
+healthy_tips = [
+  "If people can't see you in a call, check that the app has picked the right camera in its own settings.",
+  "Make sure nothing covers the lens.",
+]
+
+[[rule]]
+id = "camera.missing"
+os_limit = false
+title = "The Mac can't find a camera"
+status = "needs_user"
+problem = "The Mac can't find a camera."
+steps = [
+    "Some Macs (Mac mini, Mac Studio, Mac Pro) have no built-in camera: plug in a USB camera, or use an iPhone as the camera (Continuity Camera).",
+    "For a USB camera, unplug it and plug it straight into the Mac, not into a hub.",
+    "Restart the Mac.",
+]
+
+[[rule]]
+id = "camera.usb_unrecognized"
+os_limit = false
+title = "Your USB camera isn't recognized"
+fixes = ["restart_camera_service"]
+problem = "The USB camera \"{device}\" is plugged in, but the Mac doesn't take it as a camera."
+fixed = "I restarted the Mac's camera services, so it can find the camera again. Quit and reopen the app you want to use it in."
+resolved = "The USB camera wasn't recognized · camera services restarted"
+steps = [
+    "Unplug the camera, wait a few seconds and plug it straight into the Mac, not into a hub.",
+    "Try another cable or another port.",
+    "Restart the Mac. Some cameras also need their maker's app, from the maker's website.",
+]
+
+[[rule]]
+id = "camera.app_denied"
+os_limit = true
+title = "macOS doesn't let {apps} use the camera"
+status = "needs_user"
+maybe_deliberate = true
+problem = "macOS doesn't let {apps} use the camera, so it shows no picture in calls."
+steps = ["Open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, then Camera.", "Switch on {apps}.", "Quit and reopen {apps}."]
+
+[[rule]]
+id = "camera.in_use"
+os_limit = false
+title = "An app is using the camera"
+status = "needs_user"
+problem = "An app is using the camera right now. Most apps can share it, but some show no picture while another app holds it."
+steps = ["The green dot at the top of the screen means the camera is on: open {ui:control_center} Control Center to see which app uses it, quit the one you don't need, then try again."]
+
+# Web browsers (Chrome, Edge, Brave, Arc, Vivaldi, Opera, Firefox, Safari): {browser} and {site} come from the finding.
+[[rule]]
+id = "camera.browser_camera_off_for_all_sites"
+os_limit = false
+title = "{browser} blocks the camera for all websites"
+fixes = ["unblock_site_camera"]
+status = "needs_user"
+problem = "{browser} is set so that no website may use the camera, so people in web calls can't see you."
+fixed = "I set {browser} back to asking before a website uses the camera. When your call asks, choose Allow."
+resolved = "{browser} blocked the camera for every website · set back to ask"
+steps = [
+    "In {browser}, open Settings and search for \"camera\" (in Safari: Safari, Settings, Websites, Camera).",
+    "Choose \"Sites can ask to use your camera\" (in Firefox: Permissions, Camera, Settings, then untick \"Block new requests\"; in Safari: set \"When visiting other websites\" to Ask).",
+    "Reload the call's page.",
+]
+
+[[rule]]
+id = "camera.site_camera_blocked"
+os_limit = false
+title = "{site} can't use your camera"
+fixes = ["unblock_site_camera"]
+status = "needs_user"
+problem = "{browser} is set to block the camera for {site}, so people in the call can't see you."
+fixed = "I removed the block in {browser}. The next time {site} asks to use the camera, choose Allow."
+resolved = "{browser} blocked the camera for {site} · block removed"
+steps = [
+    "Open {site} in {browser}.",
+    "Click the {ui:site_lock} small icon just left of the web address (a lock or two sliders), find Camera and set it to Allow (in Firefox, click the × next to Blocked; in Safari: Safari, Settings for This Website, Camera, Allow).",
+    "Reload the page and join the call again.",
+]
+
+[[rule]]
+id = "camera.browser_camera_policy"
+os_limit = false
+title = "{browser} isn't allowed to use the camera"
+status = "needs_user"
+problem = "A setting put on this Mac by whoever manages it (for example work or school) stops {browser} from using the camera. Autoheal doesn't change those settings."
+steps = ["Ask whoever manages this Mac to allow the camera in {browser}.", "Until then, join the call in another browser or in the call's own app."]

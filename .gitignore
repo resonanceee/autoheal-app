@@ -1,0 +1,14 @@
+target/
+node_modules/
+dist/
+*.log
+secrets.local.toml
+app/src-tauri/gen/
+.env
+.playwright-mcp/
+.claude/worktrees/
+.wrangler/
+.dev.vars*
+*.sqlite
+telemetry-data/
+eval/results/

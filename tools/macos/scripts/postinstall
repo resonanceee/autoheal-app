@@ -1,0 +1,11 @@
+#!/bin/bash
+# Runs as root after the payload (Autoheal.app) is in /Applications. `service install` copies the service exe into the
+# root-only /Library/PrivilegedHelperTools, writes /Library/LaunchDaemons/com.autoheal.service.plist and (re)starts it,
+# so a fresh install and an upgrade take the same path (as the Windows installer). Then opens the app for the user.
+set -eu
+app="${3%/}/Applications/Autoheal.app"
+"$app/Contents/MacOS/autoheal" service install
+user=$(/usr/bin/stat -f %Su /dev/console)
+if [ -n "$user" ] && [ "$user" != root ] && [ "$user" != loginwindow ]; then
+  /bin/launchctl asuser "$(/usr/bin/id -u "$user")" /usr/bin/sudo -n -u "$user" /usr/bin/open "$app" || true
+fi

@@ -1,0 +1,71 @@
+# German texts of rules/macos/camera.toml. Machine-translated: needs native review.
+
+healthy = "Die Kamera ist da und Apps dürfen sie nutzen"
+healthy_tips = [
+  "Wenn man Sie in einem Anruf nicht sieht, prüfen Sie, ob die App in ihren eigenen Einstellungen die richtige Kamera gewählt hat.",
+  "Achten Sie darauf, dass nichts die Linse verdeckt.",
+]
+
+[rule."camera.missing"]
+title = "Der Mac findet keine Kamera"
+problem = "Der Mac findet keine Kamera."
+steps = [
+    "Manche Macs (Mac mini, Mac Studio, Mac Pro) haben keine eingebaute Kamera: Schließen Sie eine USB-Kamera an oder nutzen Sie ein iPhone als Kamera („Integrationskamera“).",
+    "Eine USB-Kamera ziehen Sie ab und stecken sie direkt in den Mac, nicht in einen Hub.",
+    "Starten Sie den Mac neu.",
+]
+
+[rule."camera.usb_unrecognized"]
+title = "Ihre USB-Kamera wird nicht erkannt"
+problem = "Die USB-Kamera „{device}“ ist angeschlossen, aber der Mac erkennt sie nicht als Kamera."
+fixed = "Ich habe die Kameradienste des Mac neu gestartet, damit er die Kamera wieder findet. Beenden Sie die App, in der Sie sie nutzen möchten, und öffnen Sie sie erneut."
+resolved = "Die USB-Kamera wurde nicht erkannt · Kameradienste neu gestartet"
+steps = [
+    "Ziehen Sie die Kamera ab, warten Sie ein paar Sekunden und stecken Sie sie direkt in den Mac, nicht in einen Hub.",
+    "Versuchen Sie ein anderes Kabel oder einen anderen Anschluss.",
+    "Starten Sie den Mac neu. Manche Kameras brauchen außerdem die App ihres Herstellers, von dessen Website.",
+]
+
+[rule."camera.app_denied"]
+title = "macOS erlaubt {apps} die Kamera nicht"
+problem = "macOS erlaubt {apps} nicht, die Kamera zu nutzen, daher zeigt die App in Anrufen kein Bild."
+steps = [
+    "Öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:privacy} „Datenschutz & Sicherheit“, dann „Kamera“.",
+    "Schalten Sie {apps} ein.",
+    "Beenden und öffnen Sie {apps} erneut.",
+]
+
+[rule."camera.in_use"]
+title = "Eine App nutzt die Kamera"
+problem = "Eine App nutzt gerade die Kamera. Die meisten Apps können sie gemeinsam nutzen, manche zeigen aber kein Bild, solange eine andere App sie belegt."
+steps = ["Der grüne Punkt oben am Bildschirm bedeutet, dass die Kamera an ist: Öffnen Sie das {ui:control_center} Kontrollzentrum, um zu sehen, welche App sie nutzt, beenden Sie die App, die Sie nicht brauchen, und versuchen Sie es dann erneut."]
+
+[rule."camera.browser_camera_off_for_all_sites"]
+title = "{browser} sperrt die Kamera für alle Websites"
+problem = "{browser} ist so eingestellt, dass keine Website die Kamera nutzen darf, daher kann man Sie in Web-Anrufen nicht sehen."
+fixed = "Ich habe {browser} wieder so eingestellt, dass Websites vor der Nutzung der Kamera fragen. Wenn Ihr Anruf fragt, wählen Sie „Zulassen“ bzw. „Erlauben“."
+resolved = "{browser} sperrte die Kamera für alle Websites · fragt wieder nach"
+steps = [
+    "Öffnen Sie in {browser} die Einstellungen und suchen Sie nach „Kamera“ (in Safari: „Safari“, „Einstellungen“, „Websites“, „Kamera“).",
+    "Wählen Sie „Websites dürfen fragen, ob sie Ihre Kamera verwenden dürfen“ (in Firefox: Berechtigungen, Kamera, Einstellungen, dann das Häkchen bei „Neue Anfragen blockieren“ entfernen; in Safari: „Beim Besuch anderer Websites“ auf „Fragen“ stellen).",
+    "Laden Sie die Seite des Anrufs neu.",
+]
+
+[rule."camera.site_camera_blocked"]
+title = "{site} darf Ihre Kamera nicht nutzen"
+problem = "{browser} sperrt die Kamera für {site}, daher kann man Sie im Anruf nicht sehen."
+fixed = "Ich habe die Sperre in {browser} entfernt. Wenn {site} das nächste Mal nach der Kamera fragt, wählen Sie „Zulassen“ bzw. „Erlauben“."
+resolved = "{browser} sperrte die Kamera für {site} · Sperre entfernt"
+steps = [
+    "Öffnen Sie {site} in {browser}.",
+    "Klicken Sie auf das {ui:site_lock} kleine Symbol direkt links neben der Webadresse (ein Schloss oder zwei Schieberegler), suchen Sie „Kamera“ und stellen Sie es auf „Zulassen“ (in Firefox auf das × neben „Blockiert“ klicken; in Safari: „Safari“, „Einstellungen für diese Website“, „Kamera“, „Erlauben“).",
+    "Laden Sie die Seite neu und treten Sie dem Anruf erneut bei.",
+]
+
+[rule."camera.browser_camera_policy"]
+title = "{browser} darf die Kamera nicht nutzen"
+problem = "Eine Einstellung, die der Verwalter dieses Mac vorgegeben hat (zum Beispiel Arbeit oder Schule), verbietet {browser} die Kamera. Autoheal ändert solche Einstellungen nicht."
+steps = [
+    "Bitten Sie den Verwalter dieses Mac, die Kamera in {browser} zu erlauben.",
+    "Bis dahin treten Sie dem Anruf in einem anderen Browser oder in der eigenen App des Anrufdienstes bei.",
+]

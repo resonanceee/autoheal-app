@@ -1,0 +1,402 @@
+// English: the source of truth for the app's words. Every other language file is typed by this one (`Strings`), so a
+// missing or misshapen text fails `pnpm check`. Texts the service sends (results, flags, progress) come translated
+// from it; these are only the app's own.
+import { plural } from "./plural";
+
+const p = plural("en");
+// `stuck`: the healthy result's folded tips ("Still can't connect a device?").
+type CatText = { label: string; hint: string; working: string; fixed: string; stuck: string };
+
+export const en = {
+  /** For dates and numbers (Intl). */
+  locale: "en-GB",
+  categories: {
+    internet: { label: "Internet / WiFi", hint: "No internet, WiFi keeps dropping", working: "Fixing your internet", fixed: "The internet is working again", stuck: "Still can't get online?" },
+    slow: { label: "Slow computer", hint: "Everything takes ages", working: "Speeding up your computer", fixed: "Your computer is quicker again", stuck: "Still slow?" },
+    audio: { label: "Sound or microphone", hint: "People can't hear me in calls", working: "Fixing sound and microphone", fixed: "Sound is working again", stuck: "Still no sound?" },
+    printer: { label: "Printer", hint: "Nothing comes out", working: "Fixing your printer", fixed: "The printer is working again", stuck: "Still not printing?" },
+    pointer: { label: "Trackpad or mouse", hint: "The pointer won't move", working: "Fixing your trackpad or mouse", fixed: "The trackpad is working again", stuck: "Pointer still not moving?" },
+    bluetooth: { label: "Bluetooth", hint: "Headphones or speaker won't connect", working: "Fixing Bluetooth", fixed: "Bluetooth is working again", stuck: "Still can't connect a device?" },
+    freeform: { label: "Your problem", hint: "", working: "Looking into your problem", fixed: "Fixed", stuck: "Still not working?" },
+    // Not main rows: shown when a background check flags them, or reached through Ask Autoheal.
+    battery: { label: "Battery", hint: "Battery or charging", working: "Checking your battery", fixed: "The battery is working again", stuck: "Battery still runs out fast?" },
+    camera: { label: "Camera", hint: "", working: "Fixing your camera", fixed: "The camera is working again", stuck: "Camera still not working?" },
+    display: { label: "Screen", hint: "", working: "Fixing your screen", fixed: "The screen is fine again", stuck: "Screen still not right?" },
+    keyboard: { label: "Keyboard", hint: "", working: "Fixing your keyboard", fixed: "The keyboard is working again", stuck: "Keys still not working?" },
+    driver: { label: "Device drivers", hint: "", working: "Fixing a device", fixed: "The device is working again", stuck: "Device still not working?" },
+    // Windows: a file copied back by Recover a deleted file (History lists it).
+    recover: { label: "Recover a deleted file", hint: "", working: "Searching", fixed: "The file is back", stuck: "Still missing?" },
+    // The first scan on a new machine (History lists it).
+    first_scan: { label: "First check", hint: "", working: "Checking your computer", fixed: "Fixed", stuck: "Still not working?" },
+  } satisfies Record<string, CatText>,
+  /** Any other category: generic texts (the label is the category's name). */
+  otherCategory: { hint: "", working: "Fixing the problem", fixed: "The problem is fixed", stuck: "Still not working?" },
+
+  appName: "Autoheal",
+  nav: { fix: "Fix a problem", chat: "Ask Autoheal", past: "History", settings: "Settings", label: "Sections" },
+  // The health card and the tray show only what is true right now: a flag the service raised, or a run in progress.
+  health: { ok: "Everything looks OK", fixing: "Fixing…" },
+  // `maybe`: every flag may be the user's choice (WiFi or Bluetooth switched off), so it is only a possible problem.
+  healthFlagged: (n: number, maybe = false): string =>
+    p(n, maybe ? { one: "Autoheal noticed a possible problem", other: "Autoheal noticed # possible problems" } : { one: "Autoheal noticed a problem", other: "Autoheal noticed # problems" }),
+  healthFlaggedHint: (n: number, maybe = false) =>
+    p(n, maybe ? { one: "Show the possible problem", other: "Show the possible problems" } : { one: "Show the problem", other: "Show the problems" }),
+  // Eyebrow over the temporary rows (problems in categories without a main row), kept apart from the main list.
+  noticedLabel: "Autoheal noticed",
+  // Problems beyond the first few temporary rows fold into one row that shows them all.
+  moreProblems: (n: number) => p(n, { one: "1 more problem", other: "# more problems" }),
+  // The flagged row's only subtitle: real status from the service, not a hint. The yellow already says "a problem";
+  // a state the user may have chosen (`maybe`) says it is only a possible one.
+  flagReason: (summary: string, maybe = false) => (maybe ? "Possible problem: " : "") + summary.trim().replace(/\.$/, ""),
+  checkedAgo: (min: number) => (min < 1 ? "Checked just now" : p(min, { one: "Checked 1 min ago", other: "Checked # min ago" })),
+  homeTitle: "What do you need help with?",
+  recently: "Recently",
+  describeLabel: "Describe the problem in your own words",
+  describePlaceholder: "Or describe the problem in your own words…",
+  describeSubmit: "Get help",
+  busy: "Autoheal is already working on something. It will be free in a moment.",
+  back: "Back to start",
+  done: "Done",
+
+  workingLead: "You don't need to do anything. This usually takes a minute or two.",
+  workingLeadFreeform: "You don't need to do anything. This can take a few minutes. You can close this window; Autoheal will let you know when it's done.",
+  workingLong: "This one is taking a little longer. Autoheal is still working, and everything is fine.",
+  stop: "Stop",
+  stopped: "Autoheal stopped. Anything it changed during that check is put back.",
+  workingDoneList: "Already checked",
+
+  saveReport: "Save report",
+  saved: "Report saved",
+  showInFolder: "Show in folder",
+  saveFailed: "The report couldn't be saved. Try again in a moment.",
+
+  fixedTitle: "Fixed!",
+  whatIDid: "What Autoheal changed",
+  healthyTitle: "Everything looks fine",
+  healthyHint: "If something still feels wrong, restart the computer and try again.",
+
+  notYourFaultTitle: "It's not your computer",
+  notYourFaultSteps: "Please try this",
+  providerHint: "Still not working? On your phone (using mobile data), visit your internet provider's website or app to see if there's an outage in your area.",
+  checkAgain: "Check again",
+
+  needsUserTitle: "Autoheal needs one thing from you",
+  // A run that ends with steps only the user can do (no question): the heading says what to do.
+  userStepsTitle: (n: number): string => (n === 1 ? "Try this" : "Try these steps"),
+  // Under those steps when the OS forbids apps from doing them (`os_limit`); `os` is its name (macOS, Windows, Linux).
+  osLimit: (os: string) => `${os} doesn't let apps change this for you. It's a security protection, so this part is up to you.`,
+  yes: "Yes, go ahead",
+  no: "No, leave it",
+  declinedTitle: "OK, Autoheal left it as it is",
+  declinedLead: "Nothing was deleted or closed.",
+  showPassword: "Show what I typed",
+  continue: "Continue",
+  cancel: "Cancel",
+
+  rebootTitle: "Almost done: restart needed",
+  rebootHint: "Save anything you're working on first. You can also restart later yourself.",
+  restartNow: "Restart now",
+  later: "Later",
+  restartFailed: "The computer couldn't be restarted automatically. Please restart it from the Start menu.",
+
+  failedTitle: "Autoheal couldn't fix this",
+  undo: "Undo changes",
+  undoing: "Undoing changes…",
+  undone: "All changes were undone. Your computer is back the way it was.",
+  undoneTitle: "Changes undone",
+  undoFailed: "Some changes couldn't be undone. Save a report and show it to someone who can help.",
+  // A quiet link on the one change in "What Autoheal changed"; several changes are undone together.
+  undoChange: "Undo",
+  undoAll: "Undo all changes",
+  // On a printer result when other real printers are set up: asks which one to use (the choice), never by itself.
+  otherPrinter: "Use a different printer",
+
+  errorTitle: "Autoheal's helper isn't answering",
+  errorHint: "Restart the computer, then open Autoheal again.",
+  tryAgain: "Try again",
+
+  chatTitle: "Ask Autoheal",
+  chatNeedsNet: "Uses the internet",
+  chatOffline: "Needs the internet, and this computer is offline",
+  chatNotSetUp: "Not set up on this computer yet",
+  chatEmpty: "Tell Autoheal what's wrong, in your own words. For example: “My email won't open since this morning.”",
+  // In the conversation when the assistant can't run, with a button back to the problem list.
+  chatCantNotSetUp: "Ask Autoheal isn't set up on this computer yet. Meanwhile, pick your problem from the list.",
+  chatCantOffline: "Ask Autoheal needs the internet, and this computer is offline. Meanwhile, pick your problem from the list.",
+  chatToList: "Show the list",
+  chatStart: "Let me look into that.",
+  chatPlaceholder: "Reply to Autoheal…",
+  chatAnswerPlaceholder: "Type your answer…",
+  chatSend: "Send",
+  chatNew: "New chat",
+  // A message typed while Autoheal is busy waits its turn: the bubble's label, and its remove button (screen readers).
+  chatQueued: "Queued",
+  chatUnqueue: "Don't send",
+  chatSecret: "(hidden)",
+  chatWorks: "It works now",
+  chatGlad: "Good. If it happens again, just tell me.",
+  // Under an answer with steps: the other two send that reply to the same conversation; "done" closes it.
+  replyDone: "Done, it works now",
+  replyNoHelp: "That didn't help",
+  replyCantFind: "I can't find the option",
+  // The microphone button in the chat box (screen readers) and the line above it: speech turned into text on this
+  // computer. `voiceSetup`: the one-time speech model download. Errors are one line.
+  voice: "Speak instead of typing",
+  voiceStop: "Stop recording",
+  voiceSetup: (pct: number) => `Setting up voice input ${pct}%`,
+  voiceListening: "Listening",
+  voiceBusy: "Writing it down…",
+  voiceError: {
+    no_mic: "No microphone found",
+    mic_denied: "Autoheal can't hear the microphone. Allow it in your privacy settings",
+    offline: "Connect to the internet once to set up voice input",
+    download: "Couldn't set up voice input. Try again",
+    nothing: "Didn't catch that. Try again",
+    failed: "Voice input didn't work. Try again",
+  },
+  chatStill: "It's still not working",
+  // On a result, the way on when the fix wasn't what the user needed: the assistant starts from that result. The
+  // first time, `describeLabel` under it says what happens next.
+  tellAutoheal: "Not what you needed? Tell Autoheal",
+  // "Still not working" on a result: the assistant starts from what was already checked.
+  chatLookFurther: "Let me look further, starting from what Autoheal already checked.",
+  chatEarlier: "Earlier result",
+  stillOffline:
+    "To look further, Autoheal's assistant needs the internet, and it isn't available right now. Restarting the computer fixes many problems; you can also save a report and show it to someone who can help.",
+  stillNotSetUp:
+    "Autoheal's assistant isn't set up on this computer yet. Restarting the computer fixes many problems; you can also save a report and show it to someone who can help.",
+  stepsTitle: "What I checked",
+  moreOk: (n: number) => p(n, { one: "1 more check was fine", other: "# more checks were fine" }),
+
+  settingsTitle: "Settings",
+  settingsHelper: "Autoheal helper",
+  helperState: { checking: "Checking…", pipe: "Running", mock: "Demo mode (not a real repair)", none: "Not running" },
+  settingsInternet: "Internet",
+  internetState: (on: boolean): string => (on ? "Connected" : "Offline"),
+  settingsBrightness: "Brighten a very dark screen automatically",
+  // Screen readers only (minimal copy): what the switch really does.
+  settingsBrightnessHint: "When the screen is almost black, Autoheal turns the brightness up by itself and tells you.",
+  // Beta: on by default; off stops sharing and deletes what was shared.
+  settingsShare: "Share Ask Autoheal conversations to help fix bugs",
+  settingsLanguage: "Language",
+  settingsLook: "Appearance",
+  looks: { system: "System", light: "Light", dark: "Dark" },
+  settingsVersion: "Version",
+  settingsTour: "Introduction",
+  showTour: "Show the tour again",
+  settingsLicense: "License",
+  sourceCode: "Source code",
+  settingsLicenses: "Open-source licenses",
+  licensesToggle: (open: boolean): string => (open ? "Hide" : "Show"),
+
+  // First-run tour: one idea per step, plain words.
+  tour: {
+    label: "Welcome to Autoheal",
+    // First step: the language every other step is in, picked from the system's until the user chooses.
+    language: { title: "Which language should Autoheal use?" },
+    // Beta: only while the service says Ask Autoheal needs an invite code.
+    invite: { title: "Your invite code" },
+    steps: [
+      { icon: "check", title: "Autoheal fixes your computer for you", body: "Tell it what's wrong. It checks everything and fixes what it can by itself. Don't like a change? You can undo it." },
+      { icon: "wrench", title: "Pick what's wrong", body: (n: number) => `Click a problem in the list. The keyboard works too: ${n === 1 ? "key 1 picks it" : `keys 1 to ${n} pick a row`}, Tab moves and Enter chooses.` },
+      { icon: "chat", title: "Describe it in your own words", body: "Under Ask Autoheal, write it the way you'd tell a friend. This part needs the internet." },
+      { icon: "clock", title: "Autoheal keeps watch", body: "It keeps running in the background and fixes some problems on its own. History lists what it did, and every change can be undone there." },
+    ] as { icon: string; title: string; body: string | ((n: number) => string) }[],
+    // Asked once, default off: 0% brightness is readable on some screens and can be a choice.
+    brightness: {
+      title: "Brighten the screen automatically when it's very dark?",
+      yes: "Yes",
+      no: "No, leave it",
+    },
+    // Beta notice, not a question: sharing is on, and the switch turns it off in one click.
+    share: {
+      title: "Help us fix bugs during the beta",
+      body: "During the beta, your Ask Autoheal conversations are shared with us to find and fix bugs. You can turn this off anytime in Settings.",
+      switch: "Share my conversations",
+    },
+    // Windows only: offer to keep the tray icon out of the ^ overflow.
+    tray: {
+      title: "Autoheal lives next to the clock. Show it there all the time?",
+      yes: "Yes, show it",
+      no: "No, thanks",
+      working: "One moment…",
+      done: "Done. Autoheal now stays next to the clock.",
+      failed: "That didn't work here. You can do it yourself:",
+      manual: "Click ^ next to the clock, then drag Autoheal's icon onto the taskbar.",
+      picture: "The ^ button next to the clock opens hidden icons; Autoheal's icon is dragged from there onto the taskbar.",
+      // macOS 26 names (Apple's Mac User Guide): System Settings > Menu Bar > "Allow in the Menu Bar".
+      mac: {
+        title: "Autoheal lives in the menu bar",
+        where: "Click its dot at the top right to open this window.",
+        missing: "No dot? In {ui:settings} System Settings, open {ui:menu_bar} Menu Bar and switch Autoheal on under “Allow in the Menu Bar”.",
+        notch: "On a Mac with a notch, a crowded menu bar hides icons behind it. Quitting apps you aren't using makes room.",
+        picture: "The menu bar at the top of the screen: the notch in the middle, Autoheal's dot on the right near the clock.",
+      },
+      // Linux: the tray depends on the desktop; without one, the window is the only way in.
+      linux: {
+        title: "Where to find Autoheal",
+        gnome: "Autoheal's dot sits at the top right of the screen. Click it to open this window.",
+        kde: "Autoheal's dot sits next to the clock. Can't see it? Click the {ui:tray_chevron} small arrow there.",
+        other: "Autoheal's dot sits in the panel, near the clock. Click it to open this window.",
+        none: "This desktop shows no tray icons, so this window is the way in. To open it again, search for Autoheal in the app menu.",
+        gnomeNone: "GNOME shows tray icons only with the extension “AppIndicator and KStatusNotifierItem Support”.",
+      },
+    },
+    step: (i: number, n: number) => `Step ${i} of ${n}`,
+    skip: "Skip",
+    back: "Back",
+    next: "Next",
+    finish: "Start using Autoheal",
+  },
+
+  // Windows: Recover a deleted file. `{ui:NAME}` marks what to click (icons.ts uiIcons).
+  recover: {
+    title: "Recover a deleted file",
+    query: "Part of a file or folder name",
+    where: "Where to look",
+    folders: { anywhere: "Anywhere", desktop: "Desktop", documents: "Documents", downloads: "Downloads", pictures: "Pictures" },
+    search: "Search",
+    searching: "Searching…",
+    found: (n: number) => p(n, { one: "1 match", other: "# matches" }),
+    // `w`: when it was saved or deleted ("28 Nov, 14:00").
+    source: {
+      restore_point: (w: string) => `Restore point · ${w}`,
+      recycle_bin: (w: string) => `Recycle Bin · deleted ${w}`,
+      file_history: (w: string) => `File History · ${w}`,
+      dropbox_cache: (w: string) => `Dropbox · ${w}`,
+    },
+    restore: "Restore",
+    restoring: "Restoring…",
+    restoreLabel: (name: string) => `Restore ${name}`,
+    // `folder`: the folder on the Desktop the copy went into.
+    copied: (folder: string) => `Copied to Desktop › ${folder}`,
+    files: (n: number) => p(n, { one: "1 file", other: "# files" }),
+    stoppedCopy: "Stopped. The partial copy was removed.",
+    // Earlier copies of the chosen place, each with what it had that is gone now.
+    earlier: "Earlier copies",
+    fhPoint: "File History",
+    showMissing: "Show what's missing here",
+    comparing: "Comparing…",
+    missing: (n: number) => p(n, { one: "1 item is missing here", other: "# items are missing here" }),
+    missingNone: "Nothing is missing here compared to that copy.",
+    undo: "Undo",
+    undoing: "Undoing…",
+    truncated: "Not everything could be searched.",
+    none: "No copy of this file or folder was found",
+    noneHdd: "No copy was found, but it may still be on the disk",
+    ssd: "This computer has an SSD. Once a file is gone from the Recycle Bin, an SSD clears its space within minutes, so getting it back is very unlikely.",
+    hddSteps: (drive: string) => [
+      "Use the computer as little as possible: new files can overwrite the deleted one.",
+      "Open {ui:store} Microsoft Store and get Microsoft's free app “Windows File Recovery”.",
+      `Plug in a USB stick or another drive. Recover to that drive, never to ${drive}.`,
+      "Right-click {ui:start} Start, choose “Terminal (Admin)” and type this (E: is the USB drive):",
+    ],
+    copy: "Copy",
+    copiedCmd: "Copied",
+    fhUnreachable: "Connect the drive File History uses, then search again.",
+    fhNext: "For next time: turn on File History",
+    fhOpen: "Turn on File History",
+    fhAsk: "Open File History settings? You'll need a USB drive or a second drive.",
+    fhFailed: "File History settings couldn't be opened.",
+    onedrive: (business: boolean) => `Your Desktop and Documents are kept in OneDrive. Deleted OneDrive files stay in its online recycle bin for ${business ? "93" : "30"} days.`,
+    // `business`: a work or school account, which has a second-stage recycle bin.
+    onedriveSteps: (business: boolean) => [
+      "Click “Open OneDrive” and sign in if asked.",
+      "Click {ui:recycle_bin} Recycle bin in the left pane.",
+      "Select the file and click {ui:restore} Restore.",
+      ...(business ? ["Not there? Click “Second-stage recycle bin” at the bottom of that page, or ask your IT department."] : []),
+    ],
+    onedriveOpen: "Open OneDrive",
+    winfrMore: "Nothing found? Run this instead:",
+    winfrWhere: "What it finds goes into a folder named “Recovery_” and the date, on E:.",
+    units: ["KB", "MB", "GB"],
+    google: "Google Drive keeps deleted files in its Trash for 30 days.",
+    googleOpen: "Open Google Drive Trash",
+    dropbox: "Dropbox keeps deleted files for at least 30 days.",
+    dropboxOpen: "Open Dropbox deleted files",
+  },
+
+  historyTitle: "History",
+  historyEmpty: "Nothing here yet. Each time Autoheal checks or fixes something, it shows up here.",
+  historyChecked: "What was checked",
+  historyChanged: "What was changed",
+  historySteps: "Steps suggested",
+  // A quiet link on a result to its History entry, and the label of the long explanation there and in the report.
+  details: "Details",
+
+  outcome: {
+    fixed: "Fixed",
+    healthy: "All fine",
+    not_your_fault: "Not your computer",
+    needs_user: "Waiting for you",
+    needs_reboot: "Needs restart",
+    failed: "Not fixed",
+    stopped: "Stopped",
+    undone: "Undone",
+  },
+
+  bgFixedBanner: (summary: string) => `While you were away, Autoheal fixed something: ${summary}`,
+  // The first scan's one line on the home screen (`n`: what it found), and its question (`fix` of them Autoheal
+  // fixes; the others may be the user's choice and are only shown).
+  firstScan: (n: number): string =>
+    n ? p(n, { one: "Autoheal checked your computer and found 1 thing.", other: "Autoheal checked your computer and found # things." }) : "Autoheal checked your computer. Everything looks fine.",
+  fixThem: (fix: number, n: number): string => (fix === n ? (fix === 1 ? "Fix it?" : "Fix them?") : p(fix, { one: "Fix 1 of them?", other: "Fix # of them?" })),
+  dismiss: "Dismiss",
+  updateAvailable: "Update available",
+  updateRequired: "Update required",
+  download: "Download",
+  inviteTitle: "Enter your invite code",
+  inviteError: { empty: "Type your invite code first.", invalid_code: "Unknown code.", code_disabled: "This code no longer works.", code_full: "This code is used up.", unreachable: "Can't reach Autoheal right now." },
+  // A flagged row's ×: a possible problem is dismissed for good (Settings lists it), a true one hidden for now.
+  hideLabel: (title: string, forGood: boolean) => `${forGood ? "Dismiss" : "Hide for now"}: ${title}`,
+  hidden: (forGood: boolean): string => (forGood ? "Dismissed. It won't show again." : "Hidden for now."),
+  undoHide: "Undo",
+  settingsDismissed: "Dismissed problems",
+  showAgain: "Show again",
+  notifyFixedTitle: "Autoheal fixed a problem",
+  notifyProblemTitle: "Autoheal found a problem",
+
+  /** macOS, installed from the DMG: the app sets up its helper itself (HelperSetup.svelte); `prompt*` show in macOS's
+   *  password dialog. */
+  setup: {
+    title: "Set up Autoheal",
+    missing: "Autoheal needs to set up its helper. macOS will ask for your password.",
+    outdated: "Autoheal needs to update its helper. macOS will ask for your password.",
+    prompt: "Autoheal needs to set up its helper.",
+    ok: "OK",
+    later: "Not now",
+    working: "Setting up…",
+    failed: (e: string) => `The helper couldn't be set up: ${e}`,
+    uninstallMenu: "Uninstall Autoheal…",
+    uninstallTitle: "Uninstall Autoheal?",
+    uninstallBody: "This removes Autoheal and its helper from this Mac. Your repair history is kept. macOS will ask for your password.",
+    uninstall: "Uninstall",
+    uninstallPrompt: "Autoheal wants to remove itself and its helper.",
+    uninstallFailed: (e: string) => `Autoheal couldn't be removed: ${e}`,
+  },
+
+  tray: {
+    open: "Open Autoheal",
+    fix: "Fix internet",
+    quit: "Quit",
+  },
+  trayTip: (state: "ok" | "fixing" | "problem", n: number, maybe = false): string =>
+    state === "fixing" ? "Autoheal is fixing something"
+    : state === "problem" ? en.healthFlagged(n, maybe)
+    : "Autoheal: everything looks OK",
+
+  actionStatus: { applied: "", failed: " (didn't work)", rolled_back: " (undone)", skipped: " (skipped)" },
+
+  today: "Today",
+  yesterday: "Yesterday",
+  seeAll: "See all",
+  reportHeader: "Autoheal report",
+  reportProblem: "Problem area",
+  reportComputer: "Computer",
+  reportSystem: "System",
+  reportWrong: "What was wrong",
+  reportDid: "What Autoheal did",
+  reportChecked: "Also checked",
+};
+
+export type Strings = typeof en;

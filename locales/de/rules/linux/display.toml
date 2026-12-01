@@ -1,0 +1,61 @@
+# German texts of rules/linux/display.toml. Machine-translated: needs native review.
+
+healthy = "Ihre Bildschirme sind normal eingestellt"
+healthy_tips = [
+    "Wenn ein Monitor schwarz bleibt, prüfen Sie seinen Ein-Schalter und sein Kabel.",
+    "Drücken Sie die Super-Taste und P gleichzeitig, um zu wählen, wie die Bildschirme genutzt werden.",
+]
+
+[rule."display.rotated"]
+title = "Ihr Bildschirm ist verdreht"
+problem = "Das Bild auf dem Bildschirm ist seitlich gedreht oder steht auf dem Kopf."
+fixed = "Ich habe das Bild wieder richtig herum gedreht."
+resolved = "Der Bildschirm war gedreht oder stand auf dem Kopf · wieder richtig herum"
+steps = [
+    "Öffnen Sie {ui:settings} Einstellungen und wählen Sie „Bildschirme“.",
+    "Stellen Sie „Ausrichtung“ auf „Querformat“, klicken Sie auf „Anwenden“ und dann auf „Änderungen beibehalten“.",
+]
+
+[rule."display.screen_unused"]
+title = "Ein angeschlossener Bildschirm ist aus"
+problem = "Ein Bildschirm ist angeschlossen, zeigt aber nichts an."
+fixed = "Ich habe alle angeschlossenen Bildschirme eingeschaltet."
+resolved = "Ein angeschlossener Bildschirm zeigte nichts · eingeschaltet"
+steps = [
+    "Drücken Sie die Super-Taste (die mit dem Windows-Logo) und P gleichzeitig.",
+    "Wählen Sie „Bildschirme verbinden“ (oder „Spiegeln“, um auf beiden dasselbe Bild zu zeigen).",
+]
+
+[rule."display.too_dark"]
+title = "Ihr Bildschirm ist sehr dunkel"
+problem = "Die Bildschirmhelligkeit ist fast ganz heruntergedreht."
+fixed = "Ich habe die Bildschirmhelligkeit erhöht."
+resolved = "Der Bildschirm war sehr dunkel · Helligkeit erhöht"
+steps = ["Drücken Sie einige Male die Taste für mehr Helligkeit (ein Sonnensymbol, oft auf den F-Tasten, manchmal zusammen mit Fn)."]
+
+[rule."display.external_dark"]
+title = "Ihr Monitor ist sehr dunkel eingestellt"
+problem = "Die eigene Helligkeit des externen Monitors ist fast ganz heruntergedreht."
+steps = ["Öffnen Sie mit den Tasten am Monitor (meist unter oder hinter seinem Rand) sein Menü und erhöhen Sie die Helligkeit."]
+
+[rule."display.blank_too_soon"]
+title = "Der Bildschirm wird nach Sekunden dunkel"
+problem = "Der Bildschirm ist so eingestellt, dass er nach weniger als einer Minute ohne Nutzung dunkel wird."
+fixed = "Der Bildschirm bleibt jetzt 5 Minuten ohne Nutzung an."
+resolved = "Der Bildschirm wurde zu schnell dunkel · bleibt jetzt 5 Minuten an"
+steps = ["Öffnen Sie {ui:settings} Einstellungen, wählen Sie „Energie“ und stellen Sie „Bildschirm abschalten“ auf 5 Minuten oder mehr."]
+
+[rule."display.scaling_odd"]
+title = "Die Anzeige hat eine ungewöhnliche Größe"
+problem = "Text und Bilder auf dem Bildschirm sind auf eine ungewöhnliche Größe eingestellt, daher wirken sie winzig oder riesig."
+steps = [
+    "Öffnen Sie {ui:settings} Einstellungen, wählen Sie „Bildschirme“ und stellen Sie „Skalierung“ auf 100 % (oder 200 % bei einem sehr scharfen Bildschirm).",
+    "Schalten Sie unter {ui:settings} Einstellungen, „Barrierefreiheit“, die Option „Großer Text“ aus, wenn der Text zu groß ist.",
+]
+
+[rule."display.night_light"]
+title = "Das Nachtlicht färbt den Bildschirm"
+problem = "Das Nachtlicht ist an und färbt den Bildschirm orange."
+fixed = "Ich habe das Nachtlicht ausgeschaltet."
+resolved = "Das Nachtlicht färbte den Bildschirm · ausgeschaltet"
+steps = ["Öffnen Sie {ui:settings} Einstellungen, wählen Sie „Bildschirme“, dann „Nachtlicht“, und schalten Sie es aus (oder ändern Sie seine Uhrzeiten)."]

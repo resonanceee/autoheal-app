@@ -1,0 +1,68 @@
+# Italian texts of rules/linux/slow.toml. Machine-translated: needs native review.
+
+healthy = "Niente sta rallentando questo computer"
+healthy_tips = [
+  "Chiudi i programmi e le schede del browser che non usi.",
+  "Se il computer è ancora lento, riavvialo.",
+]
+
+[rule."slow.disk_full"]
+title = "Il disco principale è quasi pieno"
+problem = "Il disco principale è quasi pieno, e questo rende il computer molto lento."
+fixed = "Ho liberato spazio sul disco."
+resolved = "Il disco principale era quasi pieno · spazio liberato"
+steps = [
+  "Copia foto e video su una chiavetta USB o su uno spazio online, poi cancellali dal computer.",
+  "Apri l'app Analizzatore utilizzo disco per vedere quali cartelle occupano più spazio.",
+]
+
+[rule."slow.memory_low"]
+title = "Il computer ha quasi finito la memoria"
+problem = "Il computer ha quasi finito la memoria, e questo rende tutto lento."
+steps = [
+  "Chiudi i programmi e le schede del browser che non usi.",
+  "Se il computer resta lento, riavvialo.",
+]
+
+[rule."slow.swap_thrashing"]
+title = "Il computer ha poca memoria"
+problem = "Il computer continua a spostare memoria avanti e indietro dal disco perché i programmi hanno bisogno di più memoria di quella che ha."
+steps = [
+  "Chiudi i programmi e le schede del browser che non usi.",
+  "Se il computer resta lento, riavvialo.",
+]
+
+[rule."slow.cpu_hog"]
+title = "Un programma tiene occupato il computer"
+problem = "Un programma tiene il processore sempre occupato, quindi tutto il resto è lento."
+fixed = "Ho spostato in secondo piano il programma impegnato, ora il computer risponde di nuovo in fretta."
+resolved = "Un programma teneva occupato il computer · spostato in secondo piano"
+steps = [
+  "Chiudi il programma impegnato se non ti serve, oppure riavvia il computer.",
+]
+
+[rule."slow.power_saver"]
+ask = "È attiva la modalità di risparmio energetico, che rallenta il computer. Passare a Bilanciata?"
+title = "Il risparmio energetico rallenta il computer"
+problem = "La modalità di risparmio energetico è attiva, e rallenta il computer per risparmiare energia."
+fixed = "Ho impostato la modalità energetica su Bilanciata, ora il computer va alla velocità normale."
+resolved = "Il risparmio energetico rallentava il computer · impostato su Bilanciata"
+steps = [
+  "Apri {ui:settings} Impostazioni, Energia, e scegli Bilanciata in Modalità energetica.",
+]
+
+[rule."slow.cpu_powersave"]
+title = "Il processore è impostato alla velocità minima"
+problem = "Il processore è impostato per andare sempre alla velocità minima (l'impostazione \"powersave\"), e questo rende tutto lento."
+steps = [
+  "Chiedi a chi ha configurato questo computer di rimettere il processore in modalità normale.",
+  "Di solito riavviare il computer ripristina l'impostazione normale.",
+]
+
+[rule."slow.power_limited"]
+title = "La modalità energetica NVIDIA limita la velocità"
+problem = "La modalità energetica NVIDIA è {mode}, che limita la velocità del computer. Autoheal lascia a te questa impostazione."
+steps = [
+  "Fai clic sul menu della modalità energetica NVIDIA in alto a destra dello schermo e scegli MAXN per la piena velocità.",
+  "Le modalità a basso consumo spesso sono scelte apposta (meno calore o rumore): se l'hai scelta tu, lasciala così.",
+]

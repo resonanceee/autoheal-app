@@ -1,0 +1,55 @@
+# Italian texts of rules/macos/slow.toml. Machine-translated: needs native review.
+
+healthy = "Niente rallenta questo Mac"
+healthy_tips = [
+  "Se il Mac è ancora lento, salva il tuo lavoro e chiudi le app.",
+  "Poi riavvia il Mac: fai clic sul {ui:apple_menu} menu Apple e scegli Riavvia.",
+]
+
+[rule."slow.disk_full"]
+title = "Il disco principale è quasi pieno"
+resolved = "Il disco principale era quasi pieno · spazio liberato"
+problem = "Il disco è quasi pieno, e questo rende il Mac molto lento."
+fixed = "Ho fatto spazio sul disco."
+steps = [
+  "Copia foto e video su una chiavetta USB o su iCloud, poi cancellali dal Mac.",
+  "Apri {ui:settings} Impostazioni di Sistema, Generali, Archiviazione per vedere cosa occupa più spazio.",
+]
+
+[rule."slow.memory_low"]
+title = "Il Mac ha quasi esaurito la memoria"
+wait = "Attendo che la memoria venga liberata…"
+resolved = "Il Mac aveva quasi esaurito la memoria · chiuso il programma più grande"
+problem = "Il Mac ha quasi finito la memoria, e questo rallenta tutto."
+fixed = "Ho chiuso il programma che usava più memoria."
+steps = [
+  "Chiudi i programmi e le schede del browser che non stai usando.",
+  "Se il Mac resta lento, riavvialo.",
+]
+
+[rule."slow.cpu_hog"]
+title = "Un programma tiene occupato il computer"
+resolved = "Un programma teneva occupato il computer · messo in secondo piano"
+problem = "Un programma tiene il processore sempre occupato, quindi tutto il resto è lento."
+fixed = "Ho messo in secondo piano il programma impegnato, così il Mac risponde di nuovo in fretta."
+steps = [
+  "Chiudi il programma impegnato se non ti serve, oppure riavvia il Mac.",
+]
+
+[rule."slow.power_saver"]
+ask = "La modalità risparmio energetico è attiva e rallenta il Mac. Disattivarla?"
+title = "La modalità risparmio energetico rallenta il Mac"
+resolved = "La modalità risparmio energetico rallentava il Mac · disattivata"
+problem = "La modalità risparmio energetico è attiva, e rallenta il Mac per consumare meno."
+fixed = "Ho disattivato la modalità risparmio energetico, così il Mac va alla velocità normale."
+steps = [
+  "Apri {ui:settings} Impostazioni di Sistema, Batteria (o Energia), e imposta la modalità risparmio energetico su \"Mai\".",
+]
+
+[rule."slow.too_hot"]
+title = "Il Mac è troppo caldo e rallenta da solo"
+problem = "Il Mac è molto caldo, quindi rallenta da solo per raffreddarsi."
+steps = [
+  "Appoggia il Mac su una superficie rigida e piana (non un letto o un cuscino) e lascia libere le prese d'aria.",
+  "Chiudi i programmi che non ti servono e lascia raffreddare il Mac per qualche minuto.",
+]

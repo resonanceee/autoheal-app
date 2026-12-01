@@ -1,0 +1,45 @@
+# Keyboard and accessibility helpers (category "keyboard"). Probes/fixes: crates/core/src/win/keyboard.rs.
+# A helper someone may need on purpose is only switched off without asking when it went on recently.
+healthy = "Keyboard language and settings are fine"
+healthy_tips = [
+  "If keys still don't respond, check for crumbs or a stuck key.",
+  "For a wireless keyboard, check its batteries.",
+]
+
+[[rule]]
+id = "keyboard.accessibility_recent"
+title = "A keyboard or screen helper switched on by accident"
+fixes = ["reset_accessibility_toggle"]
+status = "needs_user"
+problem = "A keyboard or screen helper (such as Sticky Keys or Narrator) was switched on recently, which changes how keys or the screen behave. This often happens by pressing a shortcut by accident."
+fixed = "I switched the helper off again."
+resolved = "A keyboard or screen helper was switched on · switched off"
+steps = [
+    "Press the Windows key, type \"accessibility keyboard\" and press Enter.",
+    "Switch off \"Sticky keys\", \"Filter keys\", \"Toggle keys\" and \"Mouse keys\" if they are on.",
+    "To stop Narrator, press the Windows key, Ctrl and Enter together. To close Magnifier, press the Windows key and Esc.",
+]
+
+[[rule]]
+id = "keyboard.wrong_layout"
+title = "Your keyboard is typing in another language"
+fixes = ["switch_keyboard_layout"]
+status = "needs_user"
+problem = "The keyboard is switched to another language, so some keys type the wrong letters or symbols."
+fixed = "I switched the keyboard back to its usual language."
+resolved = "The keyboard was typing in another language · switched back"
+steps = ["Press the Windows key and the Space bar together, and pick your usual language from the list.", "Or click the language letters (such as \"ITA\" or \"ENG\") at the bottom right of the screen and pick your usual language."]
+
+[[rule]]
+id = "keyboard.accessibility_on"
+title = "A keyboard or screen helper is on"
+fixes = ["reset_accessibility_toggle"]
+status = "needs_user"
+problem = "A keyboard or screen helper (such as Sticky Keys or Narrator) is switched on, which changes how keys or the screen behave."
+fixed = "I switched the helper off."
+resolved = "A keyboard or screen helper was on · switched off"
+steps = [
+    "Press the Windows key, type \"accessibility keyboard\" and press Enter.",
+    "Switch off \"Sticky keys\", \"Filter keys\", \"Toggle keys\" and \"Mouse keys\" if they are on.",
+    "To stop Narrator, press the Windows key, Ctrl and Enter together. To close Magnifier, press the Windows key and Esc.",
+]

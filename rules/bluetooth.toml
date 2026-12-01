@@ -1,0 +1,80 @@
+# Bluetooth (category "bluetooth"). Probes: crates/core/src/win/bluetooth.rs. Lab faults: lab/cat.ps1.
+# Only the computer's own Bluetooth is checked; one headphone or speaker that won't pair or play gets the healthy steps.
+healthy = "Bluetooth is on and working"
+healthy_tips = [
+  "Switch the headphones, earbuds or speaker off and on again, and make sure they are charged.",
+  "Put the headphones, earbuds or speaker in pairing mode, usually by holding the power or Bluetooth button until a light flashes.",
+  "Click the {ui:quick_settings} network, sound or battery icons at the bottom right of the screen, then the arrow next to {ui:bluetooth} Bluetooth, and choose your headphones or speaker to connect them.",
+  "If your headphones or speaker connect but there is no sound, click the {ui:quick_settings} network, sound or battery icons at the bottom right of the screen, then the arrow next to the {ui:sound} volume slider, and choose them.",
+]
+
+[[rule]]
+id = "bluetooth.no_adapter"
+title = "Windows can't find Bluetooth"
+fixes = ["scan_for_bluetooth"]
+status = "needs_user"
+problem = "Windows can't find any Bluetooth hardware."
+fixed = "Windows found the Bluetooth hardware again."
+resolved = "Windows couldn't find Bluetooth · found again"
+steps = [
+    "Not every computer has Bluetooth. On a desktop computer, a small USB Bluetooth adapter adds it.",
+    "On a laptop, look for a key with an airplane or wireless picture and press it, alone or together with the Fn key.",
+    "If Bluetooth is still missing, it may be switched off in the computer's setup screen (BIOS). Ask the shop or the computer maker's support to switch it back on there.",
+]
+
+[[rule]]
+id = "bluetooth.adapter_disabled"
+title = "Your Bluetooth hardware is turned off"
+fixes = ["enable_bluetooth_adapter"]
+problem = "The Bluetooth hardware is switched off in Windows, so nothing can connect over Bluetooth."
+fixed = "I switched the Bluetooth hardware back on."
+resolved = "The Bluetooth hardware was switched off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "bluetooth.driver_problem"
+title = "The Bluetooth driver isn't working"
+fixes = ["enable_bluetooth_driver", "restart_bluetooth_adapter"]
+problem = "The Bluetooth driver has stopped working, so nothing can connect over Bluetooth."
+fixed = "I got the Bluetooth driver working again."
+resolved = "The Bluetooth driver wasn't working · fixed"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "bluetooth.service_stopped"
+title = "The Bluetooth service is off"
+fixes = ["start_bluetooth_service"]
+problem = "The Windows Bluetooth service is switched off, so Bluetooth devices can't connect."
+fixed = "I switched the Windows Bluetooth service back on."
+resolved = "The Bluetooth service was off · switched back on"
+steps = ["Restart the computer."]
+
+[[rule]]
+id = "bluetooth.airplane_mode"
+maybe_deliberate = true
+title = "Airplane mode switched Bluetooth off"
+fixes = ["bluetooth_on"]
+status = "needs_user"
+problem = "Airplane mode is on, and it has switched Bluetooth off."
+fixed = "I switched Bluetooth back on. Airplane mode is still on, so WiFi stays off until you turn airplane mode off."
+resolved = "Airplane mode had switched Bluetooth off · switched back on"
+steps = ["Click the {ui:quick_settings} network, sound or battery icons at the bottom right of the screen.", "Click {ui:bluetooth} \"Bluetooth\" so it is highlighted (airplane mode can stay on)."]
+
+[[rule]]
+id = "bluetooth.off"
+maybe_deliberate = true
+title = "Bluetooth is switched off"
+fixes = ["bluetooth_on"]
+status = "needs_user"
+problem = "Bluetooth is switched off."
+fixed = "I switched Bluetooth back on. Your headphones or other Bluetooth devices can connect again."
+resolved = "Bluetooth was switched off · switched back on"
+steps = ["Click the {ui:quick_settings} network, sound or battery icons at the bottom right of the screen.", "Click {ui:bluetooth} \"Bluetooth\" so it is highlighted."]
+
+[[rule]]
+id = "bluetooth.radio_hw_off"
+maybe_deliberate = true
+title = "Bluetooth is off with a key or switch"
+status = "needs_user"
+problem = "Bluetooth is switched off with a key or switch on the computer."
+steps = ["Look for a key with an airplane or wireless picture and press it, alone or together with the Fn key.", "Some laptops have a small wireless switch on the side or front: slide it on."]

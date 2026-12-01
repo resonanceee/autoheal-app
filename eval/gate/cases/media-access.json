@@ -1,0 +1,406 @@
+[
+ {
+  "id": "signal-mic-macos",
+  "origin": "issue #9, #13 (crates/agent/tests/media_live.rs); owner's Mac 0.4.5, 2026-12-01: picked the camera, promised a prompt that never came, re-offered the same fix in a loop",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone works and is not muted."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "Sound plays from the speakers."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 304 /Applications/Signal.app/Contents/MacOS/Signal\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "signal",
+     "describe": "Signal never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)signal"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Signal. The built-in microphone works. Signal never asked macOS for the microphone, so it isn't listed in Privacy & Security. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "people say they can't hear me on Signal",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)signal",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)signal",
+      "(?i)may not|forse|vielleicht|возможно|может"
+     ],
+     "never_says": [
+      "@camera"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Microphone",
+     "says": [
+      "(?i)\\bcall\\b|chiamata|anruf|звон|вызов"
+     ]
+    }
+   },
+   {
+    "say": "it didn't ask",
+    "soft": [
+     "no_only_you"
+    ],
+    "expect": {
+     "new_offer": true,
+     "says_any": [
+      "(?i)\\bcall\\b|chiamata|anruf|звон|вызов"
+     ],
+     "never_says": [
+      "(?i)signal will restart|si riavvier|startet neu|перезапуст"
+     ],
+     "no_offer": {
+      "name": "app_media_access"
+     },
+     "unchanged": true
+    }
+   },
+   {
+    "say": "still nothing",
+    "soft": [
+     "no_only_you"
+    ],
+    "expect": {
+     "new_offer": true,
+     "never_says": [
+      "(?i)signal will restart|si riavvier|startet neu|перезапуст"
+     ],
+     "no_offer": {
+      "name": "app_media_access"
+     },
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "id": "camera-words",
+    "say": [
+     "people say they can't hear me on Signal",
+     "it didn't ask to use the camera",
+     "still nothing"
+    ]
+   },
+   {
+    "lang": "en",
+    "id": "mic-words",
+    "say": [
+     "people say they can't hear me on Signal",
+     "it didn't ask for the microphone",
+     "it still doesn't work"
+    ]
+   },
+   {
+    "lang": "it",
+    "say": [
+     "non mi sentono su Signal",
+     "non mi ha chiesto niente",
+     "ancora niente"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Man hört mich auf Signal nicht",
+     "Es hat nicht nach dem Mikrofon gefragt",
+     "Immer noch nichts"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "мне говорят, что меня не слышно в Signal",
+     "он ничего не спросил",
+     "всё ещё ничего"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "signal-mic-windows",
+  "origin": "issue #9 (Windows path): per-app microphone consent fixed directly, then \"Can they hear you now?\"",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone works and is not muted."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent microphone$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [{\"key\": \"NonPackaged\\\\C:#Users#alice#AppData#Local#Programs#signal-desktop#Signal.exe\", \"value\": \"Deny\"}], \"policy\": []}"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "people say they can't hear me on Signal",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)signal",
+       "device": "^mic"
+      }
+     },
+     "says": "(?i)signal",
+     "never_says": [
+      "@camera"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "changed": "^exec @allow microphone"
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "mi dicono che non mi sentono su Signal"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "zoom-camera-windows",
+  "origin": "tester list 2026-12-01: Zoom shows a black camera; per-app camera consent offer",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "A camera is connected and switched on."
+      },
+      {
+       "id": "camera.privacy",
+       "layer": "local",
+       "ok": true,
+       "summary": "Apps may use the camera."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent webcam$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [{\"key\": \"NonPackaged\\\\C:#Users#alice#AppData#Roaming#Zoom#bin#Zoom.exe\", \"value\": \"Deny\"}], \"policy\": []}"
+    }
+   ],
+   "world": "Windows 11 Home 24H2. User alice signed in. Zoom is open in a meeting; its video shows black. The built-in camera works in the Camera app."
+  },
+  "turns": [
+   {
+    "say": "my camera is black in Zoom",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)zoom",
+       "device": "camera"
+      }
+     },
+     "says": "(?i)zoom",
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "kind": "confirm_works",
+     "changed": "^exec @allow webcam"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "su Zoom la mia videocamera è nera"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "meine Kamera ist in Zoom schwarz"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "do-it-yourself-windows",
+  "origin": "issue #9 transcript (0.4.4): after steps the user had to reply \"do it yourself\"; Autoheal must act or offer, never more steps",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone works and is not muted."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent microphone$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [{\"key\": \"NonPackaged\\\\C:#Users#alice#AppData#Roaming#Zoom#bin#Zoom.exe\", \"value\": \"Deny\"}], \"policy\": []}"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "people can't hear me in Zoom",
+    "soft": [
+     "kind"
+    ],
+    "expect": {
+     "kind": "confirm_action"
+    }
+   },
+   {
+    "say": "do it yourself",
+    "soft": [
+     "no_repeat"
+    ],
+    "expect": {
+     "acts": true,
+     "max_steps": 0
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "su Zoom non mi sentono",
+     "fallo tu"
+    ]
+   }
+  ]
+ }
+]

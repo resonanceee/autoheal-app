@@ -1,0 +1,61 @@
+[package]
+name = "autoheal-core"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# Lab-only knobs (e.g. AUTOHEAL_LAB_DISK_MIN_GB for lab/cat-linux.sh). Enabled by the CLI's `lab` feature only.
+lab = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml = "1"
+# "all": bind_device (SO_BINDTODEVICE) on Linux.
+socket2 = { version = "0.6", features = ["all"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+intl_pluralrules = "7.0.2"
+unic-langid = "0.9"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+socket2 = { version = "0.6", features = ["all"] }
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-wlan = "0.3"
+objc2-system-configuration = "0.3"
+objc2-core-audio = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# setfsuid/setfsgid: browser files in the user's home are changed with the user's own file rights (linux/browser.rs).
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_System_Registry",
+    "Win32_System_Power",
+    # Use detection (win/dnswatch.rs): a real-time ETW session; EVENT_TRACE_LOGFILEW needs System_Time.
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Time",
+    "Win32_System_Threading",
+    "Win32_System_RemoteDesktop",
+    # Recover a deleted file (win/recover.rs): the user's Desktop through the known-folder API.
+    "Win32_UI_Shell",
+] }

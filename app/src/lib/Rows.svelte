@@ -1,0 +1,67 @@
+<script lang="ts" module>
+  /** `past`: a finished run that didn't fix anything, shown neutrally (no alarm colour for something already read).
+   *  `act`: a quiet link at the row's end (Undo on a change). */
+  export interface Row {
+    state: "ok" | "bad" | "warn" | "wait" | "step" | "info" | "past";
+    text: string;
+    end?: string;
+    act?: { label: string; onclick: () => void; disabled?: boolean };
+  }
+</script>
+
+<script lang="ts">
+  // A grouped list (Windows 11 settings style): status tile, text, optional right-hand note.
+  import Icon from "./Icon.svelte";
+  import UiText from "./UiText.svelte";
+  let { rows, small = false, label }: { rows: Row[]; small?: boolean; label?: string } = $props();
+</script>
+
+<ul class="group" class:small aria-label={label}>
+  {#each rows as r, i}
+    <li class="row">
+      <span class="tile {r.state}" aria-hidden="true">
+        {#if r.state === "ok"}<Icon name="check" />
+        {:else if r.state === "bad"}<Icon name="x" />
+        {:else if r.state === "warn"}<Icon name="warn" />
+        {:else if r.state === "step"}{i + 1}
+        {:else if r.state === "info"}<Icon name="chevron" />
+        {:else if r.state === "past"}<Icon name="dash" />
+        {:else}<span class="spin"></span>{/if}
+      </span>
+      <span class="text">
+        {#if r.state === "ok" || r.state === "bad"}<span class="sr-only">{r.state === "ok" ? "OK:" : "Problem:"}</span>{/if}
+        <UiText text={r.text} />
+      </span>
+      {#if r.end}<span class="end">{r.end}</span>{/if}
+      {#if r.act}<button class="act" onclick={r.act.onclick} disabled={r.act.disabled} aria-label="{r.act.label}: {r.text}">{r.act.label}</button>{/if}
+    </li>
+  {/each}
+</ul>
+
+<style>
+  ul { list-style: none; margin: 0; padding: 0; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 48px; }
+  .row + .row { border-top: 1px solid var(--hair); }
+  .small .row { padding: 8px 12px; min-height: 40px; font-size: 15px; }
+  .text { min-width: 0; }
+  .end { margin-left: auto; color: var(--chev); font-size: 14px; text-align: right; }
+  /* Quiet: a text link, never a button shape. */
+  .act {
+    margin-left: auto; flex: none; background: none; border: 0; padding: 6px 8px; border-radius: 8px;
+    color: var(--acc); font-size: 14px; font-weight: 600;
+  }
+  .act:hover:not(:disabled) { background: var(--row-hover); }
+  .act:disabled { color: var(--w-sub); cursor: not-allowed; }
+  .tile {
+    width: 28px; height: 28px; border-radius: 7px; flex: none; display: grid; place-items: center;
+    background: var(--acc-soft); color: var(--acc); font-weight: 700; font-size: 14px;
+  }
+  .tile :global(.ic) { width: 16px; height: 16px; stroke-width: 2.4; }
+  .ok { background: var(--ok-soft); color: var(--ok); }
+  .bad { background: var(--bad-soft); color: var(--bad); }
+  .warn { background: var(--warn-soft); color: var(--warn); }
+  .past { background: var(--hair); color: var(--w-sub); }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--acc-soft); border-top-color: var(--acc); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+</style>

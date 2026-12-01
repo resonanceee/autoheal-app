@@ -1,0 +1,101 @@
+# German texts of rules/audio.toml. Machine-translated: needs native review.
+
+healthy = "Ton und Mikrofon funktionieren"
+healthy_tips = [
+  "Wenn eine einzelne App trotzdem keinen Ton hat, prüfen Sie die Lautstärke in dieser App.",
+  "Wenn der Ton aus den falschen Lautsprechern oder Kopfhörern kommt, klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerk-, Lautsprecher- oder Akkusymbol, dann auf den Pfeil neben dem {ui:sound} Lautstärkeregler, und wählen Sie die richtigen.",
+]
+
+[rule."audio.service_stopped"]
+title = "Der Audiodienst ist aus"
+problem = "Der Windows-Audiodienst ist ausgeschaltet, daher kann der Computer keinen Ton abspielen oder aufnehmen."
+fixed = "Ich habe den Windows-Audiodienst wieder eingeschaltet."
+resolved = "Der Audiodienst war aus · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."audio.device_disabled"]
+title = "Ihre Audio-Hardware ist ausgeschaltet"
+problem = "Die Audio-Hardware ist in Windows ausgeschaltet, daher gibt es keinen Ton oder kein Mikrofon."
+fixed = "Ich habe die Audio-Hardware wieder eingeschaltet."
+resolved = "Die Audio-Hardware war ausgeschaltet · wieder eingeschaltet"
+steps = ["Starten Sie den Computer neu."]
+
+[rule."audio.no_speaker"]
+title = "Keine Lautsprecher oder Kopfhörer gefunden"
+problem = "Windows findet keine Lautsprecher oder Kopfhörer."
+steps = [
+    "Stecken Sie die Lautsprecher oder Kopfhörer neu ein (oder schalten Sie sie ein, wenn sie kabellos sind).",
+    "Wenn Sie die Lautsprecher des Bildschirms nutzen, prüfen Sie, ob sein Kabel eingesteckt ist.",
+]
+
+[rule."audio.speaker_muted"]
+title = "Ihr Ton ist stummgeschaltet"
+problem = "Der Ton ist stummgeschaltet."
+fixed = "Ich habe den Ton wieder eingeschaltet."
+resolved = "Der Ton war stummgeschaltet · wieder eingeschaltet"
+
+[rule."audio.speaker_volume_low"]
+title = "Ihre Lautstärke ist ganz leise"
+problem = "Die Lautstärke ist ganz heruntergedreht."
+fixed = "Ich habe die Lautstärke wieder aufgedreht."
+resolved = "Die Lautstärke war ganz unten · wieder aufgedreht"
+
+[rule."audio.no_mic"]
+title = "Kein Mikrofon gefunden"
+problem = "Windows findet kein Mikrofon."
+steps = [
+    "Stecken Sie das Headset oder Mikrofon neu ein (oder schalten Sie es ein, wenn es kabellos ist).",
+    "Starten Sie den Anruf dann neu.",
+]
+
+[rule."audio.mic_muted"]
+title = "Ihr Mikrofon ist stummgeschaltet"
+problem = "Das Mikrofon ist stummgeschaltet, daher kann man Sie in Anrufen nicht hören."
+fixed = "Ich habe das Mikrofon wieder eingeschaltet, man kann Sie jetzt wieder hören."
+resolved = "Das Mikrofon war stummgeschaltet · wieder eingeschaltet"
+
+[rule."audio.mic_volume_low"]
+title = "Ihr Mikrofon ist ganz leise"
+problem = "Das Mikrofon ist ganz heruntergedreht, daher kann man Sie in Anrufen nicht hören."
+fixed = "Ich habe das Mikrofon wieder aufgedreht, man kann Sie jetzt wieder hören."
+resolved = "Das Mikrofon war ganz unten · wieder aufgedreht"
+
+[rule."audio.mic_blocked"]
+title = "Apps dürfen das Mikrofon nicht nutzen"
+problem = "Die Datenschutzeinstellungen von Windows verbieten Apps das Mikrofon, daher kann man Sie in Anrufen nicht hören."
+fixed = "Ich habe Apps das Mikrofon wieder erlaubt. Starten Sie die Anruf-App neu, falls sie offen ist."
+resolved = "Apps durften das Mikrofon nicht nutzen · wieder erlaubt"
+steps = [
+    "Öffnen Sie {ui:settings} Einstellungen, dann „Datenschutz und Sicherheit“, dann „Mikrofon“.",
+    "Schalten Sie „Mikrofonzugriff“, „Apps den Zugriff auf Ihr Mikrofon erlauben“ und „Desktop-Apps den Zugriff auf Ihr Mikrofon erlauben“ ein.",
+]
+
+[rule."audio.browser_mic_off_for_all_sites"]
+title = "{browser} sperrt das Mikrofon für alle Websites"
+problem = "{browser} ist so eingestellt, dass keine Website das Mikrofon nutzen darf, daher kann man Sie in Web-Anrufen nicht hören."
+fixed = "Ich habe {browser} wieder so eingestellt, dass Websites vor der Nutzung des Mikrofons fragen. Wenn Ihr Anruf fragt, wählen Sie „Zulassen“."
+resolved = "{browser} sperrte das Mikrofon für alle Websites · fragt wieder nach"
+steps = [
+    "Öffnen Sie in {browser} die Einstellungen und suchen Sie nach „Mikrofon“.",
+    "Wählen Sie „Websites dürfen fragen, ob sie Ihr Mikrofon verwenden dürfen“ (in Firefox: Berechtigungen, Mikrofon, Einstellungen, dann das Häkchen bei „Neue Anfragen blockieren“ entfernen).",
+    "Laden Sie die Seite des Anrufs neu.",
+]
+
+[rule."audio.site_mic_blocked"]
+title = "{site} darf Ihr Mikrofon nicht nutzen"
+problem = "{browser} sperrt das Mikrofon für {site}, daher kann man Sie im Anruf nicht hören."
+fixed = "Ich habe die Sperre in {browser} entfernt. Wenn {site} das nächste Mal nach dem Mikrofon fragt, wählen Sie „Zulassen“."
+resolved = "{browser} sperrte das Mikrofon für {site} · Sperre entfernt"
+steps = [
+    "Öffnen Sie {site} in {browser}.",
+    "Klicken Sie auf das {ui:site_lock} kleine Symbol direkt links neben der Webadresse (ein Schloss oder zwei Schieberegler), suchen Sie „Mikrofon“ und stellen Sie es auf „Zulassen“ (in Firefox auf das × neben „Blockiert“ klicken).",
+    "Laden Sie die Seite neu und treten Sie dem Anruf erneut bei.",
+]
+
+[rule."audio.browser_mic_policy"]
+title = "{browser} darf das Mikrofon nicht nutzen"
+problem = "Eine Einstellung, die der Verwalter dieses Computers vorgegeben hat (zum Beispiel Arbeit oder Schule), verbietet {browser} das Mikrofon. Autoheal ändert solche Einstellungen nicht."
+steps = [
+    "Bitten Sie den Verwalter dieses Computers, das Mikrofon in {browser} zu erlauben.",
+    "Bis dahin treten Sie dem Anruf in einem anderen Browser oder in der eigenen App des Anrufdienstes bei.",
+]

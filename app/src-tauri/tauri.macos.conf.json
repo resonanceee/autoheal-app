@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Autoheal",
+        "width": 1040,
+        "height": 720,
+        "minWidth": 760,
+        "minHeight": 560,
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "windowEffects": {
+          "effects": [
+            "liquidGlassRegular",
+            "underWindowBackground"
+          ],
+          "state": "followsWindowActiveState"
+        }
+      }
+    ]
+  },
+  "bundle": {
+    "macOS": {
+      "files": {
+        "Resources/it.lproj/InfoPlist.strings": "infoplist/it.lproj/InfoPlist.strings",
+        "Resources/de.lproj/InfoPlist.strings": "infoplist/de.lproj/InfoPlist.strings",
+        "Resources/ru.lproj/InfoPlist.strings": "infoplist/ru.lproj/InfoPlist.strings"
+      }
+    }
+  }
+}

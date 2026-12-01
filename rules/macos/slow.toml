@@ -1,0 +1,63 @@
+# Slow computer (category "slow"), macOS. Probes: crates/core/src/macos/slow.rs. Lab plan: lab/README-macos.md.
+healthy = "Nothing is slowing this Mac down"
+healthy_tips = [
+  "If the Mac is still slow, save your work and quit your apps.",
+  "Then restart the Mac: click the {ui:apple_menu} Apple menu and choose Restart.",
+]
+
+[[rule]]
+id = "slow.disk_full"
+os_limit = false
+title = "Your main disk is almost full"
+fixes = ["clean_temp_files", "empty_trash"]
+# Disk space, memory and CPU load are noisy and slow to show a fix: unclear after it, Autoheal asks.
+noisy = true
+problem = "The disk is almost full, which makes the Mac very slow."
+fixed = "I made room on the disk."
+resolved = "The main disk was almost full · made room"
+steps = ["Copy photos and videos to a USB drive or iCloud, then delete them from the Mac.", "Open {ui:settings} System Settings, General, Storage to see what takes the most space."]
+
+[[rule]]
+id = "slow.memory_low"
+os_limit = false
+title = "The Mac is almost out of memory"
+fixes = ["close_app"]
+noisy = true
+problem = "The Mac is almost out of memory, which makes everything slow."
+fixed = "I quit the program that was using most of the memory."
+# A quit program's memory comes back over a few seconds, not at once (lab: memory_hog read "failed" without it).
+wait = "Waiting for the memory to be freed…"
+resolved = "The Mac was almost out of memory · biggest program quit"
+steps = ["Quit programs and close browser tabs you are not using.", "If the Mac stays slow, restart it."]
+
+[[rule]]
+id = "slow.cpu_hog"
+os_limit = false
+title = "One program is keeping the computer busy"
+fixes = ["lower_priority"]
+noisy = true
+problem = "One program keeps the processor busy all the time, so everything else is slow."
+fixed = "I made the busy program run in the background, so the Mac responds quickly again."
+resolved = "One program kept the computer busy · moved to the background"
+steps = ["Quit the busy program if you don't need it, or restart the Mac."]
+
+[[rule]]
+id = "slow.power_saver"
+os_limit = false
+# The user may have turned it on: never flagged by the quick checks; a click on Slow asks before changing it.
+maybe_deliberate = true
+title = "Low Power Mode is slowing the Mac down"
+fixes = ["low_power_off"]
+ask = "Low Power Mode is on, which slows the Mac down. Turn it off?"
+problem = "Low Power Mode is on, which slows the Mac down to save energy."
+fixed = "I turned Low Power Mode off, so the Mac runs at normal speed."
+resolved = "Low Power Mode was slowing the Mac · turned off"
+steps = ["Open {ui:settings} System Settings, Battery (or Energy), and set Low Power Mode to \"Never\"."]
+
+[[rule]]
+id = "slow.too_hot"
+os_limit = false
+title = "The Mac is too hot and slows itself down"
+status = "needs_user"
+problem = "The Mac is very hot, so it slows itself down to cool off."
+steps = ["Put the Mac on a hard, flat surface (not a bed or a cushion) and keep its vents free.", "Quit programs you don't need and let the Mac cool down for a few minutes."]

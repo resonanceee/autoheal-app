@@ -1,0 +1,96 @@
+# Battery (category "battery"), macOS. Probes and fixes: crates/core/src/macos/battery.rs. Lab: lab/macos/cat-battery.sh.
+# Hardware outcomes (no battery found, needs service, worn out, not charging, weak charger) end with the user: a plain
+# explanation that Autoheal can't fix hardware, and what to do.
+healthy = "The battery is healthy and charges normally"
+healthy_tips = [
+  "If the battery runs out quickly, lower the screen brightness: click the {ui:control_center} Control Center icon in the menu bar and drag the Display slider to the left.",
+  "Quit apps you don't need. Every battery slowly loses capacity with age.",
+]
+
+[[rule]]
+id = "battery.none"
+os_limit = false
+title = "This Mac has no battery"
+status = "needs_user"
+problem = "This Mac has no battery: it runs straight from the power socket."
+steps = ["Desktop Macs (iMac, Mac mini, Mac Studio, Mac Pro) have no battery, so there is nothing to fix here."]
+
+[[rule]]
+id = "battery.not_found"
+os_limit = false
+title = "The battery can't be found"
+status = "needs_user"
+problem = "The Mac can't find its battery. This usually means the battery or its connection is faulty. Autoheal can't fix hardware."
+steps = [
+    "Shut the Mac down, plug in the charger, wait a minute and switch it on again.",
+    "If the battery is still missing, have the Mac checked by Apple or an Apple Authorised Service Provider.",
+]
+
+[[rule]]
+id = "battery.service"
+os_limit = false
+title = "Your battery needs service"
+status = "needs_user"
+problem = "The Mac reports that its battery needs service: it no longer works as it should. Autoheal can't fix hardware."
+steps = [
+    "Open {ui:settings} System Settings, click Battery, then click the info button next to Battery Health to see the details.",
+    "Have the battery replaced by Apple or an Apple Authorised Service Provider. Until then, keep the Mac plugged in when you can.",
+]
+
+[[rule]]
+id = "battery.worn"
+os_limit = false
+title = "Your battery is worn"
+status = "needs_user"
+problem = "The battery is worn: it holds much less charge than when it was new, so the Mac runs out quickly. Autoheal can't fix hardware."
+steps = [
+    "A new battery fixes this: have it replaced by Apple or an Apple Authorised Service Provider.",
+    "Until then, keep the Mac plugged in when you can, and lower the screen brightness on battery.",
+]
+
+[[rule]]
+id = "battery.charge_held"
+os_limit = false
+maybe_deliberate = true
+title = "The battery is kept from charging fully"
+status = "needs_user"
+problem = "The battery stops charging before it is full on purpose: a charge limit or Optimized Battery Charging keeps it at about 80% to make it last longer."
+steps = [
+    "To charge the battery fully once, click the battery icon in the menu bar and choose \"Charge to Full Now\" (if it is there).",
+    "To change the limit for good, open {ui:settings} System Settings, click Battery, then the info button next to Battery Health, and change \"Charge Limit\" or switch off \"Optimized Battery Charging\".",
+]
+
+[[rule]]
+id = "battery.weak_charger"
+os_limit = false
+title = "Your charger is too weak for this Mac"
+status = "needs_user"
+problem = "The charger can't give the Mac enough power, so the battery doesn't charge or even runs down while plugged in."
+steps = [
+    "Use the charger that came with the Mac, or one with at least as many watts, plugged straight into the Mac (not through a hub or a monitor).",
+    "Quit apps you don't need while the Mac charges.",
+]
+
+[[rule]]
+id = "battery.not_charging"
+os_limit = false
+title = "The battery isn't charging"
+status = "needs_user"
+problem = "The Mac is plugged in, but the battery isn't charging. Autoheal can't fix hardware."
+steps = [
+    "Check the charger: push the cable firmly into the wall socket and the Mac, and try another socket and another port on the Mac.",
+    "Shut the Mac down, leave it plugged in for a minute, and switch it on again.",
+    "If the battery still doesn't charge, have the charger and the battery checked by Apple or an Apple Authorised Service Provider.",
+]
+
+[[rule]]
+id = "battery.low_power_always"
+os_limit = false
+maybe_deliberate = true
+title = "Low Power Mode is on all the time"
+fixes = ["low_power_battery_only"]
+ask = "Low Power Mode is set to be on all the time, also when the Mac is plugged in, which slows it down. Keep it on only on battery?"
+problem = "Low Power Mode is set to be on all the time, also while the Mac is plugged in, which slows it down for no reason."
+fixed = "Low Power Mode now switches on only on battery, not while the Mac is plugged in."
+resolved = "Low Power Mode was on all the time · now only on battery"
+steps = ["Open {ui:settings} System Settings, click Battery, and set Low Power Mode to \"Only on Battery\"."]

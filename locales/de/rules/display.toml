@@ -1,0 +1,34 @@
+# German texts of rules/display.toml. Machine-translated: needs native review.
+
+healthy = "Der Bildschirm ist richtig eingestellt"
+healthy_tips = [
+  "Wenn ein Monitor schwarz bleibt, prüfen Sie seinen Einschaltknopf und das Kabel.",
+  "Drücken Sie die Windows-Taste und P gleichzeitig, um zu wählen, wie die Bildschirme genutzt werden.",
+]
+
+[rule."display.rotated"]
+title = "Ihr Bildschirm ist verdreht"
+problem = "Das Bild auf dem Bildschirm ist seitlich gedreht oder steht auf dem Kopf."
+fixed = "Ich habe das Bild wieder richtig herum gedreht."
+resolved = "Der Bildschirm war gedreht oder stand auf dem Kopf · wieder richtig herum"
+steps = [
+    "Klicken Sie mit der rechten Maustaste auf eine leere Stelle des Desktops und wählen Sie „Anzeigeeinstellungen“.",
+    "Wählen Sie unter „Bildschirmausrichtung“ die Option „Querformat“ und klicken Sie auf „Änderungen beibehalten“.",
+]
+
+[rule."display.screen_unused"]
+title = "Ein angeschlossener Bildschirm ist aus"
+problem = "Ein Bildschirm ist angeschlossen, aber Windows zeigt darauf nichts an."
+fixed = "Ich habe alle angeschlossenen Bildschirme eingeschaltet."
+resolved = "Ein angeschlossener Bildschirm zeigte nichts · eingeschaltet"
+steps = [
+    "Drücken Sie die Windows-Taste und P gleichzeitig.",
+    "Wählen Sie „Erweitern“ (oder „Duplizieren“, um auf beiden dasselbe Bild zu zeigen).",
+]
+
+[rule."display.too_dark"]
+title = "Ihr Bildschirm ist sehr dunkel"
+problem = "Die Bildschirmhelligkeit ist fast ganz heruntergedreht."
+fixed = "Ich habe die Bildschirmhelligkeit erhöht."
+resolved = "Der Bildschirm war sehr dunkel · Helligkeit erhöht"
+steps = ["Drücken Sie einige Male die Taste für mehr Helligkeit (ein Sonnensymbol, oft auf den F-Tasten, manchmal zusammen mit Fn)."]
