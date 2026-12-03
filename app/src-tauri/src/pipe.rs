@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 /// event subscription, so the service answers in it (DESIGN.md "IPC details"). Empty: not set yet (English).
 static LOCALE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-fn locale() -> String {
+pub(crate) fn locale() -> String {
     LOCALE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -86,6 +86,10 @@ mod imp {
                 let msg: Value = serde_json::from_str(&l).map_err(|e| e.to_string())?;
                 if let Some(p) = msg.get("progress") {
                     on_progress(p.clone());
+                } else if let Some(u) = msg.get("ui") {
+                    // The agent's `ui` tool: this process operates Settings and answers on the same connection.
+                    let answer = json!({ "ui_result": crate::a11y::handle(u.clone()).await }).to_string() + "\n";
+                    w.write_all(answer.as_bytes()).await.map_err(|e| e.to_string())?;
                 } else if let Some(r) = msg.get("result") {
                     return Ok(r.clone());
                 } else if let Some(e) = msg.get("error") {

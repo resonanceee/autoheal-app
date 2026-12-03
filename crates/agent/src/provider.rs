@@ -9,6 +9,10 @@ pub trait Provider {
     fn chat(&self, body: &Value) -> Result<Value, String>;
     /// Typed decisions with probabilities (`/api/alpha/decisions`, used by the Jev judge).
     fn decide(&self, body: &Value) -> Result<Value, String>;
+    /// A/B: this device gets the `ui` tool (the proxy's per-device `ui_tool`; a local key: `AUTOHEAL_UI_TOOL=1`).
+    fn ui_tool(&self) -> bool {
+        false
+    }
 }
 
 /// USD charged for one response (OpenRouter reports it in `usage.cost` on every call).
@@ -102,6 +106,9 @@ impl Provider for OpenRouter {
     }
     fn decide(&self, body: &Value) -> Result<Value, String> {
         self.post("/api/alpha/decisions", body)
+    }
+    fn ui_tool(&self) -> bool {
+        std::env::var("AUTOHEAL_UI_TOOL").is_ok_and(|v| v.trim() == "1")
     }
 }
 
@@ -233,6 +240,9 @@ impl Provider for Hosted {
     fn decide(&self, body: &Value) -> Result<Value, String> {
         self.call("POST", "/v1/decide", Some(body))
     }
+    fn ui_tool(&self) -> bool {
+        self.usage["ui_tool"] == true
+    }
 }
 
 fn save_pass(path: &std::path::Path, pass: &str) -> Result<(), String> {
@@ -336,12 +346,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("device-pass.env"), "AUTOHEAL_DEVICE_PASS=p1\n").unwrap();
         let (url, rx) = mock(vec![
-            (200, r#"{"used":0,"limit":50,"resets":"2026-12-01","update_required":true,"invite":"code_disabled"}"#),
+            (200, r#"{"used":0,"limit":50,"resets":"2026-12-01","update_required":true,"invite":"code_disabled","ui_tool":true}"#),
             (426, r#"{"error":"update_required"}"#),
         ]);
         let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap();
         assert!(h.update_required());
         assert_eq!(h.invite_blocked(), Some(CODE_DISABLED));
+        assert!(h.ui_tool(), "the A/B flag from /v1/usage");
         assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), UPDATE_REQUIRED, "426 is final: no retry");
         let version = format!("x-autoheal-version: {}", env!("CARGO_PKG_VERSION"));
         assert!(rx.try_iter().all(|head| head.to_ascii_lowercase().contains(&version)));

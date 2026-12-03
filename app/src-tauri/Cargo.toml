@@ -1,6 +1,6 @@
 [package]
 name = "autoheal-app"
-version = "0.4.6"
+version = "0.5.0"
 description = "Autoheal desktop app"
 edition = "2024"
 license = "AGPL-3.0-or-later"
@@ -30,6 +30,8 @@ whisper-rs = "0.16"
 cpal = "0.18"
 ureq = "3"
 sha2 = "0.10"
+# Operating Settings for the assistant's `ui` tool (a11y.rs): UI Automation, macOS Accessibility.
+autoheal-a11y = { path = "../../crates/a11y", features = ["platform"] }
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.8"

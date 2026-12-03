@@ -26,6 +26,8 @@ pub struct MacMachine<'p> {
     pub findings: Vec<Finding>,
     /// Plain-language progress for the GUI (never commands).
     pub progress: Option<Progress<'p>>,
+    /// The GUI that asked, for the `ui` tool (None: no window to operate apps from).
+    pub ui: Option<crate::ui::Bridge<'p>>,
     /// Rules runs of other categories keep their own journals; `rollback` undoes those too.
     sub_runs: Vec<String>,
 }
@@ -38,7 +40,7 @@ impl MacMachine<'_> {
         macos::dispatch::secure_data_dir()?;
         let run_id = autoheal_core::new_run_id();
         let journal = Journal::new(&run_id, Some(autoheal_core::data_dir().join("journal")));
-        Ok(MacMachine { run_id, journal, ctx: Ctx::new(iface.clone(), HashMap::new()), iface, actions: vec![], findings: vec![], progress: None, sub_runs: vec![] })
+        Ok(MacMachine { run_id, journal, ctx: Ctx::new(iface.clone(), HashMap::new()), iface, actions: vec![], findings: vec![], progress: None, ui: None, sub_runs: vec![] })
     }
 
     fn say(&mut self, step: &str) {
@@ -228,7 +230,7 @@ fn app_names(bundle: &str) -> Vec<String> {
     out
 }
 
-/// `close_app`'s and `app_media_access`'s argv (`repair::close_app`, `media`), all as the console user: their own
+/// `close_app`'s, `app_media_access`'s and `app_info`'s argv (`repair::close_app`, `media`), all as the console user: their own
 /// processes only; osascript asks an app to quit (5 s for its answer), kill -KILL force quits; the app's bundle id
 /// from its Info.plist; its permission from their TCC database (read-only); tccutil in their TCC domain; open -b;
 /// System Settings at the device's privacy list.
@@ -248,6 +250,8 @@ fn app_exec(user: &macos::session::Session, a: &[String]) -> Result<String, Stri
         ("@open", [id]) if crate::media::valid_bundle_id(id) => user.run(&["/usr/bin/open", "-b", *id], 15),
         // Privacy & Security at the device (anchors checked in SecurityPrivacyExtension on macOS 26.7; older too).
         ("@settings", [service @ ("Microphone" | "Camera")]) => user.run(&["/usr/bin/open", &format!("x-apple.systempreferences:com.apple.preference.security?Privacy_{service}")], 15),
+        // `app_info`: read as the user; the login and background items as root (`sfltool dumpbtm` needs it).
+        ("@app-info", [needle]) => Ok(crate::appinfo::mac_facts(needle, &user.home, &mut |c: &[&str]| user.run(c, 15), &mut |c: &[&str]| macos::session::run_for(&c.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Duration::from_secs(20))).to_string()),
         _ => Err(a[0].clone()),
     }
 }
@@ -284,6 +288,16 @@ impl Machine for MacMachine<'_> {
 
     fn tools(&self) -> Vec<Value> {
         crate::macos_tools()
+    }
+
+    fn ui(&mut self, req: &Value) -> Result<Value, String> {
+        let r = self.ui.as_mut().ok_or("no Autoheal window to operate apps from")?(req)?;
+        crate::ui::record(&mut self.journal, &mut self.actions, req, &r);
+        Ok(r)
+    }
+
+    fn ui_on(&self) -> bool {
+        self.ui.is_some()
     }
 
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
@@ -356,6 +370,10 @@ impl Machine for MacMachine<'_> {
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
                 }
                 r
+            }
+            "app_info" => {
+                let Some(user) = macos::session::console() else { return json!({"error": "Nobody is signed in at the screen."}) };
+                crate::appinfo::app_info(args, &mut |a: &[String]| app_exec(&user, a))
             }
             "app_media_access" => {
                 if args["agreed"] == true {

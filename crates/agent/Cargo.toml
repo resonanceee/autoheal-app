@@ -10,6 +10,7 @@ baked-key = []
 
 [dependencies]
 autoheal-core = { path = "../core" }
+autoheal-a11y = { path = "../a11y" }
 serde.workspace = true
 serde_json.workspace = true
 regex = "1"

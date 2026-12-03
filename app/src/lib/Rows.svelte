@@ -13,12 +13,13 @@
   // A grouped list (Windows 11 settings style): status tile, text, optional right-hand note.
   import Icon from "./Icon.svelte";
   import UiText from "./UiText.svelte";
-  let { rows, small = false, label }: { rows: Row[]; small?: boolean; label?: string } = $props();
+  /** `current`: the step shown right now (a guide playing along), highlighted. */
+  let { rows, small = false, label, current }: { rows: Row[]; small?: boolean; label?: string; current?: number } = $props();
 </script>
 
 <ul class="group" class:small aria-label={label}>
   {#each rows as r, i}
-    <li class="row">
+    <li class="row" class:on={current === i} aria-current={current === i ? "step" : undefined}>
       <span class="tile {r.state}" aria-hidden="true">
         {#if r.state === "ok"}<Icon name="check" />
         {:else if r.state === "bad"}<Icon name="x" />
@@ -57,6 +58,8 @@
     background: var(--acc-soft); color: var(--acc); font-weight: 700; font-size: 14px;
   }
   .tile :global(.ic) { width: 16px; height: 16px; stroke-width: 2.4; }
+  .on { background: var(--row-hover); }
+  .on .tile { background: var(--acc-fill); color: var(--on-acc); }
   .ok { background: var(--ok-soft); color: var(--ok); }
   .bad { background: var(--bad-soft); color: var(--bad); }
   .warn { background: var(--warn-soft); color: var(--warn); }

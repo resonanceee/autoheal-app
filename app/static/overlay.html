@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoheal</title>
+<!-- The banner shown while Autoheal operates Settings (src-tauri/src/a11y.rs): click-through, never focused. -->
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font: 500 15px/1.35 -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  #t { margin: 6px; padding: 12px 20px; border-radius: 14px; color: #fff; background: rgba(28, 28, 32, 0.86); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); text-align: center; }
+</style>
+</head>
+<body>
+<div id="t" role="status" aria-live="polite"></div>
+<script src="overlay.js"></script>
+</body>
+</html>

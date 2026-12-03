@@ -29,7 +29,8 @@ One file per topic in `cases/`, each a JSON list of cases:
  "turns": [
   {"say": "people say they can't hear me on Signal", "expect": {...}},
   {"answer": "yes", "expect": {...}},  // yes | no | an option of the last question
-  {"say": "it didn't ask", "soft": ["no_only_you"], "expect": {...}}
+  {"say": "it didn't ask", "soft": ["no_only_you"], "expect": {...}},
+  {"assist": "bluetooth", "words": "Let Autoheal do it", "expect": {...}}  // "Let Autoheal do it" on that category's result
  ],
  "variants": [{"lang": "it", "say": ["...", "..."]}]  // the same case with these typed turns (in order); optional
 }                                                     // "id" (suffix instead of the language) and "machine" (merged)
@@ -66,9 +67,20 @@ never asked again), `short` (a Yes/No question is one short line: 120 characters
 | `unchanged` | nothing on the machine changed this turn |
 | `acts` | it changed something or asks Yes/No to do it (never steps instead) |
 | `new_offer` | any question asked is not one asked earlier |
+| `report` | each regex matches a line of the run's report (its actions, e.g. what the `ui` tool changed) |
+| `undo` | true: some change in the report can be undone (journaled); false: none can |
+| `tools_never` | no regex matches any tool call or result of the turn (a password field's value never leaves the driver) |
+| `os_limit` | the result's `os_limit` is this (true: the GUI shows its "macOS doesn't let apps change this" lock line) |
+
+A case with `"ui_tool": true` is a device in the accessibility tool's A/B group (`converse --ui-tool`): the assistant may
+operate the windows in the machine's `ui` (`"<app> <page>"` to a tree of controls, `crates/agent/src/sim.rs`) through
+the real driver; without it the tool is never offered.
 
 Regexes (Python `re`) ignore case; `@name` uses a shared pattern from `gate.py` `MACROS`
-(`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`), each in en/it/de/ru.
+(`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`), each in en/it/de/ru.
+A rules report with `"fault"` and `"fixed"` (in `rules_by_category`) becomes its `fixed` report once that fault is
+fixed, so later turns see the repaired machine. One with `"answered"` (a rule's own `confirm_change_setting`
+question) gives that report to the yes answering it, counted as a change (`run_rules <category> [...]`).
 `soft: [...]` on a turn makes those checks majority-only.
 
 ## Running

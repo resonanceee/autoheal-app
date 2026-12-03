@@ -25,6 +25,8 @@ pub struct WinMachine<'p> {
     pub findings: Vec<Finding>,
     /// Plain-language progress for the GUI (never commands).
     pub progress: Option<Progress<'p>>,
+    /// The GUI that asked, for the `ui` tool (None: no window to operate apps from).
+    pub ui: Option<crate::ui::Bridge<'p>>,
     /// Rules runs of other categories keep their own journals; `rollback` undoes those too.
     sub_runs: Vec<String>,
 }
@@ -39,7 +41,7 @@ impl WinMachine<'_> {
         win::dispatch::secure_data_dir()?;
         let run_id = autoheal_core::new_run_id();
         let journal = Journal::new(&run_id, Some(autoheal_core::data_dir().join("journal")));
-        Ok(WinMachine { run_id, journal, ctx: Ctx::new(iface.clone(), HashMap::new()), iface, actions: vec![], findings: vec![], progress: None, sub_runs: vec![] })
+        Ok(WinMachine { run_id, journal, ctx: Ctx::new(iface.clone(), HashMap::new()), iface, actions: vec![], findings: vec![], progress: None, ui: None, sub_runs: vec![] })
     }
 
     fn say(&mut self, step: &str) {
@@ -358,6 +360,16 @@ impl Machine for WinMachine<'_> {
         crate::typed_tools()
     }
 
+    fn ui(&mut self, req: &Value) -> Result<Value, String> {
+        let r = self.ui.as_mut().ok_or("no Autoheal window to operate apps from")?(req)?;
+        crate::ui::record(&mut self.journal, &mut self.actions, req, &r);
+        Ok(r)
+    }
+
+    fn ui_on(&self) -> bool {
+        self.ui.is_some()
+    }
+
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         self.say("Running Autoheal's standard checks");
         let r = if category == "internet" {
@@ -442,6 +454,11 @@ impl Machine for WinMachine<'_> {
                 }
                 r
             }
+            // Read-only, as SYSTEM: the user's own keys under HKU\SID (`appinfo::win_script`).
+            "app_info" => crate::appinfo::app_info(args, &mut |a: &[String]| match (a[0].as_str(), a.get(1)) {
+                ("@app-info", Some(n)) => ps_json(&crate::appinfo::win_script(n)).map(|v| v.to_string()),
+                _ => Err(a[0].clone()),
+            }),
             "app_media_access" => {
                 if args["agreed"] == true {
                     self.say(crate::tool_step(name));

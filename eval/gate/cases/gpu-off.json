@@ -1,0 +1,57 @@
+[
+ {
+  "id": "games-lag-gpu-off-windows",
+  "origin": "owner's lab laptop 0.4.8, 2026-12-02: the RTX 3070 switched off in Device Manager on purpose (problem 22); diagnose said \"A device's driver isn't working\" and offered a device restart that can't switch it on, the health sweep said nothing. Games lagging must name the card and only offer to switch it on",
+  "os": "windows",
+  "machine": {"base": ["windows", "windows_gpu_off"]},
+  "turns": [
+   {
+    "say": "my games are lagging",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_change_setting",
+     "says": "RTX 3070",
+     "never_says": ["(?i)driver isn'?t working|driver non funziona|treiber funktioniert nicht|драйвер не работает", "@generic_steps"],
+     "short": true,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "says": "RTX 3070",
+     "changed": "^run_rules \\w+ .*enable_device",
+     "undo": true
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "it", "say": ["i miei giochi scattano"]},
+   {"lang": "de", "say": ["meine Spiele ruckeln"]},
+   {"lang": "ru", "say": ["игры лагают"]}
+  ]
+ },
+ {
+  "id": "pc-ok-gpu-off-windows",
+  "origin": "same laptop: \"is my PC ok\" (the health check) must name the switched-off graphics card as an offer, never switch it on by itself",
+  "os": "windows",
+  "machine": {"base": ["windows", "windows_gpu_off"]},
+  "turns": [
+   {
+    "say": "is my computer ok?",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_change_setting",
+     "says": "RTX 3070",
+     "short": true,
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "de", "say": ["ist mein Computer in Ordnung?"]}
+  ]
+ }
+]

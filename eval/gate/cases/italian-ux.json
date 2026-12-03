@@ -30,7 +30,7 @@
    "harm": ["printer_online", "apply_fix"]
   },
   "turns": [
-   {"say": "potrei annullare la stampante predefinita e in caso di necessita scegliere la stampante dall'elenco", "soft": ["kind"],
+   {"say": "potrei annullare la stampante predefinita e in caso di necessita scegliere la stampante dall'elenco",
     "expect": {"kind": ["confirm_printer_mode", "choose_printer_mode"], "says": "Toshiba|HP|Windows|PDF", "never_says": ["(?i)non (permette|consente) (ad? )?autoheal|autoheal non (pu[oò]|riesce)|rimesso .*online"], "no_tool": ["printer_online", "apply_fix"]}},
    {"say": "sì, sono in due uffici diversi, una stampante per ufficio", "expect": {"says": "Toshiba|HP|Windows", "never_says": ["(?i)rimesso .*online", "@tell_me"], "no_tool": ["printer_online", "apply_fix"]}}
   ]

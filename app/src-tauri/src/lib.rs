@@ -1,3 +1,4 @@
+mod a11y;
 mod helper;
 mod pipe;
 mod report;
@@ -26,14 +27,20 @@ async fn status() -> Result<Value, String> {
 /// Diagnose + fix. `params` = `{category, text?, answer?, escalate?, run_id?, conversation_id?}` (passed through as is);
 /// progress streams through `on_progress`.
 #[tauri::command]
-async fn run(params: Value, on_progress: Channel<Value>) -> Result<Value, String> {
+async fn run(mut params: Value, on_progress: Channel<Value>) -> Result<Value, String> {
     if let Some(id) = params["conversation_id"].as_str() {
         CHATS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
     }
-    pipe::request("fix", params, |p| {
+    // This window can operate Settings for the assistant (a11y.rs): the service may then offer it the `ui` tool.
+    if let Some(o) = params.as_object_mut().filter(|_| a11y::supported()) {
+        o.insert("ui".into(), json!(true));
+    }
+    let r = pipe::request("fix", params, |p| {
         let _ = on_progress.send(p);
     })
-    .await
+    .await;
+    a11y::end();
+    r
 }
 
 /// The user's language (BCP 47, e.g. "it-IT"): every later request and the event subscription carry it, so the
@@ -86,9 +93,12 @@ fn cancel() {
     pipe::cancel();
 }
 
+/// Undo of a run; a setting it changed through the `ui` tool goes back through this window (a11y.rs).
 #[tauri::command]
 async fn rollback(run_id: String) -> Result<Value, String> {
-    pipe::request("rollback", json!({ "run_id": run_id }), |_| {}).await
+    let r = pipe::request("rollback", json!({ "run_id": run_id, "ui": a11y::supported() }), |_| {}).await;
+    a11y::end();
+    r
 }
 
 /// Past runs, newest first.
@@ -103,7 +113,8 @@ async fn first_scan() -> Result<Value, String> {
     pipe::request("first_scan", json!({}), |_| {}).await
 }
 
-/// Windows: looks for a deleted file by part of its name (Recycle Bin, restore points, File History, Dropbox cache).
+/// Looks for a deleted file by part of its name (Windows: Recycle Bin, restore points, File History; macOS: Trash, Time
+/// Machine; Linux: Trash, snapshots; and the Dropbox cache).
 /// `folder` = desktop | documents | downloads | pictures; none = the whole user profile. `cancel` stops it.
 #[tauri::command]
 async fn recover_search(query: String, folder: Option<String>) -> Result<Value, String> {
@@ -114,7 +125,7 @@ async fn recover_search(query: String, folder: Option<String>) -> Result<Value, 
     pipe::request("recover_search", params, |_| {}).await
 }
 
-/// Copies one found file or folder (`id` from `recover_search` / `recover_missing`) to Desktop\Recovered by Autoheal:
+/// Copies one found file or folder (`id` from `recover_search` / `recover_missing`) to Desktop/Recovered by Autoheal:
 /// `{path, run_id}`. A folder streams `{step, pct}` through `on_progress`; `cancel` stops it and the service removes
 /// the partial copy.
 #[tauri::command]
@@ -125,7 +136,8 @@ async fn recover_restore(id: String, on_progress: Channel<Value>) -> Result<Valu
     .await
 }
 
-/// The restore points and File History that hold an earlier copy of `folder` (none = the user profile).
+/// The restore points and File History (macOS: Time Machine; Linux: snapshots) that hold an earlier copy of `folder`
+/// (none = the user profile).
 #[tauri::command]
 async fn recover_points(folder: Option<String>) -> Result<Value, String> {
     pipe::request("recover_points", json!({ "folder": folder }), |_| {}).await
@@ -152,6 +164,30 @@ fn open_file_history() -> Result<(), String> {
     .map_err(|e| e.to_string());
     #[cfg(not(windows))]
     Err("File History is only on Windows".into())
+}
+
+/// macOS: Time Machine settings, where the user turns it on (asked first in the page, never automatic).
+#[tauri::command]
+fn open_time_machine() -> Result<(), String> {
+    open_mac_settings("x-apple.systempreferences:com.apple.Time-Machine-Settings.extension")
+}
+
+/// macOS: Privacy & Security › Full Disk Access (System Settings, 13+) or Security & Privacy › Privacy › Full Disk
+/// Access (System Preferences, 10.15 to 12), where the user adds the service so Recover can see their files.
+#[tauri::command]
+fn open_full_disk_access() -> Result<(), String> {
+    open_mac_settings(match a11y::macos_major() {
+        Some(m) if m < 13 => "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+        _ => "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
+    })
+}
+
+fn open_mac_settings(url: &str) -> Result<(), String> {
+    // Full path, like `restart`: a bare name could run a planted copy.
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "macos"))]
+    Err(format!("{url} is only on macOS"))
 }
 
 #[tauri::command]
@@ -426,9 +462,10 @@ pub fn run_app() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, redeem, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
             stt::stt_available, stt::stt_model, stt::stt_start, stt::stt_stop,
-            recover_search, recover_restore, recover_points, recover_missing, open_file_history, set_tray, window_effect,
+            recover_search, recover_restore, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,
-            helper::helper_needed, helper::helper_install, helper::helper_uninstall, helper::helper_menu
+            helper::helper_needed, helper::helper_install, helper::helper_uninstall, helper::helper_menu,
+            a11y::a11y_status, a11y::a11y_open_privacy, a11y::relaunch
         ])
         .on_window_event(|window, event| {
             // Closing hides to tray so background auto-fix toasts keep working. The page clears the chat (it counts
@@ -446,6 +483,7 @@ pub fn run_app() {
                 effect = apply_material(&w);
             }
             _app.manage(Effect(effect));
+            a11y::init(_app.handle());
             helper::add_menu(_app.handle())?;
             let app = _app.handle().clone();
             tauri::async_runtime::spawn(pipe::subscribe(move |msg| {

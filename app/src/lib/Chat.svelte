@@ -245,15 +245,21 @@
               {#if !(r.status === "needs_user" && r.needs_user && !run.calm) && isLast}
                 <!-- Steps to follow: the replies a user gives after trying them, so the conversation never stops there. -->
                 {@const replies = r.steps_for_user.length > 0 && !run.calm && r.status !== "needs_reboot" && run.undo !== "done"}
+                {@const info = r.category === "info"}
+                <!-- What an app is (and how to remove it): nothing was broken, so no "it works" replies. -->
                 {#if replies}
                   <div class="chips" role="group" aria-label={t.userStepsTitle(r.steps_for_user.length)}>
-                    <button class="chip big yes" onclick={onworks}>{t.replyDone}</button>
-                    <button class="chip big" onclick={() => onsend(t.replyNoHelp)}>{t.replyNoHelp}</button>
+                    {#if !info}
+                      <button class="chip big yes" onclick={onworks}>{t.replyDone}</button>
+                      <button class="chip big" onclick={() => onsend(t.replyNoHelp)}>{t.replyNoHelp}</button>
+                    {/if}
                     <button class="chip big" onclick={() => onsend(t.replyCantFind)}>{t.replyCantFind}</button>
                   </div>
                 {/if}
                 <div class="chips">
-                  {#if (r.status === "fixed" || r.status === "healthy") && !replies}
+                  {#if info && r.status !== "failed"}
+                    <!-- only "Save report": a follow-up question goes in the box -->
+                  {:else if (r.status === "fixed" || r.status === "healthy") && !replies}
                     <button class="chip big yes" onclick={onworks}>{t.chatWorks}</button>
                   {:else if r.status === "not_your_fault" || userSteps}
                     <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{t.checkAgain}</button>
@@ -263,7 +269,7 @@
                   {:else if r.status === "failed" && !run.calm}
                     <button class="chip" onclick={() => onretry(run)}>{t.tryAgain}</button>
                   {/if}
-                  {#if r.status !== "needs_reboot" && !run.calm && run.undo !== "done" && !replies}
+                  {#if r.status !== "needs_reboot" && !run.calm && run.undo !== "done" && !replies && !info}
                     <button class="chip big" onclick={() => onstill(run)}>{t.tellAutoheal}</button>
                   {/if}
                   <button class="chip" onclick={() => onsave(run)}>{t.saveReport}</button>

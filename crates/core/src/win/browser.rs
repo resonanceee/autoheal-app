@@ -169,11 +169,11 @@ fn close(answers: &HashMap<String, String>, sid: &str, open: &[String], exes: &[
                 return Err(Failed(format!("{list} did not close, so nothing was changed. Close it yourself, then ask Autoheal again.")));
             }
             crate::ask(FORCE, &force);
-            return Err(NeedsUser(NeedsUser { kind: FORCE.into(), options: vec![], ssid: None, prompt: force }));
+            return Err(NeedsUser(NeedsUser { kind: FORCE.into(), options: vec![], ssid: None, query: None, prompt: force }));
         }
     } else {
         crate::ask(CLOSE, &ask);
-        return Err(NeedsUser(NeedsUser { kind: CLOSE.into(), options: vec![], ssid: None, prompt: ask }));
+        return Err(NeedsUser(NeedsUser { kind: CLOSE.into(), options: vec![], ssid: None, query: None, prompt: ask }));
     }
     if wait_free(targets, 15) { Ok(true) } else { Err(Failed(format!("{list} is still running, so nothing was changed."))) }
 }
@@ -274,7 +274,7 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
     let sites = and(hosts);
     let open = targets.iter().any(|p| held(&p.file));
     if open && !agreed {
-        return NeedsUser(NeedsUser { kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, prompt: Media::allow_question(kinds, &sites, &name, true) });
+        return NeedsUser(NeedsUser { kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, query: None, prompt: Media::allow_question(kinds, &sites, &name, true) });
     }
     let exes = [targets[0].exe.as_str()];
     let paths = if open { running(&sid, &exes) } else { HashMap::new() };

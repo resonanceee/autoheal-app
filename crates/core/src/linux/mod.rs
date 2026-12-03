@@ -203,6 +203,8 @@ impl Host for Ctx {
             }
             Undo::File { path, backup } => std::fs::copy(backup, path).map(|_| ()).map_err(|e| e.to_string()),
             Undo::Browser { exe, saved } => browser::undo(self, exe, saved),
+            Undo::UserFile { user, path } => crate::recover_unix::undo_copy(user, path),
+            Undo::UserTree { user, path, files, dirs } => crate::recover_unix::undo_tree(user, path, files, dirs),
             _ => Err("not a Linux undo record".into()),
         }
     }

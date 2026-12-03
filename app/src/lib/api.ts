@@ -8,6 +8,8 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as mock from "./mock";
 import { t } from "./strings.svelte";
+import type { A11yStatus } from "./a11yguide";
+export type { A11yStatus };
 
 // Mirrors the result JSON contract in docs/DESIGN.md.
 export type Status = "fixed" | "not_your_fault" | "needs_user" | "needs_reboot" | "failed" | "healthy";
@@ -19,7 +21,8 @@ export interface Finding { id: string; layer: string; ok: boolean; summary: stri
 export interface Action { fix: string; status: "applied" | "failed" | "rolled_back" | "skipped"; journal_id?: string; summary: string }
 /** `options`: a choice (installed printers): the answer is one of them. A `confirm_*` kind (confirm_action: any fix
  *  Autoheal offers) is a yes/no offer whose `prompt` is the one line shown. */
-export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[] }
+/** `query` (confirm_recover): the file name the chat heard ("" when none); the app opens Recover with it. */
+export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[]; query?: string }
 export interface Result {
   run_id: string;
   category: Category;
@@ -40,6 +43,8 @@ export interface Result {
   details?: string;
   /** Why the steps are the user's; "os_forbids" goes with `os_limit`. */
   steps_reason?: "physical" | "credentials" | "user_choice" | "os_forbids" | "no_tool";
+  /** A check's result whose steps Ask Autoheal does itself on this computer (service `assistable`): "Let Autoheal do it". */
+  assist?: boolean;
 }
 /** `pct` is absent for open-ended (AI) runs. */
 export interface Progress { step: string; pct?: number }
@@ -52,6 +57,8 @@ export interface RunParams {
   escalate?: boolean;
   run_id?: string;
   conversation_id?: string;
+  /** With `run_id`: "Let Autoheal do it" on that result; Ask Autoheal starts with its own offer for it. */
+  assist?: boolean;
 }
 export type TrayState = "ok" | "fixing" | "problem";
 /** A problem the service noticed in the background (`status.flagged`, `flagged` events), keyed by category + root_cause.
@@ -165,6 +172,18 @@ export const history = (): Promise<Result[]> => (useMock ? mock.history() : invo
 export const firstScan = (): Promise<Result | null> =>
   useMock ? mock.firstScan() : invoke<Result | { skipped: true }>("first_scan").then((r) => ("run_id" in r ? r : null));
 
+/** macOS's Accessibility permission, which the `ui` tool needs before it may operate System Settings. The mock says
+ *  macOS 15 without it, unless `?a11y_macos=12`, `?a11y_trusted=1` or `?a11y_needed=0`. */
+export const a11yStatus = (): Promise<A11yStatus> => {
+  if (!useMock) return invoke<A11yStatus>("a11y_status");
+  const q = new URLSearchParams(location.search);
+  return Promise.resolve({ needed: q.get("a11y_needed") !== "0", trusted: q.get("a11y_trusted") === "1", macos_major: Number(q.get("a11y_macos") ?? 15) });
+};
+/** Opens Accessibility in System Settings (System Preferences before macOS 13; lib.rs picks the address). */
+export const a11yOpenPrivacy = (): Promise<void> => (useMock ? Promise.resolve() : invoke("a11y_open_privacy"));
+/** Restarts Autoheal (some macOS versions apply the permission only to a newly started app). */
+export const relaunch = (): Promise<void> => (useMock ? Promise.resolve() : invoke("relaunch"));
+
 /** Mock never restarts the machine it runs on. */
 export const restart = (): Promise<void> => (useMock ? Promise.resolve() : invoke("restart"));
 
@@ -198,15 +217,16 @@ export async function saveReport(name: string, doc: ReportDoc, json: string): Pr
 /** Opens the file manager with the file selected (Explorer, Finder; Linux: FileManager1 ShowItems, else the folder). */
 export const revealFile = (path: string): Promise<void> => (inTauri ? revealItemInDir(path) : Promise.resolve());
 
-// Recover a deleted file (Windows): the service's recover_search / recover_restore.
+// Recover a deleted file (Windows, macOS, Linux): the service's recover_search / recover_restore.
 export type RecoverFolder = "desktop" | "documents" | "downloads" | "pictures";
 export interface Found {
   id: string;
   name: string;
   /** The folder it was deleted from. */
   from: string;
-  source: "recycle_bin" | "restore_point" | "file_history" | "dropbox_cache";
-  /** UTC: restore point creation, deletion time, File History version or cache file time. */
+  /** trash: the macOS/Linux Trash; time_machine: a macOS local snapshot or backup; snapshot: Linux Snapper/Timeshift. */
+  source: "recycle_bin" | "restore_point" | "file_history" | "dropbox_cache" | "trash" | "time_machine" | "snapshot";
+  /** UTC: restore point / snapshot / backup time, deletion time, File History version or cache file time. */
   when: string;
   /** A folder: `size` is the total of its `files`. */
   kind: "file" | "folder";
@@ -229,6 +249,12 @@ export interface RecoverSearch {
   restore_points: number;
   /** A time or size budget cut the search short. */
   truncated: boolean;
+  /** macOS: false = the service lacks Full Disk Access (no Trash, Desktop, Documents or Time Machine). */
+  full_disk_access?: boolean;
+  /** macOS. unreachable: set up, but its disk isn't connected. */
+  time_machine?: "on" | "off" | "unreachable";
+  /** macOS: iCloud Drive is in use. */
+  icloud?: boolean;
 }
 /** Up to ~60 s; `cancel()` stops it (the promise then rejects). Errors are the service's translated text. */
 export const recoverSearch = (query: string, folder?: RecoverFolder): Promise<RecoverSearch> =>
@@ -241,16 +267,20 @@ export async function recoverRestore(id: string, onProgress: (p: Progress) => vo
   ch.onmessage = onProgress;
   return invoke("recover_restore", { id, onProgress: ch });
 }
-/** An earlier copy of a folder: a restore point (`when`: its creation, UTC) or File History. */
-export interface RecoverPoint { source: "restore_point" | "file_history"; when?: string }
+/** An earlier copy of a folder: a restore point, Time Machine, a Linux snapshot (`when`: its time, UTC) or File History. */
+export interface RecoverPoint { source: "restore_point" | "file_history" | "time_machine" | "snapshot"; when?: string }
+export type RecoverPoints = { points: RecoverPoint[] } & Pick<RecoverSearch, "file_history" | "full_disk_access" | "time_machine">;
 /** Newest first, File History last. */
-export const recoverPoints = (folder?: RecoverFolder): Promise<{ points: RecoverPoint[]; file_history: RecoverSearch["file_history"] }> =>
+export const recoverPoints = (folder?: RecoverFolder): Promise<RecoverPoints> =>
   useMock ? mock.recoverPoints(folder) : invoke("recover_points", { folder });
 /** The top-level files and folders that copy had and the folder doesn't now; ids restore with `recoverRestore`.
  *  Up to ~45 s; `cancel()` stops it. */
 export const recoverMissing = (folder: RecoverFolder | undefined, point: RecoverPoint): Promise<{ results: Found[]; truncated: boolean }> =>
   useMock ? mock.recoverMissing(folder, point) : invoke("recover_missing", { folder, source: point.source, when: point.when });
 export const openFileHistory = (): Promise<void> => (inTauri ? invoke("open_file_history") : Promise.resolve());
+/** macOS System Settings panes (reject elsewhere). */
+export const openTimeMachine = (): Promise<void> => (inTauri ? invoke("open_time_machine") : Promise.resolve());
+export const openFullDiskAccess = (): Promise<void> => (inTauri ? invoke("open_full_disk_access") : Promise.resolve());
 
 /** Every web page the app opens. capabilities/default.json allows only these hosts: change both together. */
 export const LINKS = {
@@ -258,6 +288,7 @@ export const LINKS = {
   onedrive: "https://onedrive.com/",
   google_drive: "https://drive.google.com/drive/trash",
   dropbox: "https://www.dropbox.com/deleted_files",
+  icloud: "https://www.icloud.com/iclouddrive",
   // Settings' "Source code" (AGPL): the public repository. Empty = no button.
   source: "https://github.com/resonanceee/autoheal-app",
 } as const;
@@ -267,7 +298,7 @@ export const openLink = (key: keyof typeof LINKS): Promise<void> =>
 /** Beta: binds this computer to an Ask Autoheal invite code; `error`: "invalid_code" | "code_disabled" | "code_full" |
  *  "unreachable". */
 export const redeem = (code: string): Promise<{ ok?: boolean; error?: string }> =>
-  useMock ? Promise.resolve(code.trim() ? { ok: true } : { error: "invalid_code" }) : invoke("redeem", { code });
+  useMock ? mock.redeem(code) : invoke("redeem", { code });
 
 /** The running app's version (tauri.conf.json, or the installer build's override); "" outside Tauri. */
 export const appVersion = (): Promise<string> => (inTauri ? getVersion() : Promise.resolve(""));

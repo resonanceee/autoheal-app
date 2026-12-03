@@ -1,5 +1,6 @@
 # Bluetooth (category "bluetooth"), macOS. Probes and fixes: crates/core/src/macos/bluetooth.rs. Lab faults:
-# lab/macos/cat-bluetooth.sh. Switching Bluetooth on stays with the user: macOS lets no background service do it.
+# lab/macos/cat-bluetooth.sh. No background service can switch Bluetooth on: with the ui tool (the GUI, Accessibility)
+# Autoheal offers to switch it in System Settings (agent::bluetooth_rule); otherwise the step below is the user's.
 healthy = "Bluetooth is on and working"
 healthy_tips = [
   "Switch the headphones, earbuds or speaker off and on again, and make sure they are charged.",
@@ -40,7 +41,7 @@ steps = ["Restart the Mac."]
 
 [[rule]]
 id = "bluetooth.off"
-os_limit = true
+os_limit = false
 maybe_deliberate = true
 title = "Bluetooth is switched off"
 status = "needs_user"

@@ -132,6 +132,9 @@ pub static CAPS: &[Cap] = &[
     cap!("firewall_disable_rule", &[Windows], &["internet"], "disable one firewall rule that blocks a program", r"firewall|брандмауэр", Args::Model, Offer::Direct),
     cap!("rollback_driver", &[Windows], &["driver"], "go back to a device's previous driver",
         r"roll ?back|previous driver|older driver|driver precedente|vorherige\w* treiber|treiber zurück|откат|предыдущ\w* драйвер", Args::Model, Offer::Direct),
+    // Last: any typed tool above that covers the steps wins. Only in runs that offer it (`Config::ui_tool`).
+    cap!("ui", &[Windows, MacOs], &[], "change a setting in Settings, Control Panel or Device Manager (System Settings on a Mac) the way the user would, after their yes",
+        crate::ui::INTENT, Args::Model, Offer::Direct),
 ];
 
 impl Cap {
@@ -144,7 +147,7 @@ impl Cap {
         (self.tool.split(':').next().unwrap_or(self.tool), args)
     }
 
-    fn matches(&self, text: &str) -> bool {
+    pub fn matches(&self, text: &str) -> bool {
         static RES: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| CAPS.iter().map(|c| regex::Regex::new(&format!("(?i){}", c.intent)).expect("CAPS intents are valid")).collect());
         CAPS.iter().position(|c| std::ptr::eq(c, self)).is_some_and(|i| RES[i].is_match(text))
     }
@@ -214,13 +217,13 @@ fn flatpak_id(app: &str) -> Option<String> {
 }
 
 /// Limits the OS really sets, by OS: privacy permissions and device software approval on a Mac (TCC: only the user
-/// changes them), Bluetooth power on a Mac, Safari's own settings; GNOME's active keyboard layout (it never re-reads
-/// it from outside the session). What a rule marks `os_limit = true` says the same.
+/// changes them), Safari's own settings; GNOME's active keyboard layout (it never re-reads it from outside the
+/// session). What a rule marks `os_limit = true` says the same. Bluetooth power on a Mac is none: an app with the
+/// Accessibility permission switches it in System Settings (`ui::bluetooth_offer`), so "macOS doesn't let apps" is false.
 static OS_LIMITS: LazyLock<Vec<(Os, regex::Regex)>> = LazyLock::new(|| {
     [
         (MacOs, r"privacy|security|permission|riservatezza|sicurezza|permess|datenschutz|sicherheit|berechtigung|конфиденциальност|безопасност|разрешени"),
         (MacOs, r"extension|login items|estensioni|erweiterung|расширени"),
-        (MacOs, r"bluetooth"),
         (MacOs, r"safari"),
         (Linux, r"keyboard layout|input source|layout di tastiera|tastaturlayout|eingabequelle|раскладк"),
     ]
@@ -304,7 +307,8 @@ mod tests {
             for n in have.iter().filter(|n| !READ_ONLY.contains(&n.as_str())) {
                 assert!(CAPS.iter().any(|c| c.tool == n && c.os.contains(&os)), "{os:?}: {n} is not in the registry");
             }
-            for c in CAPS.iter().filter(|c| c.os.contains(&os)) {
+            // `ui` is offered per run (the A/B flag and the GUI's bridge), not by the machine.
+            for c in CAPS.iter().filter(|c| c.os.contains(&os) && c.tool != "ui") {
                 assert!(have.iter().any(|n| n == c.call().0), "{os:?}: the registry lists {} which this OS lacks", c.tool);
                 assert!(!c.does.is_empty());
                 if let Offer::Question(q) = c.offer {
@@ -362,6 +366,23 @@ mod tests {
         // A reason without its evidence doesn't hold.
         assert_eq!(case(Windows, "printer", "physical", false, "Restart the printing service.").reason, "no_tool");
         assert_eq!(case(Windows, "printer", "user_choice", false, "Pick a printer.").reason, "no_tool", "user_choice only for a preference");
+    }
+
+    /// Steps through Settings go back to the model once as "use ui", only in runs that offer it; typed tools win.
+    #[test]
+    fn settings_steps_point_to_ui_when_offered() {
+        let steps = "Open Settings, Personalization, Colors, and switch off Transparency effects.";
+        let mut can = names(Windows);
+        assert_eq!(check_steps(Windows, "display", Some("no_tool"), false, false, steps, &can).offer.map(|c| c.tool), None);
+        can.push("ui".into());
+        assert_eq!(check_steps(Windows, "display", Some("no_tool"), false, false, steps, &can).offer.map(|c| c.tool), Some("ui"));
+        assert_eq!(check_steps(Windows, "bluetooth", Some("no_tool"), false, false, "Open Settings and turn on Bluetooth.", &can).offer.map(|c| c.tool), Some("bluetooth_on"));
+        assert_eq!(check_steps(Windows, "camera", Some("no_tool"), false, false, "Open the site settings in your browser.", &can).offer.map(|c| c.tool), Some("allow_site_media"));
+        let mut mac = names(MacOs);
+        mac.push("ui".into());
+        assert_eq!(check_steps(MacOs, "display", Some("no_tool"), false, false, "Apri Impostazioni di Sistema, Aspetto, e scegli Chiaro.", &mac).offer.map(|c| c.tool), Some("ui"));
+        // Privacy pages are never ui's (a typed tool may still cover them: app_media_access).
+        assert_ne!(check_steps(MacOs, "camera", Some("os_forbids"), false, false, "Open System Settings, Privacy & Security, Camera, and switch Zoom on.", &mac).offer.map(|c| c.tool), Some("ui"));
     }
 
     #[test]

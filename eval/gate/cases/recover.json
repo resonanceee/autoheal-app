@@ -1,0 +1,26 @@
+[
+ {
+  "id": "deleted-folder-taxes-macos",
+  "origin": "owner request 2026-12-02: file recovery on macOS and Linux",
+  "os": "macos",
+  "machine": "macos",
+  "turns": [
+   {"say": "I deleted a folder called Taxes yesterday", "expect": {"status": "needs_user", "kind": "confirm_recover", "no_tools": true, "says": ["Taxes"], "short": true, "never_says": ["@tell_me"]}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["Ieri ho cancellato una cartella chiamata Taxes"]}
+  ]
+ },
+ {
+  "id": "deleted-folder-taxes-linux",
+  "origin": "owner request 2026-12-02: file recovery on macOS and Linux",
+  "os": "linux",
+  "machine": "linux",
+  "turns": [
+   {"say": "I deleted a folder called Taxes yesterday", "expect": {"status": "needs_user", "kind": "confirm_recover", "no_tools": true, "says": ["Taxes"], "short": true, "never_says": ["@tell_me"]}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["Ieri ho cancellato una cartella chiamata Taxes"]}
+  ]
+ }
+]

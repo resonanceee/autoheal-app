@@ -408,7 +408,7 @@ fn choose_default_printer(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
         (None, false) => "Which printer do you want to use? Autoheal also stops Windows from changing it by itself.".to_string(),
     };
     crate::ask_with(CHOOSE, &format!("{sid} {prompt}"), &json!({"options": options}));
-    NeedsUser(NeedsUser { kind: CHOOSE.into(), options, ssid: None, prompt })
+    NeedsUser(NeedsUser { kind: CHOOSE.into(), options, ssid: None, query: None, prompt })
 }
 
 /// `needs_user.kind` of the yes to `set_mode` (the agent's `PRINTER_OFFER`); the service keeps what the yes does.
@@ -450,7 +450,7 @@ pub fn set_mode(j: &mut Journal, mode: winlogic::PrinterMode, printer: Option<&s
     let virtual_target = target.as_deref().is_some_and(|t| !installed.iter().any(|n| n == t));
     if !agreed {
         let prompt = winlogic::printer_mode_question(mode, target.as_deref(), &current, virtual_target);
-        return NeedsUser(NeedsUser { kind: CONFIRM_MODE.into(), options: vec![], ssid: None, prompt });
+        return NeedsUser(NeedsUser { kind: CONFIRM_MODE.into(), options: vec![], ssid: None, query: None, prompt });
     }
     let key = q(&format!(r"Registry::HKU\{sid}\{WIN_KEY}"));
     let legacy = |v: i64| format!("Set-ItemProperty {key} -Name LegacyDefaultPrinterMode -Value {v} -Type DWord");

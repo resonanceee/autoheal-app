@@ -43,3 +43,10 @@ steps = [
   "Riavvia il computer.",
   "Se lo schermo o l'audio ancora non vanno bene, cerca il driver del dispositivo sul sito di assistenza del produttore del computer.",
 ]
+
+[rule."driver.disabled"]
+title = "Un dispositivo è disattivato"
+ask = "Il dispositivo {name} è disattivato in Gestione dispositivi. Lo riattivo?"
+problem = "Il dispositivo {name} è disattivato in Gestione dispositivi."
+fixed = "Ho riattivato il dispositivo {name}."
+resolved = "Il dispositivo {name} era disattivato · riattivato"

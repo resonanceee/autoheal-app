@@ -178,6 +178,26 @@ fn works(dev: Device, ask_app: Option<&str>) -> String {
     }
 }
 
+/// The app may use the device: what is left is choosing it in the app's own settings.
+pub fn choose_in_app(app: &str, dev: Device) -> String {
+    match dev {
+        Device::Mic => format!("{app} may use the microphone now. In {app}'s settings, choose the microphone you use."),
+        Device::Camera => format!("{app} may use the camera now. In {app}'s settings, choose the camera you use."),
+    }
+}
+
+/// "Does it work now?" about the device, after the user says they did the step (`good`: their step went through).
+pub fn works_question(dev: Option<Device>, good: bool) -> &'static str {
+    match (dev, good) {
+        (Some(Device::Mic), true) => "Good. Can they hear you now?",
+        (Some(Device::Camera), true) => "Good. Can they see you now?",
+        (None, true) => "Good. Does it work now?",
+        (Some(Device::Mic), false) => "Can they hear you now?",
+        (Some(Device::Camera), false) => "Can they see you now?",
+        (None, false) => "Does it work now?",
+    }
+}
+
 /// When the user's words name neither device (or both).
 pub const WHICH: &str = "Microphone or camera?";
 
@@ -231,7 +251,7 @@ pub fn app_media_access(os: crate::agent::Os, args: &Value, exec: &mut Exec, pau
         return json!({"error": "app must name one app, such as Signal"});
     }
     if args["step"] == "settings" {
-        return next_step(os, &want, dev, exec);
+        return next_step(os, &want, dev, exec, args["ui"] == true);
     }
     match os {
         crate::agent::Os::MacOs => mac(&want, dev, args["agreed"] == true, exec, pause),
@@ -283,8 +303,9 @@ fn mac(want: &str, dev: Device, agreed: bool, exec: &mut Exec, pause: std::time:
 /// `step: settings`: the fix was applied and the user says it still doesn't work (or the app never asked). Never the
 /// same fix again: on a Mac, Privacy & Security opened at the device for the user to switch the app on, or why the
 /// app isn't there yet; on Windows, what the privacy settings say now. Changes nothing. `outcome` `user`: the user's
-/// move; `failed`: permission is not the cause (`next`).
-fn next_step(os: crate::agent::Os, want: &str, dev: Device, exec: &mut Exec) -> Value {
+/// move; `failed`: permission is not the cause (`next`). `ui` (a Mac where Autoheal may operate Settings): the switch
+/// is offered to the user as Autoheal's to turn on (`grant`), nothing opened yet.
+fn next_step(os: crate::agent::Os, want: &str, dev: Device, exec: &mut Exec, ui: bool) -> Value {
     let user = |s: String| json!({"outcome": "user", "summary": s});
     let other = |s: String| json!({"outcome": "failed", "summary": s, "next": NEXT});
     match os {
@@ -293,15 +314,17 @@ fn next_step(os: crate::agent::Os, want: &str, dev: Device, exec: &mut Exec) -> 
             let Some((id, app)) = found else { return refused(format!("No app called {want} was found on this Mac.")) };
             let state = exec(&["@tcc".to_string(), dev.tcc().into(), id]);
             match (state.as_deref().map(str::trim), dev) {
-                (Ok("allowed"), Device::Mic) => return other(format!("{app} may use the microphone now. In {app}'s settings, choose the microphone you use.")),
-                (Ok("allowed"), Device::Camera) => return other(format!("{app} may use the camera now. In {app}'s settings, choose the camera you use.")),
+                (Ok("allowed"), _) => return other(choose_in_app(&app, dev)),
                 // No entry: the app never asked macOS since the reset, so Settings doesn't list it yet.
                 (Ok(""), Device::Mic) => return user(format!("{app} hasn't asked macOS for the microphone yet, so Settings doesn't list it. Start a call in {app} to make it ask.")),
                 (Ok(""), Device::Camera) => return user(format!("{app} hasn't asked macOS for the camera yet, so Settings doesn't list it. Start a video call in {app} to make it ask.")),
                 _ => {}
             }
-            // Denied, or unreadable (no Full Disk Access): the switch itself, which only the user may turn on.
+            // Denied, or unreadable (no Full Disk Access): the switch itself, the user's or, with their yes, Autoheal's.
             let known = state.is_ok();
+            if ui {
+                return json!({"outcome": "user", "summary": format!("Turn on {app} for you?"), "grant": {"app": app, "device": dev.arg()}});
+            }
             match (exec(&["@settings".to_string(), dev.tcc().into()]).is_ok(), known, dev) {
                 (true, true, _) => user(format!("Turn on {app} here.")),
                 (true, false, _) => user(format!("Turn on {app} here. If {app} isn't listed, start a call in {app} first.")),
@@ -351,17 +374,89 @@ pub fn next_due(c: &crate::convo::Convo, text: &str) -> Option<(String, String)>
     (!given && said.is_none_or(|d| d.arg() == dev)).then(|| (app.to_string(), dev.to_string()))
 }
 
+/// The app and device when the latest message says it still doesn't work after that fix's next step (`step: settings`)
+/// was given too, and what is left in the app (`step: app`, `in_app_answer`) wasn't yet. Same limits as `next_due`.
+pub fn in_app_due(c: &crate::convo::Convo, text: &str) -> Option<(String, String)> {
+    let other = crate::agent::subjects(text).iter().any(|s| !matches!(*s, "audio" | "camera"));
+    if !not_fixed(text) || (other && !crate::convo::same_problem(text, c)) {
+        return None;
+    }
+    let applied: Vec<&Value> = c.applied().filter(|a| a["tool"] == "app_media_access").collect();
+    let last = applied.iter().rev().find(|a| a["args"]["step"] == "settings")?;
+    let (app, dev) = (last["args"]["app"].as_str()?, last["args"]["device"].as_str()?);
+    let given = applied.iter().any(|a| a["args"]["step"] == "app" && a["args"]["app"] == app && a["args"]["device"] == dev);
+    let said = Device::said(c.turns.iter().map(|t| t.user.as_str()).chain([text]));
+    (!given && said.is_none_or(|d| d.arg() == dev)).then(|| (app.to_string(), dev.to_string()))
+}
+
+/// Nothing on the computer is left to change for the app: the device and mute inside it, as steps, without a model loop
+/// (one ran into the time limit here). Kept as applied (`step: app`) so it is given once; after it the fix model looks.
+pub fn in_app_answer(app: &str, device: &str, out: &mut crate::agent::Outcome) {
+    out.status = "needs_user".into();
+    out.root_cause = Some("app.settings".into());
+    out.summary = crate::agent::nothing_blocks(app);
+    out.steps_for_user = crate::agent::in_app_steps(app);
+    (out.needs_user, out.steps_reason, out.os_limit) = (None, None, false);
+    out.applied.push(json!({"tool": "app_media_access", "args": {"app": app, "device": device, "step": "app"}}));
+}
+
 /// The step after an `app_media_access` fix that didn't help (`step: settings`) as the answer, kept as applied so the
 /// conversation never gets it twice either.
 pub fn next_step_answer(m: &mut dyn crate::agent::Machine, app: &str, device: &str, out: &mut crate::agent::Outcome) {
     let args = json!({"app": app, "device": device, "step": "settings"});
-    let r = m.call("app_media_access", &args);
-    out.trace.push(json!({"tool": "app_media_access", "args": args, "result": r}));
+    let mut call = args.clone();
+    call["ui"] = json!(m.ui_on() && m.os() == crate::agent::Os::MacOs);
+    let r = m.call("app_media_access", &call);
+    out.trace.push(json!({"tool": "app_media_access", "args": call, "result": r}));
     out.applied.push(json!({"tool": "app_media_access", "args": args}));
     out.status = if r["outcome"] == "user" { "needs_user" } else { "failed" }.into();
     out.summary = r["summary"].as_str().map_or_else(|| still(app, device), String::from);
-    out.os_limit = m.os() == crate::agent::Os::MacOs && r["outcome"] == "user";
+    out.os_limit = m.os() == crate::agent::Os::MacOs && r["outcome"] == "user" && r["grant"].is_null();
     (out.needs_user, out.steps_for_user, out.steps_reason) = (None, vec![], None);
+    // "Turn on Signal for you?": a yes switches it on through the GUI (`grant_answer`), a no gives the manual step.
+    if r["grant"].is_object() {
+        out.needs_user = Some(json!({"kind": crate::ui::UI_OFFER, "prompt": out.summary, "offer": {"grant": r["grant"]}}));
+    }
+}
+
+/// The user's answer to "Turn on Signal for you?" (`next_step_answer`; `g`: the app and device kept with it). Yes: the
+/// GUI switches the app on in Privacy & Security (the driver's `grant`, checked by reading the switch again). No, or
+/// when the GUI can't: Privacy & Security opened for the user, as without the offer.
+pub fn grant_answer(m: &mut dyn crate::agent::Machine, yes: bool, g: &Value, category: &str) -> crate::agent::Outcome {
+    let mut out = crate::agent::Outcome { category: category.into(), ..Default::default() };
+    let (app, device) = (g["app"].as_str().unwrap_or(""), g["device"].as_str().unwrap_or(""));
+    let dev = Device::parse(device);
+    out.trace.push(json!({"intent": crate::ui::UI_OFFER, "grant": g, "yes": yes}));
+    if yes && dev.is_some() && !app.is_empty() {
+        let req = json!({"op": "grant", "device": device, "app": app});
+        let r = m.ui(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": e}));
+        out.trace.push(json!({"tool": "ui", "args": req, "result": r}));
+        if r["ok"] == true {
+            out.status = "fixed".into();
+            out.summary = match (dev, r["restart"] == true) {
+                // One sentence: the chat shows the first only, and quitting the app is what the user must do.
+                (Some(Device::Camera), true) => format!("{app} may use the camera once you quit it and open it again."),
+                (Some(Device::Camera), false) => format!("{app} may use the camera now."),
+                (_, true) => format!("{app} may use the microphone once you quit it and open it again."),
+                (_, false) => format!("{app} may use the microphone now."),
+            };
+            return out;
+        }
+        if r["error"] == "not_found" {
+            out.status = "needs_user".into();
+            out.summary = match dev {
+                Some(Device::Camera) => format!("{app} hasn't asked macOS for the camera yet, so Settings doesn't list it. Start a video call in {app} to make it ask."),
+                _ => format!("{app} hasn't asked macOS for the microphone yet, so Settings doesn't list it. Start a call in {app} to make it ask."),
+            };
+            out.os_limit = true;
+            return out;
+        }
+    }
+    let r = m.call("app_media_access", &json!({"app": app, "device": device, "step": "settings"}));
+    out.status = if r["outcome"] == "user" { "needs_user" } else { "failed" }.into();
+    out.summary = r["summary"].as_str().map_or_else(|| still(app, device), String::from);
+    out.os_limit = r["outcome"] == "user";
+    out
 }
 
 /// The consent store's state, read as SYSTEM from the signed-in user's hive (HKU\SID): the switches (machine, user:

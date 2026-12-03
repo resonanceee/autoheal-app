@@ -82,3 +82,10 @@ resolved = "Microsoft Defender lastete den Prozessor aus · seine Scans nutzen j
 steps = [
     "Lassen Sie den Computer ab und zu eine Stunde eingeschaltet und unbenutzt, damit Microsoft Defender scannt, während niemand daran arbeitet.",
 ]
+
+[rule."slow.gpu_off"]
+title = "Die Grafikkarte ist ausgeschaltet"
+ask = "Das Gerät {name} ist im Geräte-Manager deaktiviert. Einschalten?"
+problem = "Das Gerät {name} ist im Geräte-Manager deaktiviert, daher laufen Spiele über die langsamere eingebaute Grafik."
+fixed = "Ich habe das Gerät {name} wieder eingeschaltet, Spiele können es jetzt nutzen."
+resolved = "Das Gerät {name} war deaktiviert · wieder eingeschaltet"

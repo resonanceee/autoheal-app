@@ -40,7 +40,8 @@ export class Run {
     return this.result?.actions.filter((a) => a.status === "applied") ?? [];
   }
   get canUndo() {
-    return this.applied.length > 0 && this.undo !== "done";
+    // A change made in Settings through the ui tool can be undone only when it was journaled (a reversible control).
+    return this.applied.some((a) => a.fix !== "ui" || !!a.journal_id) && this.undo !== "done";
   }
   get tone() {
     const r = this.result;

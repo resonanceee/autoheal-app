@@ -29,6 +29,10 @@ pub enum Undo {
     /// Delete a folder Autoheal copied for a user: exactly these `files` and `dirs` (relative to `path`), then `path`
     /// when empty, as that user (Windows). Anything they added since stays.
     UserTree { user: String, path: String, files: Vec<String>, dirs: Vec<String> },
+    /// Put back one control a `ui` act changed in a settings app (`restore`: the app, page, control and its state
+    /// before, as `autoheal_a11y`'s driver takes it). Only the GUI in the user's session can do it: the service
+    /// undoes these through it before the others (rollback with the GUI's bridge).
+    Ui { restore: serde_json::Value },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

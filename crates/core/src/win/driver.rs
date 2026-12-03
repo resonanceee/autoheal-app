@@ -4,14 +4,16 @@
 //! the driver store. Fixes work offline from the driver store: restart the device, roll back to the previous version
 //! of its driver, or put the maker's driver back. A driver is always installed on one device by exact INF + version
 //! (SetupDiBuildDriverInfoList + DiInstallDevice, documented SetupAPI), and the journal keeps the exact INF + version
-//! to put back. Network devices are never changed here.
+//! to put back. Network devices are never changed here. A device switched off in Device Manager (problem 22) is no
+//! driver fault and often the user's choice (a laptop's graphics card off for battery life): it is only named and
+//! offered (`driver.disabled`, asks first), and `enable_device` switches on exactly the device that question named.
 //!
 //! HOOK(ai-tier, online only): "a newer driver is available from the maker" needs the internet and the maker's site.
 //! The rules never download anything; the AI agent may tell the user where to look (see the fix prompt in
 //! crates/agent/src/agent.rs). A future online check would go in a probe after `driver_recent`.
 
 use super::categories::Part;
-use super::{Ctx, exe, ps_json};
+use super::{Ctx, exe, ps, ps_json, q};
 use crate::engine::{Fix, FixOutcome, Probe};
 use crate::journal::{Journal, Undo};
 use crate::winlogic::{self, Candidate, Dev};
@@ -43,6 +45,7 @@ pub const FIXES: &[Fix<Ctx>] = &[
     Fix { name: "restart_problem_device", description: "Restart the device that has a driver problem", run: restart },
     Fix { name: "rollback_driver", description: "Go back to the previous version of a device's driver from the driver store (undoable)", run: rollback },
     Fix { name: "use_vendor_driver", description: "Put the device maker's driver back in place of Windows' generic one (undoable)", run: use_vendor },
+    Fix { name: "enable_device", description: "Switch the device back on in Device Manager (undoable)", run: enable_device },
 ];
 
 /// Present devices of the kinds the engine knows, with their driver (`$all` false: driver details only for devices
@@ -68,7 +71,7 @@ fn parse_devices(v: &Value) -> Vec<Dev> {
     crate::winlogic::ps_items(&v["d"]).into_iter().filter_map(|d| serde_json::from_value(d).ok()).collect()
 }
 
-fn read_devices(all: bool) -> Vec<Dev> {
+pub(crate) fn read_devices(all: bool) -> Vec<Dev> {
     parse_devices(&ps_json(&devices_script(all)).unwrap_or_default())
 }
 
@@ -81,7 +84,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-fn dev_json(d: &Dev) -> Value {
+pub(crate) fn dev_json(d: &Dev) -> Value {
     json!({"id": d.id, "name": d.name, "kind": d.kind, "problem": d.problem, "inf": d.inf, "version": d.version, "provider": d.provider})
 }
 
@@ -89,20 +92,41 @@ fn problems(c: &mut Ctx) -> Vec<Finding> {
     problems_of(c, read_devices(false))
 }
 
+/// A real driver fault comes first; a device switched off in Device Manager after it (one per question, so a yes
+/// switches on only the device it named).
 fn problems_of(c: &mut Ctx, devs: Vec<Dev>) -> Vec<Finding> {
     let l = Layer::Local;
-    let Some((id, bad)) = winlogic::driver_problem(&devs, now()) else {
-        c.bad = json!({"devices": []});
-        return vec![Finding::ok("driver.devices", l, "No device reports a driver problem.", json!({"devices": devs.iter().map(dev_json).collect::<Vec<_>>()}))];
+    let off = switched_off(&winlogic::disabled(&devs));
+    let mut out = match winlogic::driver_problem(&devs, now()) {
+        None => {
+            c.bad = json!({"devices": []});
+            vec![Finding::ok("driver.devices", l, "No device reports a driver problem.", json!({"devices": devs.iter().map(dev_json).collect::<Vec<_>>()}))]
+        }
+        Some((id, bad)) => {
+            let ev = json!({"devices": bad.iter().map(dev_json).collect::<Vec<_>>()});
+            c.bad = ev.clone();
+            let names = bad.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
+            vec![match id {
+                "driver.recent_broken" => Finding::bad("driver.recent_broken", l, &format!("A recently updated driver is not working: {names}."), ev),
+                "driver.wifi_problem" => Finding::bad("driver.wifi_problem", l, &format!("The WiFi driver is not working: {names}."), ev),
+                _ => Finding::bad("driver.problem", l, &format!("A device's driver is not working: {names}."), ev),
+            }]
+        }
     };
-    let ev = json!({"devices": bad.iter().map(dev_json).collect::<Vec<_>>()});
-    c.bad = ev.clone();
-    let names = bad.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
-    vec![match id {
-        "driver.recent_broken" => Finding::bad("driver.recent_broken", l, &format!("A recently updated driver is not working: {names}."), ev),
-        "driver.wifi_problem" => Finding::bad("driver.wifi_problem", l, &format!("The WiFi driver is not working: {names}."), ev),
-        _ => Finding::bad("driver.problem", l, &format!("A device's driver is not working: {names}."), ev),
-    }]
+    if let Some(ev) = off {
+        c.bad["disabled"] = ev["disabled"].clone();
+        let name = ev["name"].as_str().unwrap_or("").to_string();
+        out.push(Finding::bad("driver.disabled", l, &format!("{name} is switched off in Device Manager."), ev));
+    }
+    out
+}
+
+/// Evidence of the first device in `off` (`winlogic::disabled`): its name (the rule's `{name}`) and the one device
+/// `enable_device` may switch on. Also the slow rules' and the health sweep's.
+// shortcut: one device per question; a second one switched off is asked about after the first is answered.
+pub(crate) fn switched_off(off: &[Dev]) -> Option<Value> {
+    let d = off.first()?;
+    Some(json!({"name": d.name, "disabled": [dev_json(d)]}))
 }
 
 fn generic(c: &mut Ctx) -> Vec<Finding> {
@@ -258,6 +282,30 @@ fn restart(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     std::thread::sleep(std::time::Duration::from_secs(5));
     Applied(format!("Restarted {}.", devs.iter().filter_map(|d| d["name"].as_str()).collect::<Vec<_>>().join(", ")))
+}
+
+/// Switches on the device the user said yes to (`c.bad.disabled`), if it is still switched off and not a network
+/// device; the journal's undo switches it off again. Also the slow rules' and the health sweep's.
+pub(crate) fn enable_device(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
+    let asked: Vec<String> = c.bad["disabled"].as_array().into_iter().flatten().filter(|d| changeable(d)).filter_map(|d| d["id"].as_str().map(String::from)).collect();
+    let now_off = |ids: &[String]| -> Vec<Dev> { winlogic::disabled(&read_devices(false)).into_iter().filter(|d| ids.contains(&d.id)).collect() };
+    let devs = now_off(&asked);
+    if devs.is_empty() {
+        return Skipped("No device is switched off in Device Manager.".into());
+    }
+    let ids = devs.iter().map(|d| q(&d.id)).collect::<Vec<_>>().join(",");
+    let names: Vec<String> = devs.iter().map(|d| d.name.clone()).collect();
+    if let Err(e) = record(j, "enable_device", Undo::Ps { script: format!("Disable-PnpDevice -InstanceId {ids} -Confirm:$false") }) {
+        return e;
+    }
+    if let Err(e) = ps(&format!("Enable-PnpDevice -InstanceId {ids} -Confirm:$false; Start-Sleep 3")) {
+        return Failed(format!("Switching the device on failed: {e}"));
+    }
+    let names = crate::browsers::and(&names);
+    if !now_off(&asked).is_empty() {
+        return Failed(format!("{names} is still switched off."));
+    }
+    Applied(format!("Switched {names} back on."))
 }
 
 /// Installs `to` on the device, journaling `from` (the driver it has now) first.

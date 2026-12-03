@@ -6,6 +6,7 @@
 
 use autoheal_agent::agent::{self, Config, Machine};
 use autoheal_agent::convo::{self, Convo, Turn};
+use autoheal_agent::ui;
 #[cfg(target_os = "linux")]
 use autoheal_agent::linux::LinuxMachine as OsMachine;
 #[cfg(target_os = "macos")]
@@ -84,8 +85,7 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         "dismiss" | "undismiss" => return dismiss(p, owner, method == "undismiss", &crate::prefs::dir(), &mut flag::flags()),
         // Once per machine, the GUI's first look after setup (`first_scan`); every later ask answers at once.
         "first_scan" if !first_scan_due(&autoheal_core::data_dir()) => return Ok(json!({"skipped": true})),
-        // Recover a deleted file or folder (Windows): read-only searches, then a copy of one result as the caller.
-        #[cfg(windows)]
+        // Recover a deleted file or folder: read-only searches, then a copy of one result as the caller.
         "recover_search" | "recover_points" | "recover_missing" | "recover_restore" => return recover(method, p, progress, client),
         "report" => {
             return match p["run_id"].as_str() {
@@ -113,15 +113,26 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
     if p["category"] == "updates" {
         return if method == "diagnose" { Ok(OsMachine::new(None)?.call("check_updates", &json!({}))) } else { Err("Autoheal only checks for updates here. Install them in Ask Autoheal.".into()) };
     }
+    // The GUI can operate Settings for the agent's `ui` tool (it says so with `ui`): it answers on this connection.
+    let gui = client.filter(|_| p["ui"] == true && cfg!(any(windows, target_os = "macos"))).and_then(|(pipe, _)| pipe.try_clone().ok());
+    if method == "rollback" {
+        // Settings the ui tool changed go back through the GUI first; the rules' rollback does the rest.
+        *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = gui;
+        ui_rollback(p["run_id"].as_str().unwrap_or(""), &autoheal_core::data_dir().join("journal"), ui_bridge());
+        *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return rules::dispatch(method, p, progress);
+    }
     if method != "fix" {
         return rules::dispatch(method, p, progress);
     }
     let done = &AtomicBool::new(false);
+    *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = gui;
     std::thread::scope(|s| {
         if let Some((pipe, _)) = client {
             s.spawn(move || watch_client(pipe, done));
         }
         let r = fix(p, progress, client.map(|c| c.1));
+        *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = None;
         done.store(true, Ordering::SeqCst);
         if let Some(ev) = r.as_ref().ok().and_then(flag::on_result) {
             push(&ev);
@@ -169,15 +180,16 @@ fn hung_up(pipe: &Conn, done: &AtomicBool, flag: &AtomicBool) {
 }
 
 /// Each caller's last recovery search (opaque ids, kept a few minutes; `autoheal_core::recover::Store`).
-#[cfg(windows)]
 static FOUND: LazyLock<Mutex<autoheal_core::recover::Store>> = LazyLock::new(Default::default);
 
 /// `recover_search {query, folder?}` → `{results, disk, drive, onedrive, …}`; `recover_points {folder?}` → `{points,
 /// file_history}`; `recover_missing {folder?, source, when?}` → `{results, truncated}`; `recover_restore {id}` →
 /// `{path, run_id}` (a folder: progress per file; the client hanging up stops it and removes the partial copy).
-/// Only through the pipe: the caller's SID decides whose folders are searched and who owns the copy.
-#[cfg(windows)]
+/// Only through the pipe (socket): the caller's SID (uid) decides whose folders are searched and who owns the copy.
 fn recover(method: &str, p: &Value, progress: Progress, client: Option<(&Conn, &Caller)>) -> Result<Value, String> {
+    #[cfg(unix)]
+    use autoheal_core::recover_unix as rec;
+    #[cfg(windows)]
     use autoheal_core::win::recover as rec;
     let (pipe, who) = client.ok_or("Recovering a file works only through the Autoheal service.")?;
     let found = || FOUND.lock().unwrap_or_else(|e| e.into_inner());
@@ -331,7 +343,8 @@ fn fix(p: &Value, progress: Progress, who: Option<&Caller>) -> Result<Value, Str
         // "Still not working" from a result screen: that result opens the conversation.
         if let Some(pr) = prior.filter(|pr| !earlier.as_ref().is_some_and(|c| c.has_run(pr["run_id"].as_str().unwrap_or(""))))
         {
-            let said = p["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+            // "Let Autoheal do it": its words go with the offer's turn, the result came from the category's button.
+            let said = p["text"].as_str().map(str::trim).filter(|t| !t.is_empty() && p["assist"] != true).map(String::from);
             let said = said.unwrap_or_else(|| format!("(The user pressed the {} button.)", pr["category"].as_str().unwrap_or("")));
             s.record(owner, id, Turn::new(&said, &pr), Instant::now());
         }
@@ -348,11 +361,11 @@ fn kept_offer(v: &Value) -> Option<Value> {
     autoheal_core::peek_offer(kind).filter(|(q, _)| q == prompt).map(|(q, d)| json!({"kind": kind, "prompt": q, "offer": d}))
 }
 
-/// "Still not working" on an earlier result (`escalate` + `run_id`): that run's saved report, when this caller may
-/// see it. The service's own copy, never one the client sends.
+/// "Still not working" or "Let Autoheal do it" on an earlier result (`escalate` or `assist`, + `run_id`): that run's
+/// saved report, when this caller may see it. The service's own copy, never one the client sends.
 fn still_broken_from(p: &Value, only: Option<&str>) -> Result<Option<Value>, String> {
     let answering = p["answer"].as_object().is_some_and(|a| !a.is_empty());
-    let Some(id) = p["run_id"].as_str().filter(|_| p["escalate"] == true && !answering) else { return Ok(None) };
+    let Some(id) = p["run_id"].as_str().filter(|_| (p["escalate"] == true || p["assist"] == true) && !answering) else { return Ok(None) };
     let r = autoheal_core::load_report(&autoheal_core::reports_dir(), id).ok().filter(|r| r.visible_to(only)).ok_or_else(|| format!("No report found for run {id}."))?;
     to_json(r).map(Some)
 }
@@ -360,7 +373,8 @@ fn still_broken_from(p: &Value, only: Option<&str>) -> Result<Option<Value>, Str
 fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<Value>) -> Result<Value, String> {
     let category = p["category"].as_str().unwrap_or("internet");
     let text = p["text"].as_str().unwrap_or("").trim();
-    // "Do it yourself" typed while Autoheal's offer waits: the yes to that offer (`convo::typed_yes`), no model.
+    // "Do it yourself" typed while Autoheal's offer waits, "now it works" while "does it work now?" does: the yes to
+    // that question (`convo::typed_yes`), no model.
     let typed = p["answer"].as_object().is_none_or(|a| a.is_empty()).then(|| convo::typed_yes(earlier.as_ref(), text)).flatten();
     let answer = |kind: &str| p["answer"][kind].as_str().or(typed.filter(|k| *k == kind).map(|_| "yes"));
     // The health sweep's "Fix these 3?", asked from any button, the chat or the first scan: the yes goes to the sweep,
@@ -397,10 +411,12 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         return to_json(rep).map(|v| applied(v, &o));
     }
     // "Does Firefox open now?" after a repair its check couldn't confirm: a no offers the repair kept for what ran next.
-    if let Some(a) = p["answer"][agent::WORKS_OFFER].as_str() {
+    if let Some(a) = answer(agent::WORKS_OFFER) {
         let kept = autoheal_core::take_offer(agent::WORKS_OFFER).map(|(_, d)| d);
         let mut m = OsMachine::new(None)?;
         m.progress = Some(progress);
+        // Its next step may offer to switch the app on for the user (app_media_access): only in the ui A/B group.
+        m.ui = ui_bridge().filter(|_| UI_AB.load(Ordering::SeqCst));
         let o = agent::answer_works(&mut m, kept.as_ref(), autoheal_core::is_yes(a), category);
         let rep = m.result(&o);
         crate::telemetry::stash(&o.trace, Value::Null, 0.0);
@@ -420,6 +436,42 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
         return to_json(rep);
     }
+    // The answer to "May Autoheal take control for a moment…?": the assistant goes on with the same task, a yes letting
+    // it operate the app kept with that question (a no: it gives the steps). Only a question this user was asked.
+    if let Some(a) = answer(ui::UI_OFFER) {
+        let kept = autoheal_core::take_offer(ui::UI_OFFER).map(|(_, d)| d);
+        let yes = kept.is_some() && autoheal_core::is_yes(a);
+        // "Bluetooth is switched off. Switch it on?": the GUI switches it on in System Settings, no model.
+        if kept.as_ref().is_some_and(|k| k["bluetooth"].is_string()) {
+            let mut m = OsMachine::new(None)?;
+            m.progress = Some(progress);
+            m.ui = ui_bridge();
+            let o = ui::bluetooth_answer(&mut m, yes);
+            let rep = m.result(&o);
+            crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+            remember(&o);
+            let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+            return to_json(rep).map(|v| applied(v, &o));
+        }
+        // "Turn on Signal for you?" (app_media_access's next step): the GUI does that one switch, no model.
+        if let Some(g) = kept.as_ref().map(|k| k["grant"].clone()).filter(Value::is_object) {
+            let mut m = OsMachine::new(None)?;
+            m.progress = Some(progress);
+            m.ui = ui_bridge();
+            let o = autoheal_agent::media::grant_answer(&mut m, yes, &g, category);
+            let rep = m.result(&o);
+            crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+            remember(&o);
+            let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+            return to_json(rep);
+        }
+        let cat = Some(category).filter(|c| agent::CATEGORIES.contains(c));
+        let words = if text.is_empty() { "Change the setting Autoheal offered to change." } else { text };
+        return match assistant() {
+            Ok(provider) => run_agent(provider.as_ref(), p, cat, words, None, None, earlier, false, progress, Some((yes, kept.unwrap_or_default()))),
+            Err((id, finding, summary, steps)) => to_json(failure(category, &summary, id, finding, steps)),
+        };
+    }
     let data_loss = p["answer"]["confirm_data_loss"].as_str();
     // A yes approves only the sentence this user was asked (the agent must ask exactly that again); used up either way.
     let asked = data_loss.and_then(|_| autoheal_core::take_question("confirm_data_loss"));
@@ -429,12 +481,31 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         return to_json(r);
     }
     let confirmed = asked;
+    // "Let Autoheal do it" on a check's result: Autoheal's own offer for what it found (`agent::assist`), by rule, no
+    // model. Ask Autoheal must be able to run (invite code, questions left), as the GUI's button promised.
+    if let Some(pr) = prior.as_ref().filter(|_| p["assist"] == true) {
+        let provider = match assistant() {
+            Ok(x) => x,
+            Err((id, finding, summary, steps)) => return to_json(failure(category, &summary, id, finding, steps)),
+        };
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        m.ui = ui_bridge().filter(|_| provider.ui_tool());
+        if let Some(o) = agent::assist(&m, pr) {
+            UI_AB.store(true, Ordering::SeqCst);
+            let rep = m.result(&o);
+            crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+            remember(&o);
+            let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+            return to_json(rep);
+        }
+    }
     // The fix model inherits everything that run checked and changed; the rules don't run again.
     if let Some(prior) = prior {
         let cat = prior["category"].as_str().filter(|c| agent::CATEGORIES.contains(c)).map(String::from);
         let words = if text.is_empty() { "It's still not working.".to_string() } else { format!("{text} (It's still not working after Autoheal's last try.)") };
         return match assistant() {
-            Ok(provider) => run_agent(provider.as_ref(), p, cat.as_deref(), &words, Some(prior), confirmed, earlier, true, progress),
+            Ok(provider) => run_agent(provider.as_ref(), p, cat.as_deref(), &words, Some(prior), confirmed, earlier, true, progress, None),
             Err((id, finding, summary, _)) => to_json(failure(
                 cat.as_deref().unwrap_or(category),
                 if matches!(id, "assistant.limit_reached" | "assistant.update_required" | "assistant.invite_required" | "assistant.code_disabled") { &summary } else { "To look further, Autoheal's assistant needs the internet, and it isn't available right now. Nothing was changed." },
@@ -449,7 +520,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
             return to_json(failure(category, "Please describe the problem in a few words.", "freeform.empty", "No problem was described.", &[]));
         }
         return match assistant() {
-            Ok(provider) => run_agent(provider.as_ref(), p, None, text, None, confirmed.clone(), earlier, false, progress),
+            Ok(provider) => run_agent(provider.as_ref(), p, None, text, None, confirmed.clone(), earlier, false, progress, None),
             Err((id, finding, summary, steps)) => to_json(failure(category, &summary, id, finding, steps)),
         };
     }
@@ -459,11 +530,11 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         return undo(r);
     }
     if !escalate(category, &r, p) {
-        return Ok(r);
+        return Ok(assistable(r));
     }
     let Ok(provider) = assistant() else { return Ok(r) };
     let text = if text.is_empty() { "Autoheal's automatic repair did not solve the problem." } else { text };
-    let v = run_agent(provider.as_ref(), p, Some(category), text, Some(r), confirmed, earlier, p["escalate"] == true, progress);
+    let v = run_agent(provider.as_ref(), p, Some(category), text, Some(r), confirmed, earlier, p["escalate"] == true, progress, None);
     if autoheal_core::cancelled() {
         if let Ok(rep) = os::rollback(&rules_run) {
             stopped(rep); // the agent already undid its own changes
@@ -501,6 +572,17 @@ fn stopped(mut rep: Report) -> Report {
     rep.needs_user = None;
     let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
     rep
+}
+
+/// A check's result Ask Autoheal can act on itself here (`agent::can_assist`): `assist` tells the GUI to show "Let
+/// Autoheal do it". The ui group as the proxy last said (`UI_GROUP`), and this run's GUI can operate apps.
+fn assistable(mut r: Value) -> Value {
+    const HOST: agent::Os = if cfg!(target_os = "macos") { agent::Os::MacOs } else if cfg!(windows) { agent::Os::Windows } else { agent::Os::Linux };
+    let ui = UI_GROUP.load(Ordering::SeqCst) && UI_CONN.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    if agent::can_assist(HOST, ui, &r) {
+        r["assist"] = json!(true);
+    }
+    r
 }
 
 /// Rules gave up, or the user says it is still broken (`params.escalate`). Not while the user is answering a
@@ -543,6 +625,7 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
         ));
     }
     if let Ok(p) = OpenRouter::from_env() {
+        UI_GROUP.store(p.ui_tool(), Ordering::SeqCst);
         return Ok(Box::new(p));
     }
     // Tests never register a device with the real proxy.
@@ -550,6 +633,7 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
     let h = Hosted::connect(&url).map_err(|_| -> Unavailable {
         ("assistant.unreachable", "Autoheal's assistant could not be reached.", "Autoheal's assistant can't be reached right now. Try again in a while.".into(), STEPS)
     })?;
+    UI_GROUP.store(h.ui_tool(), Ordering::SeqCst);
     if h.update_required() {
         return Err(("assistant.update_required", "This version of Autoheal is too old for its assistant.", "Autoheal needs an update. Download the new version from autoheal.app.".into(), STEPS));
     }
@@ -580,21 +664,31 @@ fn redeem(p: &Value) -> Value {
 
 /// `earlier`: the conversation so far; `still_broken`: the user says `rules` did not solve it.
 #[allow(clippy::too_many_arguments)]
-fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &str, rules: Option<Value>, confirmed: Option<String>, earlier: Option<Convo>, still_broken: bool, progress: Progress) -> Result<Value, String> {
+/// `ui`: the user's answer to the `ui` question this run continues from, with the app and page kept with it.
+fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &str, rules: Option<Value>, confirmed: Option<String>, earlier: Option<Convo>, still_broken: bool, progress: Progress, ui: Option<(bool, Value)>) -> Result<Value, String> {
     let mut cfg = Config::load();
     cfg.iface = p["iface"].as_str().map(String::from);
     cfg.confirmed = confirmed;
     cfg.earlier = earlier;
     cfg.still_broken = still_broken;
     cfg.locale = i18n::locale(p["locale"].as_str().unwrap_or(""));
+    let bridge = ui_bridge();
+    // A/B: the tool only for devices the proxy puts in the ui group, and only with a GUI that can operate apps.
+    cfg.ui_tool = provider.ui_tool() && bridge.is_some();
+    if let Some((yes, offer)) = ui {
+        cfg.ui_granted = Some(yes);
+        cfg.ui_offer = Some(offer).filter(|o| o.is_object());
+    }
     progress("Asking Autoheal's assistant to look deeper", None);
     let mut m = OsMachine::new(cfg.iface.clone())?;
     if let Some(r) = &rules {
         m.findings = serde_json::from_value(r["findings"].clone()).unwrap_or_default();
     }
     m.progress = Some(progress);
+    m.ui = bridge.filter(|_| cfg.ui_tool);
+    UI_AB.store(cfg.ui_tool, Ordering::SeqCst);
     let o = agent::run_from(provider, &mut m, &cfg, text, category, rules);
-    let models = json!({"intake": cfg.intake_model, "fix": cfg.fix_model, "non_english_fix": cfg.non_english_fix_model, "judge": cfg.judge_model});
+    let models = json!({"intake": cfg.intake_model, "fix": cfg.fix_model, "non_english_fix": cfg.non_english_fix_model, "judge": cfg.judge_model, "ui_tool": cfg.ui_tool});
     crate::telemetry::stash(&o.trace, models, o.cost);
     let cancelled = autoheal_core::cancelled();
     if cancelled {
@@ -608,13 +702,62 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
     if rep.status == Status::Failed && rep.findings.is_empty() && o.stopped.is_some() {
         rep.findings.push(Finding::bad("assistant.stopped", Layer::Local, "Autoheal's assistant could not finish looking into this.", json!({"why": o.stopped})));
     }
+    if let Some(u) = &o.ui {
+        ui_report(&mut rep, u);
+    }
     if rep.needs_user.is_some() {
         remember(&o);
     }
     let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
     let mut v = applied(to_json(rep)?, &o);
-    v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped});
+    // `ui_tool` and `ui` go to Ask Autoheal telemetry with the answer, so fixed rates compare by A/B group.
+    v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped, "ui_tool": cfg.ui_tool, "ui": o.ui});
     Ok(v)
+}
+
+/// The run operated an app: the report says so (every step in the finding's evidence, never screen text). Each change
+/// is already among its actions, journaled when it can be undone (`ui::record`).
+fn ui_report(rep: &mut Report, u: &Value) {
+    if u["steps"].as_u64().unwrap_or(0) > 0 {
+        rep.findings.push(Finding::ok("ui.used", Layer::Local, "Autoheal operated Settings for you.", u.clone()));
+    }
+}
+
+/// Undoes the run's `ui` changes, newest first, through the GUI (`bridge`), each checked by the GUI reading the
+/// setting again; one that went back is marked rolled back, so the rules' rollback leaves it and the report shows it
+/// undone. Without the GUI they stay, and that rollback says some changes could not be undone.
+fn ui_rollback(run_id: &str, dir: &std::path::Path, bridge: Option<ui::Bridge<'_>>) {
+    let Some(mut bridge) = bridge else { return };
+    let Ok(mut j) = autoheal_core::journal::Journal::load(dir.to_path_buf(), run_id) else { return };
+    for e in j.undoable() {
+        let autoheal_core::journal::Undo::Ui { restore } = &e.undo else { continue };
+        if bridge(&json!({"op": "undo", "restore": restore})).is_ok_and(|r| r["ok"] == true) {
+            j.mark(&e.journal_id, autoheal_core::journal::EntryStatus::RolledBack);
+        }
+    }
+}
+
+/// The GUI that asked for this run, when it can operate apps (`params.ui`): the agent's `ui` requests go to it on the
+/// run's own connection as `{"ui": …}` lines, and it answers each with one `{"ui_result": …}` line.
+static UI_CONN: Mutex<Option<Conn>> = Mutex::new(None);
+/// This device's ui A/B group as the last assistant run found it: an answer later in the conversation runs no model.
+static UI_AB: AtomicBool = AtomicBool::new(false);
+/// This device's ui A/B group as the proxy (or a local key's `AUTOHEAL_UI_TOOL`) last said, also while an invite code
+/// is missing: `status` asks for it every minute (`assistant`).
+static UI_GROUP: AtomicBool = AtomicBool::new(false);
+/// Opening a page waits for its window (seconds); an answer later than this means the window is gone.
+const UI_WAIT: Duration = Duration::from_secs(60);
+
+fn ui_bridge() -> Option<ui::Bridge<'static>> {
+    let conn = UI_CONN.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.try_clone().ok()?;
+    Some(Box::new(move |req: &Value| {
+        if !send(&conn, &json!({"ui": req})) {
+            return Err("Autoheal's window is gone".into());
+        }
+        let line = read_request(&conn, UI_WAIT).ok_or("Autoheal's window did not answer")?;
+        let v: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+        v.get("ui_result").cloned().ok_or_else(|| "Autoheal's window sent no result".to_string())
+    }))
 }
 
 /// What the run did with the user's yes, for the conversation (`convo::Turn::applied`: never offered again).
@@ -631,7 +774,7 @@ fn remember(o: &agent::Outcome) {
     let (kind, prompt) = (n["kind"].as_str().unwrap_or(""), n["prompt"].as_str().unwrap_or(""));
     match kind {
         "confirm_data_loss" => autoheal_core::ask(kind, prompt),
-        agent::ALLOW_OFFER | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER => autoheal_core::ask_with(kind, prompt, &n["offer"]),
+        agent::ALLOW_OFFER | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER | ui::UI_OFFER => autoheal_core::ask_with(kind, prompt, &n["offer"]),
         _ => {}
     }
 }
@@ -1149,6 +1292,33 @@ mod tests {
         assert_eq!(forget(&p, "S-1-5-21-a").unwrap()["forgotten"], false, "idempotent");
         assert!(CONVOS.lock().unwrap().get("S-1-5-21-b", id, now).is_some(), "other user's chat stays");
         assert!(forget(&json!({"conversation_id": "a/b"}), "x").is_err() && forget(&json!({}), "x").is_err());
+    }
+
+    #[test]
+    /// Undo puts the run's Settings changes back through the GUI and marks only those that went back; the others are
+    /// the rules' rollback's.
+    fn ui_changes_roll_back_through_the_gui() {
+        use autoheal_core::journal::{EntryStatus, Journal, Undo};
+        let dir = std::env::temp_dir().join(format!("autoheal-ui-rollback-{}", std::process::id()));
+        let restore = json!({"kind": "toggle", "word": "toggle", "label": "Tint", "on": true, "app": "system_settings", "page": "com.apple.Appearance-Settings.extension"});
+        let mut j = Journal::new("run-ui", Some(dir.clone()));
+        for u in [Undo::Exec { cmds: vec![] }, Undo::Ui { restore: restore.clone() }, Undo::Ui { restore: json!({"kind": "toggle", "label": "Gone"}) }] {
+            let id = j.record("x", u).unwrap();
+            j.mark(&id, EntryStatus::Applied);
+        }
+        let mut sent = vec![];
+        let bridge: ui::Bridge = Box::new(|req: &Value| {
+            sent.push(req.clone());
+            Ok(if req["restore"]["label"] == "Tint" { json!({"ok": true}) } else { json!({"ok": false, "error": "not_found"}) })
+        });
+        ui_rollback("run-ui", &dir, Some(bridge));
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1], json!({"op": "undo", "restore": restore}));
+        let back = Journal::load(dir.clone(), "run-ui").unwrap();
+        let st: Vec<EntryStatus> = back.entries.iter().map(|e| e.status).collect();
+        assert_eq!(st, [EntryStatus::Applied, EntryStatus::RolledBack, EntryStatus::Applied]);
+        ui_rollback("run-ui", &dir, None); // no GUI: nothing happens
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

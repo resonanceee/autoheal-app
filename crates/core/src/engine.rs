@@ -146,7 +146,7 @@ pub struct Rule {
     /// `maybe_deliberate_if`), even in a run the user started: the fix would undo a setting they may want.
     #[serde(default)]
     pub ask: String,
-    /// The user must do the steps because the OS lets no app do it (macOS: Bluetooth power, privacy permissions,
+    /// The user must do the steps because the OS lets no app do it (macOS: privacy permissions,
     /// approving system extensions): the report carries `os_limit`. None: not said (false); macOS rules that end with
     /// the user must say.
     #[serde(default)]
@@ -202,10 +202,16 @@ impl Rule {
         format!("{} {}", self.id, self.ask)
     }
 
+    /// What tells one cause of the fix loop from another (a fix tried, a fix that didn't help): the rule, and for a rule
+    /// that asks, its filled question, so one naming another device (`driver.disabled`) is a cause of its own.
+    fn key(&self) -> String {
+        if self.ask.is_empty() { self.id.clone() } else { self.question() }
+    }
+
     /// Asks this rule's question (kept for this user's answer).
     fn ask_user(&self) -> NeedsUser {
         crate::ask(ASK, &self.question());
-        NeedsUser { kind: ASK.into(), options: vec![], ssid: None, prompt: self.ask.clone() }
+        NeedsUser { kind: ASK.into(), options: vec![], ssid: None, query: None, prompt: self.ask.clone() }
     }
 }
 
@@ -397,7 +403,8 @@ impl<C: Host> Engine<'_, C> {
         // A noisy cause is re-sampled once, after its last fix; RESAMPLE is the whole run's budget for it.
         let mut budget = RESAMPLE;
         let mut tried: Vec<(String, String)> = vec![];
-        // Rules whose `ask` the user said yes to in this run (asked once for the whole fix chain).
+        // Questions (`Rule::question`) the user said yes to in this run (asked once for the whole fix chain). The question,
+        // not the rule: the same rule naming another device (`driver.disabled`) asks again.
         let mut agreed: Vec<String> = vec![];
         // Rules whose `ask` the user said no to: handled, the walk goes on to the other causes. A run answering another
         // question of the same chain starts from the earlier noes, so it doesn't ask again; a new run forgets them.
@@ -408,13 +415,14 @@ impl<C: Host> Engine<'_, C> {
             vec![]
         };
         let mut fixed_msgs: Vec<String> = vec![];
-        // (cause, action index, journal ids, fixed msg) of the last applied fix, to back it out if it didn't help.
-        let mut last: Option<(String, usize, Vec<String>, String)> = None;
+        // (cause, its `Rule::key`, action index, journal ids, fixed msg) of the last applied fix, to back it out if it
+        // didn't help.
+        let mut last: Option<(String, String, usize, Vec<String>, String)> = None;
 
         for round in 0..12 {
             let (mut found, mut rule) = self.walk(ctx, progress, &declined);
-            if let Some((cause, ..)) = &last {
-                let chain_done = |x: &Rule| x.fixes.iter().all(|f| tried.iter().any(|(c, t)| c == cause && t == f));
+            if let Some((cause, key, ..)) = &last {
+                let chain_done = |x: &Rule| x.fixes.iter().all(|f| tried.iter().any(|(c, t)| c == key && t == f));
                 let window = if interactive && self.rules.find(cause).is_some_and(|x| x.noisy && chain_done(x)) { budget } else { Duration::ZERO };
                 let t0 = ctx.now();
                 (found, rule) = self.settle(ctx, found, rule, progress, &declined, window);
@@ -424,9 +432,10 @@ impl<C: Host> Engine<'_, C> {
                 *before = found.clone();
             }
             *after = found;
-            if let Some((cause, ai, ids, msg)) = last.take() {
+            if let Some((cause, key, ai, ids, msg)) = last.take() {
                 // A noisy check still flagging it is no clear sign the fix failed: it stays, the user is asked at the end.
-                if rule.is_some_and(|x| x.id == cause && !(x.noisy && interactive)) {
+                let same = |x: &Rule| x.id == cause && x.filled(&evidence_of(after.iter().map(|(_, f)| f), &x.id)).key() == key;
+                if rule.is_some_and(|x| same(x) && !(x.noisy && interactive)) {
                     self.back_out(ctx, journal, &ids, &mut r.actions[ai]);
                     fixed_msgs.retain(|m| *m != msg);
                     fixed.retain(|c| *c != cause);
@@ -448,14 +457,15 @@ impl<C: Host> Engine<'_, C> {
             let rule = &rule.filled(&evidence_of(after.iter().map(|(_, f)| f), &rule.id));
             r.root_cause.get_or_insert_with(|| rule.id.clone());
 
-            let next = rule.fixes.iter().find(|f| !tried.iter().any(|(c, t)| *c == rule.id && t == *f));
+            let key = rule.key();
+            let next = rule.fixes.iter().find(|f| !tried.iter().any(|(c, t)| *c == key && t == *f));
             let Some(fix_name) = next else {
                 if interactive && rule.noisy && fixed.contains(&rule.id) {
                     // Applied, and the check can't tell: say what was done and ask instead of declaring failure.
                     r.status = Status::NeedsUser;
                     r.summary = fixed_msgs.iter().chain(&kept).chain([&FASTER_Q.to_string()]).cloned().collect::<Vec<_>>().join(" ");
                     crate::ask_with(WORKS, FASTER_Q, &serde_json::json!({"rule": rule.id, "steps": rule.steps}));
-                    r.needs_user = Some(NeedsUser { kind: WORKS.into(), ssid: None, prompt: FASTER_Q.into(), options: vec![] });
+                    r.needs_user = Some(NeedsUser { kind: WORKS.into(), ssid: None, query: None, prompt: FASTER_Q.into(), options: vec![] });
                     return;
                 }
                 let findings: Vec<Finding> = after.iter().map(|(_, f)| f.clone()).collect();
@@ -472,7 +482,7 @@ impl<C: Host> Engine<'_, C> {
                 r.os_limit = rule.os_limit == Some(true);
                 return;
             };
-            tried.push((rule.id.clone(), fix_name.clone()));
+            tried.push((key.clone(), fix_name.clone()));
             let Some(fix) = self.fixes.iter().find(|f| f.name == fix_name) else {
                 continue; // Rules::check rejects this at load; skip defensively.
             };
@@ -515,7 +525,7 @@ impl<C: Host> Engine<'_, C> {
                         fixed_msgs.push(rule.fixed.clone());
                     }
                     fixed.push(rule.id.clone());
-                    last = Some((rule.id.clone(), r.actions.len() - 1, ids, rule.fixed.clone()));
+                    last = Some((rule.id.clone(), key, r.actions.len() - 1, ids, rule.fixed.clone()));
                 }
                 FixOutcome::NeedsUser(n) => {
                     // Whatever it changed did not fix it (e.g. a mistyped password): put it back.
@@ -555,7 +565,7 @@ impl<C: Host> Engine<'_, C> {
     /// For a rule that `asks`: None when its fix may run (the user said yes to exactly this question, in this run),
     /// else what stands in for the fix: the question, or the user's no.
     fn consent(&self, ctx: &mut C, rule: &Rule, agreed: &mut Vec<String>) -> Option<FixOutcome> {
-        if !rule.asks() || agreed.contains(&rule.id) {
+        if !rule.asks() || agreed.contains(&rule.question()) {
             return None;
         }
         let answer = ctx.answer(ASK);
@@ -569,7 +579,7 @@ impl<C: Host> Engine<'_, C> {
         if !crate::approved(answer.as_ref(), ASK, &rule.question()) {
             return Some(FixOutcome::NeedsUser(rule.ask_user()));
         }
-        agreed.push(rule.id.clone());
+        agreed.push(rule.question());
         None
     }
 
@@ -743,7 +753,7 @@ mod tests {
     }
     fn fix_pw(_: &mut Fake, j: &mut Journal) -> FixOutcome {
         j.record("radio_on", Undo::Ps { script: "restore profile".into() }).unwrap();
-        FixOutcome::NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), prompt: "Type it".into() })
+        FixOutcome::NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), query: None, prompt: "Type it".into() })
     }
 
     const RULES: &str = r#"
@@ -1057,7 +1067,7 @@ steps = ["Unplug the router for 30 seconds."]
         assert_eq!(v["findings"][0]["layer"], "local");
         assert_eq!(v["actions"][0]["status"], "applied");
         assert_eq!(v["actions"][0]["journal_id"], "r1#1");
-        let nu = serde_json::to_value(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), prompt: "p".into() }).unwrap();
+        let nu = serde_json::to_value(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), query: None, prompt: "p".into() }).unwrap();
         assert_eq!(nu, json!({"kind": "wifi_password", "ssid": "Home", "prompt": "p"}));
     }
 
@@ -1250,13 +1260,56 @@ steps = ["Open {site} in {browser}."]
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    fn probe_switched_off(c: &mut Fake) -> Vec<Finding> {
+        let name = |b: &str| if b == "gpu" { "NVIDIA GeForce RTX 3070 Laptop GPU" } else { "Integrated Webcam" };
+        match c.broken.first() {
+            Some(b) => vec![Finding::bad("driver.disabled", Layer::Local, "off", json!({"name": name(b), "disabled": [{"id": b, "kind": "display"}]}))],
+            None => vec![Finding::ok("driver.devices", Layer::Local, "", json!({}))],
+        }
+    }
+    fn fix_switch_on(c: &mut Fake, j: &mut Journal) -> FixOutcome {
+        j.record("enable_device", Undo::Ps { script: "Disable-PnpDevice".into() }).unwrap();
+        c.broken.remove(0);
+        FixOutcome::Applied("on".into())
+    }
+
+    /// A device switched off in Device Manager (the lab laptop's RTX 3070, off on purpose): named, asked about, never
+    /// switched on without a yes to the question that named it. A yes to the graphics card doesn't switch on the
+    /// camera that is off too: that one is asked about next.
+    #[test]
+    fn a_switched_off_device_is_asked_about_by_name() {
+        let dir = scratch("ask-device");
+        let rules = Rules::parse(include_str!("../../../rules/driver.toml")).unwrap();
+        let rule = rules.find("driver.disabled").unwrap();
+        assert!(rule.maybe_deliberate && rule.fixes == ["enable_device"]);
+        let probes = [Probe { name: "driver_problems", description: "", run: probe_switched_off }];
+        let fixes = [Fix { name: "enable_device", description: "", run: fix_switch_on }];
+        let eng = Engine { rules: &rules, probes: &probes, fixes: &fixes };
+        let run = |broken: Vec<&'static str>, answer: Option<&str>| {
+            let answers = answer.map(|a| [(ASK.to_string(), a.to_string())].into()).unwrap_or_default();
+            let mut c = Fake { broken, answers, ..Default::default() };
+            let r = eng.fix(&mut c, "r1", &mut Journal::new("r1", None), &mut |_, _| {});
+            (r, c.broken)
+        };
+        let (r, broken) = run(vec!["gpu", "cam"], None);
+        assert_eq!(r.needs_user.unwrap().prompt, "The NVIDIA GeForce RTX 3070 Laptop GPU is switched off in Device Manager. Switch it on?");
+        assert_eq!((r.status, r.summary.as_str(), broken.len(), r.actions[0].status), (Status::NeedsUser, "The NVIDIA GeForce RTX 3070 Laptop GPU is switched off in Device Manager.", 2, ActionStatus::Skipped));
+        let (r, broken) = run(vec!["gpu", "cam"], Some("yes"));
+        assert_eq!((r.status, broken), (Status::NeedsUser, vec!["cam"]), "only the graphics card: {r:?}");
+        assert_eq!(r.needs_user.unwrap().prompt, "The Integrated Webcam is switched off in Device Manager. Switch it on?");
+        assert_eq!(r.actions.iter().filter(|a| a.status == ActionStatus::Applied).count(), 1);
+        let (r, broken) = run(vec!["cam"], Some("no"));
+        assert_eq!((r.status, broken.len(), r.summary), (Status::Failed, 1, format!("The Integrated Webcam is switched off in Device Manager. {KEPT}")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn probe_disk(c: &mut Fake) -> Vec<Finding> {
         vec![Finding { ok: !c.broken.contains(&"disk"), ..Finding::ok("slow.disk_full", Layer::Local, "disk", json!({})) }]
     }
     /// Frees room only after its own yes (like emptying the Trash).
     fn fix_disk(c: &mut Fake, _: &mut Journal) -> FixOutcome {
         if c.answers.get("confirm_empty_trash").map(String::as_str) != Some("yes") {
-            return FixOutcome::NeedsUser(NeedsUser { kind: "confirm_empty_trash".into(), options: vec![], ssid: None, prompt: "Empty the Trash?".into() });
+            return FixOutcome::NeedsUser(NeedsUser { kind: "confirm_empty_trash".into(), options: vec![], ssid: None, query: None, prompt: "Empty the Trash?".into() });
         }
         c.broken.retain(|b| *b != "disk");
         FixOutcome::Applied("Freed room.".into())

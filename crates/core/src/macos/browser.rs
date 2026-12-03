@@ -285,11 +285,11 @@ fn close(answers: &std::collections::HashMap<String, String>, s: &Session, open:
         }
         if !wait_closed(exes, s.uid, 20) {
             crate::ask(FORCE, &q_force);
-            return Err(NeedsUser(NeedsUser { kind: FORCE.into(), options: vec![], ssid: None, prompt: force }));
+            return Err(NeedsUser(NeedsUser { kind: FORCE.into(), options: vec![], ssid: None, query: None, prompt: force }));
         }
     } else {
         crate::ask(CLOSE, &q_close);
-        return Err(NeedsUser(NeedsUser { kind: CLOSE.into(), options: vec![], ssid: None, prompt: ask }));
+        return Err(NeedsUser(NeedsUser { kind: CLOSE.into(), options: vec![], ssid: None, query: None, prompt: ask }));
     }
     if wait_closed(exes, s.uid, 16) { Ok(true) } else { Err(Failed(format!("{list} is still running, so nothing was changed."))) }
 }
@@ -406,7 +406,7 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
             return Skipped(format!("{list} is open for the person signed in at this computer; only they can choose to close it."));
         }
         if !agreed {
-            return NeedsUser(NeedsUser { kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, prompt: Media::allow_question(kinds, &sites, &list, true) });
+            return NeedsUser(NeedsUser { kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, query: None, prompt: Media::allow_question(kinds, &sites, &list, true) });
         }
         if signal("TERM", &pids).is_err() || !wait_closed(&exes, s.uid, 20) {
             return Failed(format!("{list} did not close, so nothing was changed. Close it yourself, then ask Autoheal again."));

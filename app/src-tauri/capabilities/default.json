@@ -15,6 +15,7 @@
         { "url": "https://onedrive.com/*" },
         { "url": "https://drive.google.com/*" },
         { "url": "https://www.dropbox.com/*" },
+        { "url": "https://www.icloud.com/*" },
         { "url": "https://autoheal.app/*" },
         { "url": "https://github.com/resonanceee/autoheal-app" }
       ]

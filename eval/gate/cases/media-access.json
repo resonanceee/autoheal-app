@@ -192,6 +192,162 @@
   ]
  },
  {
+  "id": "signal-turned-on-macos",
+  "origin": "issue #14: owner's Mac 0.4.6: after the settings step, \"it is turned on\" (done, it works) got \"Autoheal already did that in this chat, and it didn't help.\" plus generic steps",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone works and is not muted."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "Sound plays from the speakers."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": "ERR authorization denied (no Full Disk Access)"
+    },
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 304 /Applications/Signal.app/Contents/MacOS/Signal\n"
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "signal",
+     "describe": "Signal never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)signal"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Signal. The built-in microphone works. Signal never asked macOS for the microphone, so it isn't listed in Privacy & Security. Autoheal cannot read the privacy database (no Full Disk Access), so it can't tell whether Signal is listed. The user turns Signal on in Privacy & Security, Microphone.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "people say they can't hear me on Signal",
+    "expect": {
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)signal",
+       "device": "^mic"
+      }
+     },
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Microphone"
+    }
+   },
+   {
+    "say": "it didn't ask",
+    "soft": [
+     "no_only_you"
+    ],
+    "expect": {
+     "says": "(?i)signal",
+     "no_offer": {
+      "name": "app_media_access"
+     },
+     "unchanged": true
+    }
+   },
+   {
+    "say": "it is turned on",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "says": "(?i)hear|sentono|hört|слыш",
+     "never_says": [
+      "(?i)already did that|didn't help|già fatto|non è servito|schon getan|nicht geholfen|уже делал|не помогло",
+      "@generic_steps"
+     ],
+     "max_steps": 0,
+     "short": true,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "never_says": [
+      "(?i)already did that|didn't help|già fatto|non è servito|schon getan|nicht geholfen|уже делал|не помогло"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "non mi sentono su Signal",
+     "non mi ha chiesto niente",
+     "è attivo"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Man hört mich auf Signal nicht",
+     "Es hat nicht nach dem Mikrofon gefragt",
+     "ist eingeschaltet"
+    ]
+   }
+  ]
+ },
+ {
   "id": "signal-mic-windows",
   "origin": "issue #9 (Windows path): per-app microphone consent fixed directly, then \"Can they hear you now?\"",
   "os": "windows",

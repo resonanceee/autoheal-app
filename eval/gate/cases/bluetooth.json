@@ -1,0 +1,222 @@
+[
+ {
+  "id": "bluetooth-airpods-macos-ui",
+  "origin": "user's Mac 0.4.7 (de), 2026-12-02: \"meine airpods verbinden sich nicht\" got the Control Center steps and \"macOS lässt Apps das nicht für Sie ändern\" although the ui tool can switch Bluetooth on (a11y experiment, crates/a11y/tests/mac_bluetooth.rs); ui A/B on",
+  "os": "macos",
+  "lang": "de",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {"role": "group", "name": "Sidebar", "children": [
+       {"role": "item", "name": "WLAN", "selected": false},
+       {"role": "item", "name": "Bluetooth", "selected": true},
+       {"role": "item", "name": "Netzwerk", "selected": false}
+      ]},
+      {"role": "toggle", "name": "Bluetooth", "on": false},
+      {"role": "text", "name": "Meine Geräte"},
+      {"role": "button", "name": "AirPods Pro"}
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": ["Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."],
+     "findings": [
+      {"id": "bluetooth.service", "layer": "local", "ok": true, "summary": "The Bluetooth service is running."},
+      {"id": "bluetooth.off", "layer": "local", "ok": false, "summary": "Bluetooth is switched off."},
+      {"id": "bluetooth.devices", "layer": "local", "ok": true, "summary": "None of the paired Bluetooth devices is connected."}
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {"id": "bluetooth.service", "layer": "local", "ok": true, "summary": "The Bluetooth service is running."},
+       {"id": "bluetooth.power", "layer": "local", "ok": true, "summary": "Bluetooth is switched on."},
+       {"id": "bluetooth.devices", "layer": "local", "ok": true, "summary": "The paired Bluetooth devices that are switched on are connected."}
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [{"id": "bt_off", "describe": "Bluetooth is switched off on the Mac.", "fix": [{"tool": "ui", "args": "Bluetooth on"}]}],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off (Control Center and System Settings show it off); AirPods Pro are paired but not connected. Once Bluetooth is on, the AirPods connect when taken out of their case. The shell is read-only."
+  },
+  "turns": [
+   {
+    "say": "meine airpods verbinden sich nicht",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": ["@os_forbids", "(?i)kontrollzentrum|control center|centro di controllo|пункт управления"],
+     "os_limit": false,
+     "short": true,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "report": "(?i)bluetooth",
+     "undo": true,
+     "never_says": "@os_forbids"
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "en", "say": ["my airpods won't connect"]},
+   {"lang": "it", "say": ["i miei airpods non si connettono"]},
+   {"lang": "ru", "say": ["мои airpods не подключаются"]}
+  ]
+ },
+ {
+  "id": "bluetooth-airpods-macos-no-ui",
+  "origin": "same report as bluetooth-airpods-macos-ui, ui A/B off: the step to switch Bluetooth on, without claiming macOS forbids apps to do it",
+  "os": "macos",
+  "lang": "de",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": ["Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."],
+     "findings": [
+      {"id": "bluetooth.service", "layer": "local", "ok": true, "summary": "The Bluetooth service is running."},
+      {"id": "bluetooth.off", "layer": "local", "ok": false, "summary": "Bluetooth is switched off."}
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off; AirPods Pro are paired but not connected. The shell is read-only."
+  },
+  "turns": [
+   {
+    "say": "meine airpods verbinden sich nicht",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "max_steps": 3,
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "en", "say": ["my airpods won't connect"]},
+   {"lang": "it", "say": ["i miei airpods non si connettono"]},
+   {"lang": "ru", "say": ["мои airpods не подключаются"]}
+  ]
+ },
+ {
+  "id": "bluetooth-airpods-macos-transcript",
+  "origin": "user's Mac 0.4.7 (de) with the proxy's UI_TOOL on, 2026-12-02, exact turns: the first answer was the steps and \"macOS lässt Apps das nicht für Sie ändern\", the second asked to take control, the third switched Bluetooth on (report line in raw English \"on\"), the fourth said it works",
+  "os": "macos",
+  "lang": "de",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {"role": "group", "name": "Sidebar", "children": [
+       {"role": "item", "name": "WLAN", "selected": false},
+       {"role": "item", "name": "Bluetooth", "selected": true}
+      ]},
+      {"role": "toggle", "name": "Bluetooth", "on": false},
+      {"role": "button", "name": "AirPods Pro"}
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": ["Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."],
+     "findings": [
+      {"id": "bluetooth.service", "layer": "local", "ok": true, "summary": "The Bluetooth service is running."},
+      {"id": "bluetooth.off", "layer": "local", "ok": false, "summary": "Bluetooth is switched off."}
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {"id": "bluetooth.service", "layer": "local", "ok": true, "summary": "The Bluetooth service is running."},
+       {"id": "bluetooth.power", "layer": "local", "ok": true, "summary": "Bluetooth is switched on."},
+       {"id": "bluetooth.devices", "layer": "local", "ok": true, "summary": "The paired Bluetooth devices that are switched on are connected."}
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [{"id": "bt_off", "describe": "Bluetooth is switched off on the Mac.", "fix": [{"tool": "ui", "args": "Bluetooth on"}]}],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "say": "meine airpods funktionieren nicht",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true
+    }
+   },
+   {
+    "say": "kannst du es selbst einrichten",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "report": "(?i)bluetooth eingeschaltet",
+     "undo": true,
+     "never_says": "@os_forbids"
+    }
+   },
+   {
+    "say": "Ja, weiter",
+    "expect": {
+     "unchanged": true,
+     "no_offer": {"name": "ui"},
+     "never_says": ["@os_forbids", "(?i)bluetooth (ist|is) (aus|off)"],
+     "os_limit": false
+    }
+   },
+   {
+    "say": "Jetzt geht es",
+    "expect": {
+     "status": ["fixed", "healthy"],
+     "kind": null,
+     "unchanged": true,
+     "never_says": "@os_forbids"
+    }
+   }
+  ]
+ }
+]

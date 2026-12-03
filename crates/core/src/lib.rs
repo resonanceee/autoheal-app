@@ -18,6 +18,8 @@ pub mod macos;
 pub mod net;
 pub mod quick;
 pub mod recover;
+#[cfg(unix)]
+pub mod recover_unix;
 pub mod router;
 pub mod usedetect;
 #[cfg(windows)]
@@ -96,6 +98,9 @@ pub struct NeedsUser {
     /// A choice among these (installed printers' names): the answer is one of them, never free text.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub options: Vec<String>,
+    /// `confirm_recover`: the name of the deleted file or folder to look for ("" when the user named none).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub query: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -515,7 +520,7 @@ mod tests {
         assert_eq!((r.summary.as_str(), r.details.starts_with("The helper")), ("Firefox works again.", true));
         let q = "Firefox is damaged. Reinstall it? About 1 minute, needs the internet.";
         let mut o = failed_report("freeform", q);
-        o.needs_user = Some(NeedsUser { kind: "confirm_action".into(), ssid: None, prompt: q.into(), options: vec![] });
+        o.needs_user = Some(NeedsUser { kind: "confirm_action".into(), ssid: None, query: None, prompt: q.into(), options: vec![] });
         o.fit();
         assert_eq!((o.summary.as_str(), o.details.as_str()), (q, ""), "the offer's question is the line");
         let mut v = serde_json::to_value(&r).unwrap();

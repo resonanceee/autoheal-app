@@ -1,6 +1,6 @@
 {
   "name": "autoheal-app",
-  "version": "0.4.6",
+  "version": "0.5.0",
   "description": "",
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "tauri",
-    "test": "node --test src/lib/version.test.mjs src/lib/firstscan.test.mjs"
+    "test": "node --test src/lib/version.test.mjs src/lib/firstscan.test.mjs src/lib/a11yguide.test.mjs"
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {

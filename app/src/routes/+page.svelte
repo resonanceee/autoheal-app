@@ -10,6 +10,8 @@
   import { newer } from "$lib/version";
   import { scenarios, settings } from "$lib/mock";
   import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
+  import { needsGuide } from "$lib/a11yguide";
+  import A11yGuide from "$lib/A11yGuide.svelte";
   import { Run, checkRows, pastLine, pastOutcome, pastState, printerChoices, shortLine, stepRows } from "$lib/run.svelte";
   import Lamp from "$lib/Lamp.svelte";
   import StatusDot from "$lib/StatusDot.svelte";
@@ -22,6 +24,7 @@
   import Tour from "$lib/Tour.svelte";
   import Logo from "$lib/Logo.svelte";
   import HelperSetup from "$lib/HelperSetup.svelte";
+  import CodeDialog from "$lib/CodeDialog.svelte";
   import Recover from "$lib/Recover.svelte";
   import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
   import { demoRecover } from "$lib/demo-content";
@@ -31,8 +34,6 @@
   // Linux: the assistant is new there, so Ask Autoheal and "Still not working" only show while the service says it can
   // run (`status.online`: key set up, internet up) rather than shown and then refused. Never used to pick rows.
   const linux = document.documentElement.dataset.os === "linux";
-  // Recover a deleted file: the service has it on Windows only.
-  const windows = document.documentElement.dataset.os === "windows";
   // Rows: the main categories the service supports (`status.categories`), in this fixed order, so their number keys
   // 1-N never change. Until the service answers (or an older one without the field): Linux internet only, else all.
   let tiles = $state<readonly (typeof allTiles)[number][]>(linux ? ["internet"] : allTiles);
@@ -40,6 +41,8 @@
   // The website's demo (lib/Demo.svelte): no tour; the rows and the result's buttons work, and with no visitor it plays
   // itself. Whatever would leave the scripted fixes (sidebar, chat, saving a file) is out; Recover searches made-up files.
   const demo = import.meta.env.VITE_AUTOHEAL_DEMO === "1";
+  // Recover a deleted file: the service has it on Windows, macOS and Linux; the website demo's made-up files are Windows ones.
+  const recoverTile = !demo || document.documentElement.dataset.os === "windows";
   if (demo) demoSetup();
 
   let nav = $state<Nav>("fix");
@@ -118,6 +121,8 @@
   let text = $state("");
   let fixRun = $state<Run | null>(null);
   let recover = $state(false);
+  /** What the chat heard the user wants back: Recover opens with it and searches at once ("" = an empty box). */
+  let recoverAsk = $state("");
   let turns = $state<Turn[]>([]);
   // Ask Autoheal messages typed while a run is going: sent one by one, in order, as runs end (`sendQueued`).
   let queued = $state<{ id: number; text: string }[]>([]);
@@ -339,16 +344,52 @@
   }
 
   /** Answer a needs_user question; in the chat the answer also shows as the user's message (never a secret). */
-  function reply(run: Run, kind: string, value: string, inChat: boolean) {
+  async function reply(run: Run, kind: string, value: string, inChat: boolean) {
+    if (kind === "confirm_recover") return recoverReply(run, value === "yes", inChat);
+    // A yes to Autoheal operating Settings needs macOS's Accessibility permission first: without it the guide opens,
+    // and "Not now" answers no (the service then gives the steps instead).
+    if (kind === "confirm_ui" && value === "yes") {
+      if (a11y) return;
+      if (!(await uiAllowed())) value = "no";
+    }
     const said = value === "yes" ? t.yes : value === "no" ? t.no : kind.includes("password") ? t.chatSecret : value;
     // An answer goes to whoever asked; it is not another "still not working" (the conversation keeps that context).
     const { escalate: _e, run_id: _r, ...params } = run.params;
     // A question the assistant asked through a category's tool (which printer to use) goes back to that category's
     // rules; its own data-loss question goes back to the assistant.
     const asker = run.result?.category;
-    const category = params.category === "freeform" && asker && asker !== "freeform" && kind !== "confirm_data_loss" ? asker : params.category;
+    const category = params.category === "freeform" && asker && asker !== "freeform" && kind !== "confirm_data_loss" && kind !== "confirm_ui" ? asker : params.category;
     // `run_id`: the run that asked, so History shows how the question ended instead of "Waiting for you".
     start({ ...params, category, run_id: run.result?.run_id, answer: { [kind]: value } }, inChat, said);
+  }
+
+  /** The chat's offer to look for a deleted file: the app's own page, never a service run. Yes opens Recover (searching
+   *  at once when the chat named the file); no ends calmly. Either way the question is answered, so its chips go. */
+  function recoverReply(run: Run, yes: boolean, inChat: boolean) {
+    if (inChat) turns.push({ me: yes ? t.yes : t.no }, ...(yes ? [] : [{ ai: t.recover.chatNo }]));
+    else {
+      fixRun = null;
+      if (!yes) banner = { tone: "calm", text: t.recover.chatNo };
+    }
+    if (yes) {
+      recoverAsk = run.result?.needs_user?.query?.trim() ?? "";
+      nav = "fix";
+      recover = true;
+    }
+    if (!inChat || yes) focusHeading();
+    sendQueued();
+  }
+
+  /** The Accessibility guide while open; `done(true)`: the permission is there. */
+  let a11y = $state<{ status: api.A11yStatus; done: (granted: boolean) => void } | null>(null);
+  /** True when Autoheal may operate Settings now, after the guide when the permission is missing. A failed check
+   *  answers true: the service then reports what it couldn't do. */
+  const uiAllowed = (): Promise<boolean> =>
+    api.a11yStatus().then((s) => (needsGuide(s) ? new Promise<boolean>((done) => (a11y = { status: s, done })) : true), () => true);
+  function a11yDone(granted: boolean) {
+    const g = a11y;
+    a11y = null;
+    g?.done(granted);
   }
 
   /** "Still not working" on a result: the assistant starts from everything that run checked and changed, in the chat.
@@ -368,6 +409,27 @@
       turns.push({ prior: r });
     }
     start({ category: "freeform", text: run.params.text, escalate: true, run_id: r.run_id, conversation_id: convo }, true, t.chatStill);
+  }
+
+  /** The invite code popup while open; `then`: what goes on once the code worked. */
+  let codeAsk = $state<{ then: () => void } | null>(null);
+  /** "Let Autoheal do it" on a check's result (`assist`): Ask Autoheal starts from that result with its own one-line
+   *  offer, no typing. Without an invite code the code popup comes first, and a code that works goes straight on. */
+  function assist(run: Run) {
+    const go = () => {
+      const r = run.result!;
+      convo = newConvo();
+      turns.push({ prior: r });
+      start({ category: "freeform", text: t.assistDo, assist: true, run_id: r.run_id, conversation_id: convo }, true, t.assistDo);
+    };
+    if (invite) codeAsk = { then: go };
+    else go();
+  }
+  function codeDone(ok: boolean) {
+    const then = codeAsk?.then;
+    codeAsk = null;
+    if (ok) then?.();
+    else focusHeading();
   }
 
   /** A new problem typed on the home screen starts a new conversation; the chat box continues the current one. */
@@ -516,6 +578,9 @@
     try {
       skipped = localStorage.getItem(UPDATE_KEY);
     } catch {}
+    // Dev in a browser: `?a11y_guide=1` opens the Accessibility guide (screenshots; `?a11y_macos=12` the old variant).
+    if (import.meta.env.DEV && api.isMock() && new URLSearchParams(location.search).has("a11y_guide"))
+      api.a11yStatus().then((s) => (a11y = { status: s, done: () => {} }));
     api.appVersion().then((v) => (running = v), () => {});
     checkUpdate();
     // lib.rs reports the material behind the page; only Mica / vibrancy may show through (app.html).
@@ -578,7 +643,7 @@
   {#if !demo && (r.details || r.findings.length)}<button class="link to-details" onclick={() => showDetails(r)}>{t.details}</button>{/if}
 {/snippet}
 
-<div class="app" class:demo inert={tour || required}>
+<div class="app" class:demo inert={tour || required || !!a11y || !!codeAsk}>
   <!-- macOS overlay title bar: the traffic lights sit here; the strip drags the window. -->
   <div class="chrome" data-tauri-drag-region><span class="title" data-tauri-drag-region><Logo size={19} />{t.appName}</span></div>
 
@@ -615,7 +680,7 @@
 
   <main class="pane">
     {#if nav === "fix" && recover}
-      <Recover onback={() => { recover = false; focusHeading(); }} start={demo ? demoRecover[lang.current].query : ""} />
+      <Recover onback={() => { recover = false; focusHeading(); }} start={demo ? demoRecover[lang.current].query : recoverAsk} auto={!!recoverAsk} />
     {:else if nav === "fix" && !fixRun}
       <div class="scroll">
         {#if banner}
@@ -705,9 +770,9 @@
         </div>
         <!-- Recover sits in its own one-row group under the main list, not in it: it isn't a problem to fix, and the
              main rows and their number keys 1-6 never move. No number key. -->
-        {#if windows}
+        {#if recoverTile}
           <div class="group cats">
-            <button class="cat" onclick={() => { recover = true; focusHeading(); }} disabled={!!active}>
+            <button class="cat" onclick={() => { recoverAsk = ""; recover = true; focusHeading(); }} disabled={!!active}>
               <span class="tile"><Icon name="recover" /></span>
               <span class="what"><b>{t.recover.title}</b></span>
             </button>
@@ -736,6 +801,8 @@
       {@const r = run.result}
       <!-- Ends with steps only the user can do (no question): what's wrong in one line first, then the steps. -->
       {@const userSteps = r?.status === "needs_user" && !r.needs_user && !run.calm}
+      <!-- Steps Ask Autoheal does itself here (`assist`): its one line and button first, the steps stay as the other way. -->
+      {@const assistable = userSteps && !!r?.assist && assistant && (online || invite)}
       <!-- A fix Autoheal offers shows only its one-line question; the why and the checks are behind Details. -->
       {@const offer = r?.status === "needs_user" && !!r.needs_user?.kind.startsWith("confirm_") && !run.calm}
       <!-- Healthy with tips: the short line is the heading (a longer answer goes under the usual one), the tips fold under it.
@@ -774,6 +841,12 @@
           <div class="detail">
             {#if r && userSteps}
               <h1 tabindex="-1" class="lead">{r.summary}</h1>
+              {#if assistable}
+                <div class="group ask assist" role="group" aria-labelledby="assist-note">
+                  <p id="assist-note" class="question">{t.assistNote}</p>
+                  <div class="actions"><button class="btn primary" onclick={() => assist(run)}>{t.assistDo}</button></div>
+                </div>
+              {/if}
               <Rows rows={stepRows(r.steps_for_user)} label={t.userStepsTitle(r.steps_for_user.length)} />
               {#if r.os_limit}<p class="hint limit"><Icon name="lock" />{t.osLimit(osName)}</p>{/if}
             {:else if !r && !run.error}
@@ -861,7 +934,7 @@
           {:else if r.status === "not_your_fault" || userSteps}
             {#if assistant}{@render tell(run)}{/if}
             <button class="btn" onclick={done}>{t.done}</button>
-            <button class="btn primary" onclick={() => start({ category: run.category, text: run.params.text }, false)}>{t.checkAgain}</button>
+            <button class="btn" class:primary={!assistable} onclick={() => start({ category: run.category, text: run.params.text }, false)}>{t.checkAgain}</button>
           {:else}
             <!-- Done first in weight; then the way on when this wasn't what the user needed; Undo sits with the changes.
                  The website demo has no "Tell Autoheal" (`assistant` is false there) and no Save report. -->
@@ -998,6 +1071,8 @@
   </div>
 {:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} sharing={prefs?.share_chats} onprefs={loadPrefs} tray={document.documentElement.dataset.os} invite={invite ? why : ""} onredeem={redeem} onclose={closeTour} />{/if}
 <HelperSetup onchange={refreshStatus} />
+{#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
+{#if codeAsk}<CodeDialog {why} onredeem={redeem} ondone={codeDone} />{/if}
 {#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
 
 <style>

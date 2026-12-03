@@ -2,7 +2,7 @@ use super::*;
 use std::net::TcpListener;
 
 /// Recorded 2026-11-29 from a ZTE router (ZTE, 192.168.1.1) with an M-SEARCH from the Windows lab laptop.
-const TIM_SSDP: &str = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nDATE: Sun, 29 Nov 2026 08:06:52 GMT\r\nEXT:\r\nLOCATION: http://192.168.1.1:52869/MGD.xml\r\nSECURELOCATION.UPNP.ORG: https://192.168.1.1:52443/MGD.xml\r\nOPT: \"http://schemas.upnp.org/upnp/1/0/\"; ns=01\r\n01-NLS: 4d8461da-53a6-11e2-b81e-d7bcfd2d670f\r\nSERVER: Linux, UPnP/1.0, Portable SDK for UPnP devices/2.0\r\nX-User-Agent: redsonic\r\nST: upnp:rootdevice\r\nUSN: uuid:60809696-105a-3721-e8b8-f01b24c0e3d0::upnp:rootdevice\r\n\r\n";
+const TIM_SSDP: &str = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nDATE: Sun, 29 Nov 2026 08:06:52 GMT\r\nEXT:\r\nLOCATION: http://192.168.1.1:52869/MGD.xml\r\nSECURELOCATION.UPNP.ORG: https://192.168.1.1:52443/MGD.xml\r\nOPT: \"http://schemas.upnp.org/upnp/1/0/\"; ns=01\r\n01-NLS: 4d8461da-53a6-11e2-b81e-d7bcfd2d670f\r\nSERVER: Linux, UPnP/1.0, Portable SDK for UPnP devices/2.0\r\nX-User-Agent: redsonic\r\nST: upnp:rootdevice\r\nUSN: uuid:60809696-105a-3721-e8b8-f01b24000001::upnp:rootdevice\r\n\r\n";
 
 /// The TIM router's admin page <title>, as it sends it (every character a numeric entity).
 const TIM_TITLE: &str = "<html><head><meta charset=\"utf-8\" />\n<title>&#65;&#71;&#71;&#80;&#79;&#78;&#95;&#50;&#48;&#50;&#52;</title></head>";

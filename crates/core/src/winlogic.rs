@@ -183,15 +183,39 @@ pub fn vendor_driver(cands: &[Candidate]) -> Option<&Candidate> {
     cands.iter().filter(|c| c.inf.starts_with("oem")).max_by_key(|c| version_key(&c.version))
 }
 
-/// Root cause of the device problems, with the devices it is about. WiFi problems belong to the internet repair.
+/// CM_PROB_DISABLED: switched off in Device Manager. Not a driver fault, and often the user's choice.
+pub const DISABLED: i64 = 22;
+
+/// Root cause of the device problems, with the devices it is about. WiFi problems belong to the internet repair. A
+/// device switched off in Device Manager is no driver problem (`disabled`), except WiFi (the internet repair's).
 pub fn driver_problem(devs: &[Dev], now: i64) -> Option<(&'static str, Vec<Dev>)> {
-    let bad: Vec<Dev> = devs.iter().filter(|d| d.problem != 0).cloned().collect();
+    let bad: Vec<Dev> = devs.iter().filter(|d| d.problem != 0 && (d.problem != DISABLED || d.kind == "wifi")).cloned().collect();
     let (wifi, other): (Vec<Dev>, Vec<Dev>) = bad.into_iter().partition(|d| d.kind == "wifi");
     if other.is_empty() {
         return (!wifi.is_empty()).then_some(("driver.wifi_problem", wifi));
     }
     let recent: Vec<Dev> = other.iter().filter(|d| d.changed_within(now, DRIVER_RECENT_DAYS)).cloned().collect();
     Some(if recent.is_empty() { ("driver.problem", other) } else { ("driver.recent_broken", recent) })
+}
+
+/// A graphics card of its own (NVIDIA GeForce, AMD Radeon RX, Intel Arc A/B), not the processor's built-in graphics
+/// ("AMD Radeon(TM) Graphics", "Intel(R) Arc(TM) Graphics"). NVIDIA by its PCI vendor id as well.
+pub fn discrete_gpu(d: &Dev) -> bool {
+    let n = d.name.to_lowercase().replace("(tm)", "").replace("(r)", "").replace(['™', '®'], "");
+    // The text after `prefix` starts with a model number ("radeon rx 6800m"), not a word ("radeon rx vega 10").
+    let model = |prefix: &str, letter: fn(&str) -> Option<&str>| n.match_indices(prefix).any(|(i, _)| letter(&n[i + prefix.len()..]).is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit())));
+    let rx = model("radeon rx ", |s| Some(s));
+    let pro = model("radeon pro ", |s| Some(s.strip_prefix('w').unwrap_or(s)));
+    let arc = model("intel arc ", |s| s.strip_prefix(['a', 'b']));
+    d.kind == "display" && (d.id.to_ascii_uppercase().contains("VEN_10DE") || n.contains("nvidia") || rx || pro || arc)
+}
+
+/// Devices switched off in Device Manager that Autoheal may switch back on: never network ones (the internet repair
+/// owns WiFi; Ethernet may carry the only connection). Graphics cards of their own first.
+pub fn disabled(devs: &[Dev]) -> Vec<Dev> {
+    let mut v: Vec<Dev> = devs.iter().filter(|d| d.problem == DISABLED && !matches!(d.kind.as_str(), "wifi" | "")).cloned().collect();
+    v.sort_by_key(|d| !discrete_gpu(d));
+    v
 }
 
 // ---------- camera ----------
@@ -764,6 +788,41 @@ mod tests {
         assert_eq!(driver_problem(&[dev("wifi", 10, NOW)], NOW).map(|x| x.0), Some("driver.wifi_problem"));
         let first_install = Dev { first: Some(NOW - DAY), installed: Some(NOW - DAY), ..dev("audio", 10, 0) };
         assert!(!first_install.changed_within(NOW, 14), "a new device is not a driver change");
+    }
+
+    /// The lab laptop (a gaming laptop, 2026-12-02): the RTX 3070 switched off in Device Manager on purpose, the AMD
+    /// processor's graphics drive the screen. Switched off is no driver problem; WiFi stays the internet repair's.
+    #[test]
+    fn switched_off_devices_are_not_driver_problems() {
+        let v = json!({"d": [
+            {"id": "PCI\\VEN_10DE&DEV_24DD&SUBSYS_0A971028&REV_A1\\4&1A2B3C4&0&0009", "kind": "display", "name": "NVIDIA GeForce RTX 3070 Laptop GPU", "problem": 22, "inf": "oem118.inf", "version": "32.0.16.1060", "provider": "NVIDIA", "installed": 1790696970, "first": 1749905030},
+            {"id": "PCI\\VEN_1002&DEV_1638&SUBSYS_0A6F1028&REV_C5\\4&5E6F7A8B&0&0041", "kind": "display", "name": "AMD Radeon(TM) Graphics", "problem": 0, "inf": "", "version": "", "provider": "", "installed": {}, "first": {}},
+            {"id": "ACPI\\DELL0A6F\\3&9C8D7E6F&0", "kind": "touchpad", "name": "I2C HID Device", "problem": 0, "installed": {}, "first": {}}]});
+        let devs: Vec<Dev> = ps_items(&ps_clean(v)["d"]).into_iter().filter_map(|d| serde_json::from_value(d).ok()).collect();
+        assert_eq!(devs.len(), 3);
+        assert_eq!(driver_problem(&devs, NOW).map(|x| x.0), None, "a recent driver change doesn't make it broken either");
+        let off = disabled(&devs);
+        assert_eq!(off.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["NVIDIA GeForce RTX 3070 Laptop GPU"]);
+        assert!(discrete_gpu(&off[0]) && !discrete_gpu(&devs[1]));
+        let wifi = dev("wifi", DISABLED, NOW - 100 * DAY);
+        assert!(disabled(&[wifi.clone()]).is_empty(), "never a network device");
+        assert_eq!(driver_problem(&[wifi], NOW).map(|x| x.0), Some("driver.wifi_problem"));
+        let (cam, gpu) = (dev("camera", DISABLED, NOW - 100 * DAY), Dev { kind: "display".into(), name: "NVIDIA GeForce GTX 1650".into(), ..dev("display", DISABLED, NOW - 100 * DAY) });
+        assert_eq!(disabled(&[cam.clone(), gpu]).iter().map(|d| d.kind.as_str()).collect::<Vec<_>>(), ["display", "camera"], "the graphics card first");
+        assert_eq!(driver_problem(&[cam, dev("audio", 10, NOW - 100 * DAY)], NOW).map(|x| (x.0, x.1.len())), Some(("driver.problem", 1)), "a real fault next to it");
+    }
+
+    #[test]
+    fn discrete_gpus_by_maker_and_model() {
+        let gpu = |name: &str| discrete_gpu(&Dev { id: "PCI\\VEN_1002&DEV_1".into(), kind: "display".into(), name: name.into(), ..Dev::default() });
+        for d in ["NVIDIA GeForce RTX 4060 Laptop GPU", "AMD Radeon RX 6800M", "AMD Radeon(TM) RX 7600S", "AMD Radeon Pro W6600M", "Intel(R) Arc(TM) A770M Graphics", "Intel(R) Arc(TM) B580 Graphics"] {
+            assert!(gpu(d), "{d}");
+        }
+        for d in ["AMD Radeon(TM) Graphics", "AMD Radeon 780M Graphics", "AMD Radeon(TM) RX Vega 10 Graphics", "Intel(R) Arc(TM) Graphics", "Intel(R) UHD Graphics 620", "Microsoft Basic Display Adapter"] {
+            assert!(!gpu(d), "{d}");
+        }
+        assert!(discrete_gpu(&Dev { id: "PCI\\VEN_10DE&DEV_2".into(), kind: "display".into(), name: "Microsoft Basic Display Adapter".into(), ..Dev::default() }), "NVIDIA by vendor id");
+        assert!(!discrete_gpu(&Dev { kind: "audio".into(), name: "NVIDIA High Definition Audio".into(), ..Dev::default() }));
     }
 
     #[test]

@@ -333,7 +333,7 @@ fn empty_trash(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     let question = format!("{} {prompt}", s.uid);
     if !crate::approved(c.answers.get(KIND), KIND, &question) {
         crate::ask(KIND, &question);
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     if let Err(e) = session::run_as(c, &s, &["gio", "trash", "--empty"]) {
         return Failed(format!("Emptying the Trash failed: {e}"));
