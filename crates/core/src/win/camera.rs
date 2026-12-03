@@ -273,7 +273,7 @@ fn close_app(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(KIND), KIND, &question) {
         crate::ask(KIND, &question);
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     // Nothing to journal: a closed app can't be reopened in the state it was; the user agreed to that.
     let ids = pids.iter().filter_map(|p| p.as_str()).map(q).collect::<Vec<_>>().join(",");

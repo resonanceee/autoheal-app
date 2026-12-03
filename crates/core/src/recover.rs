@@ -1,5 +1,5 @@
-//! "Recover a deleted file" (Windows service, `win/recover.rs`): the parts that are plain data or plain file copying,
-//! unit-tested on any OS. Search is read-only; a restore copies one file or folder the search (or "what's missing")
+//! "Recover a deleted file" (Windows service `win/recover.rs`, macOS and Linux `recover_unix.rs`): the parts that are
+//! plain data or plain file copying, unit-tested on any OS. Search is read-only; a restore copies one file or folder the search (or "what's missing")
 //! found. Results are kept per caller for a few minutes and the client only ever sees opaque ids (`Store`).
 
 use serde::Serialize;
@@ -17,6 +17,19 @@ pub enum Source {
     RestorePoint,
     FileHistory,
     DropboxCache,
+    /// macOS and Linux: the user's Trash.
+    Trash,
+    /// macOS: a Time Machine local snapshot or backup.
+    TimeMachine,
+    /// Linux: a Snapper or Timeshift snapshot.
+    Snapshot,
+}
+
+impl Source {
+    /// An earlier copy of a whole folder (restore point, snapshot, backup): the same file is in many of them.
+    pub fn earlier_copy(self) -> bool {
+        matches!(self, Source::RestorePoint | Source::TimeMachine | Source::Snapshot)
+    }
 }
 
 /// A file, or a whole folder (restored as a tree).
@@ -135,6 +148,134 @@ pub fn numbered(name: &str, n: u32) -> String {
     }
 }
 
+/// A date and time as written in a name or file: (year, month, day, hour, minute, second), zone as the writer had it.
+pub type Stamp = [u32; 6];
+
+/// `s` in the shape `pat` (`d` a digit, anything else itself, 14 digits) → its numbers, checked for range.
+/// `dddd-dd-dd-dddddd` Time Machine, `dddd-dd-dd_dd-dd-dd` Timeshift, `dddd-dd-ddTdd:dd:dd` .trashinfo.
+pub fn stamp(s: &str, pat: &str) -> Option<Stamp> {
+    if s.len() != pat.len() || !s.bytes().zip(pat.bytes()).all(|(c, p)| if p == b'd' { c.is_ascii_digit() } else { c == p }) {
+        return None;
+    }
+    let d: String = s.chars().filter(char::is_ascii_digit).collect();
+    let n = |a: usize, b: usize| d.get(a..b)?.parse::<u32>().ok();
+    let t = [n(0, 4)?, n(4, 6)?, n(6, 8)?, n(8, 10)?, n(10, 12)?, n(12, 14)?];
+    ((1..=12).contains(&t[1]) && (1..=31).contains(&t[2]) && t[3] < 24 && t[4] < 60 && t[5] < 61).then_some(t)
+}
+
+/// A stamp already in UTC → `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn stamp_utc(t: Stamp) -> String {
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", t[0], t[1], t[2], t[3], t[4], t[5])
+}
+
+pub const TM_STAMP: &str = "dddd-dd-dd-dddddd";
+pub const TIMESHIFT_STAMP: &str = "dddd-dd-dd_dd-dd-dd";
+
+/// URL %XX unescaping (a `.trashinfo` Path). None: a bad escape, or not UTF-8.
+pub fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let h = s.get(i + 1..i + 3).filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))?;
+            out.push(u8::from_str_radix(h, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// A freedesktop `.trashinfo` (Trash spec 1.0): the original path (absolute, or relative to the top directory of a
+/// per-mount trash; percent-encoded) and the deletion time (local time, `YYYY-MM-DDThh:mm:ss`, None when missing).
+pub fn parse_trashinfo(text: &str) -> Option<(String, Option<Stamp>)> {
+    let (mut group, mut path, mut date) = (false, None, None);
+    for l in text.lines().map(str::trim) {
+        if l.starts_with('[') {
+            group = l == "[Trash Info]";
+        } else if !group {
+        } else if let Some(v) = l.strip_prefix("Path=") {
+            path = percent_decode(v.trim());
+        } else if let Some(v) = l.strip_prefix("DeletionDate=") {
+            date = v.trim().get(..19).and_then(|v| stamp(v, "dddd-dd-ddTdd:dd:dd"));
+        }
+    }
+    Some((path.filter(|p| !p.is_empty())?, date))
+}
+
+/// `tmutil listlocalsnapshots <volume>`: the Time Machine snapshots (`com.apple.TimeMachine.2026-11-28-140000.local`)
+/// and their local times; other lines (the "Snapshots for disk" heading, other apps' snapshots) are skipped.
+pub fn tm_local_snapshots(out: &str) -> Vec<(String, Stamp)> {
+    out.lines().map(str::trim).filter_map(|l| Some((l.to_string(), stamp(l.strip_prefix("com.apple.TimeMachine.")?.strip_suffix(".local")?, TM_STAMP)?))).collect()
+}
+
+/// `tmutil listbackups -m`: each backup's (mounted) path and its local time, from the path's last stamped part
+/// (`…/2026-11-28-140000.backup/2026-11-28-140000.backup` on APFS, `…/Backups.backupdb/Mac/2026-11-28-140000` on HFS+).
+pub fn tm_backups(out: &str) -> Vec<(PathBuf, Stamp)> {
+    out.lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('/'))
+        .filter_map(|l| {
+            let p = PathBuf::from(l);
+            let t = p.components().rev().find_map(|c| stamp(c.as_os_str().to_str()?.trim_end_matches(".backup"), TM_STAMP))?;
+            Some((p, t))
+        })
+        .collect()
+}
+
+/// A Snapper snapshot's `info.xml`: its `<date>` (UTC, `YYYY-MM-DD hh:mm:ss`).
+pub fn snapper_date(xml: &str) -> Option<String> {
+    let i = xml.find("<date>")? + 6;
+    let d = xml[i..].get(..19)?;
+    stamp(d, "dddd-dd-dd dd:dd:dd").map(stamp_utc)
+}
+
+/// Finder's "Put Back" records in a Trash's `.DS_Store`, per name in the Trash: the folder it was in (`ptbL`, relative
+/// to its volume's root: `System/Volumes/Data/Users/anna/Documents/`) and its name there (`ptbN`, when the Trash had to
+/// rename it). Records are `[u32 name length][name, UTF-16BE][4-byte code][4-byte type][value]`, big-endian; each
+/// `ptbLustr` / `ptbNustr` record is found without walking the file's B-tree (no name holds a NUL, so the name's length
+/// field is the only one that fits).
+pub fn put_back(b: &[u8]) -> HashMap<String, (Option<String>, Option<String>)> {
+    let utf16 = |x: &[u8]| {
+        let w: Vec<u16> = x.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        String::from_utf16(&w).ok().filter(|s| !s.is_empty() && !s.contains('\0'))
+    };
+    let be32 = |at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize);
+    let mut out: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    for (i, w) in b.windows(8).enumerate() {
+        let loc = match w {
+            b"ptbLustr" => true,
+            b"ptbNustr" => false,
+            _ => continue,
+        };
+        let Some(value) = be32(i + 8).filter(|n| *n <= 4096).and_then(|n| b.get(i + 12..i + 12 + 2 * n)).and_then(utf16) else { continue };
+        let Some(name) = (1..=1024).find_map(|n| {
+            let start = i.checked_sub(2 * n + 4)?;
+            (be32(start)? == n).then(|| utf16(&b[start + 4..i])).flatten()
+        }) else {
+            continue;
+        };
+        let e = out.entry(name).or_default();
+        if loc { e.0 = Some(value) } else { e.1 = Some(value) }
+    }
+    out
+}
+
+/// `~/.config/user-dirs.dirs` (xdg-user-dirs): `XDG_DESKTOP_DIR="$HOME/Desktop"` → the folder for `key` (`DESKTOP`).
+pub fn user_dir(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
+    let prefix = format!("XDG_{key}_DIR=");
+    text.lines().find_map(|l| {
+        let v = l.trim().strip_prefix(&prefix)?.trim().trim_matches('"');
+        match v.strip_prefix("$HOME") {
+            Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
+            None => v.starts_with('/').then(|| PathBuf::from(v)),
+        }
+    })
+}
+
 /// How much one search may do: a deadline, and caps on entries looked at and results kept.
 pub struct Budget<'a> {
     pub until: Instant,
@@ -165,7 +306,12 @@ impl<'a> Budget<'a> {
 
 /// Folder names never walked when searching a whole profile: programs' own data, huge and never where a user's
 /// document was. shortcut: a fixed list; a file deleted from inside AppData is found only when that folder is given.
-const SKIP_IN_PROFILE: &[&str] = &["appdata", "$recycle.bin", "node_modules", ".git"];
+#[cfg(windows)]
+pub const SKIP_IN_PROFILE: &[&str] = &["appdata", "$recycle.bin", "node_modules", ".git"];
+#[cfg(target_os = "macos")]
+pub const SKIP_IN_PROFILE: &[&str] = &["library", ".trash", "node_modules", ".git"];
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const SKIP_IN_PROFILE: &[&str] = &[".local", ".cache", "node_modules", ".git"];
 
 /// Walks `root` (never following links or junctions: `is_link`), calling `hit` for every file and folder whose name
 /// matches `query`; for a folder, `hit` answers whether to go on inside it (a matched deleted folder is one result,
@@ -207,11 +353,11 @@ pub fn is_link(m: &std::fs::Metadata) -> bool {
 }
 
 /// Newest first; copies of the same file (same original folder, name, size and change time) in several restore
-/// points are shown once, from the newest.
+/// points (snapshots, backups) are shown once, from the newest.
 pub fn tidy(mut hits: Vec<Hit>, max: usize) -> (Vec<Hit>, bool) {
     hits.sort_by(|a, b| b.when.cmp(&a.when).then_with(|| a.name.cmp(&b.name)));
     let mut seen = std::collections::HashSet::new();
-    hits.retain(|h| h.source != Source::RestorePoint || seen.insert((h.from.to_lowercase(), h.name.to_lowercase(), h.size, h.modified.clone())));
+    hits.retain(|h| !h.source.earlier_copy() || seen.insert((h.from.to_lowercase(), h.name.to_lowercase(), h.size, h.modified.clone())));
     let cut = hits.len() > max;
     hits.truncate(max);
     (hits, cut)
@@ -496,6 +642,80 @@ mod tests {
     }
 
     #[test]
+    fn trashinfo_files() {
+        let t = "[Trash Info]\nPath=/home/anna/Documents/Taxes%202025\nDeletionDate=2026-11-28T14:05:09\n";
+        assert_eq!(parse_trashinfo(t), Some(("/home/anna/Documents/Taxes 2025".into(), Some([2026, 11, 28, 14, 5, 9]))));
+        // Per-mount trash: relative to the mount; a date with a zone or fraction keeps its first 19 characters.
+        let t = "[Trash Info]\r\nPath=Fotos/%C3%A9t%C3%A9.jpg\r\nDeletionDate=2026-01-02T03:04:05.123+01:00\r\n";
+        assert_eq!(parse_trashinfo(t), Some(("Fotos/été.jpg".into(), Some([2026, 1, 2, 3, 4, 5]))));
+        assert_eq!(parse_trashinfo("[Trash Info]\nPath=/a\n").map(|x| x.1), Some(None), "no date");
+        assert_eq!(parse_trashinfo("[Other]\nPath=/a\n"), None, "keys outside the group");
+        assert_eq!(parse_trashinfo("[Trash Info]\nPath=/a%zz\n"), None, "bad escape");
+        assert_eq!(parse_trashinfo("[Trash Info]\nDeletionDate=2026-01-02T03:04:05\n"), None, "no path");
+        assert_eq!(percent_decode("a%2Fb%25"), Some("a/b%".into()));
+        assert_eq!(percent_decode("a%+1"), None);
+    }
+
+    #[test]
+    fn time_machine_listings() {
+        let out = "Snapshots for disk /System/Volumes/Data:\ncom.apple.TimeMachine.2026-11-28-140000.local\ncom.apple.os.update-ABC\ncom.apple.TimeMachine.2026-11-27-090512.local\n";
+        let s = tm_local_snapshots(out);
+        assert_eq!(s, [("com.apple.TimeMachine.2026-11-28-140000.local".to_string(), [2026, 11, 28, 14, 0, 0]), ("com.apple.TimeMachine.2026-11-27-090512.local".to_string(), [2026, 11, 27, 9, 5, 12])]);
+        assert!(tm_local_snapshots("Snapshots for disk /:\n").is_empty());
+        let out = "/Volumes/.timemachine/0A1B2C3D-1234-5678-9012-345678901234/2026-11-28-140000.backup/2026-11-28-140000.backup\n\
+                   /Volumes/Backup/Backups.backupdb/Anna’s Mac/2026-11-20-101010\nsomething else\n";
+        let b = tm_backups(out);
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].1, [2026, 11, 28, 14, 0, 0]);
+        assert_eq!(b[1], (PathBuf::from("/Volumes/Backup/Backups.backupdb/Anna’s Mac/2026-11-20-101010"), [2026, 11, 20, 10, 10, 10]));
+        assert_eq!(stamp("2026-13-01-000000", TM_STAMP), None, "month 13");
+        assert_eq!(stamp("2026-11-28_14-00-01", TIMESHIFT_STAMP), Some([2026, 11, 28, 14, 0, 1]));
+        assert_eq!(stamp_utc([2026, 1, 2, 3, 4, 5]), "2026-01-02T03:04:05Z");
+    }
+
+    #[test]
+    fn snapper_info() {
+        let x = "<?xml version=\"1.0\"?>\n<snapshot>\n  <type>single</type>\n  <num>42</num>\n  <date>2026-11-28 13:00:01</date>\n</snapshot>\n";
+        assert_eq!(snapper_date(x).as_deref(), Some("2026-11-28T13:00:01Z"));
+        assert_eq!(snapper_date("<snapshot/>"), None);
+    }
+
+    /// Finder's `.DS_Store` records as it writes them in the Trash (seen on macOS 26.7): name, code, `ustr`, value.
+    fn ds_record(name: &str, code: &[u8; 4], value: &str) -> Vec<u8> {
+        let w = |s: &str| {
+            let u: Vec<u16> = s.encode_utf16().collect();
+            let mut b = (u.len() as u32).to_be_bytes().to_vec();
+            b.extend(u.iter().flat_map(|c| c.to_be_bytes()));
+            b
+        };
+        [w(name), code.to_vec(), b"ustr".to_vec(), w(value)].concat()
+    }
+
+    #[test]
+    fn finder_put_back_records() {
+        let mut b = vec![0u8, 0, 0, 1, 0x42, 0x75, 0x64, 0x31]; // header-ish bytes before the first record
+        b.extend(ds_record("Taxes 2", b"ptbL", "System/Volumes/Data/Users/anna/Documents/"));
+        b.extend(ds_record("Taxes 2", b"ptbN", "Taxes"));
+        b.extend(ds_record("a.txt", b"ptbL", "Projects/"));
+        b.extend(ds_record("a.txt", b"Iloc", "ignored"));
+        let m = put_back(&b);
+        assert_eq!(m.get("Taxes 2"), Some(&(Some("System/Volumes/Data/Users/anna/Documents/".into()), Some("Taxes".into()))));
+        assert_eq!(m.get("a.txt"), Some(&(Some("Projects/".into()), None)));
+        assert_eq!(m.len(), 2);
+        assert!(put_back(b"ptbLustr\0\0\0\x05ab").is_empty(), "cut short");
+    }
+
+    #[test]
+    fn xdg_user_dirs() {
+        let t = "# comment\nXDG_DESKTOP_DIR=\"$HOME/Scrivania\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\nXDG_MUSIC_DIR=\"music\"\n";
+        let h = Path::new("/home/anna");
+        assert_eq!(user_dir(t, "DESKTOP", h), Some(PathBuf::from("/home/anna/Scrivania")));
+        assert_eq!(user_dir(t, "DOWNLOAD", h), Some(PathBuf::from("/data/dl")));
+        assert_eq!(user_dir(t, "MUSIC", h), None, "relative: not valid");
+        assert_eq!(user_dir(t, "PICTURES", h), None);
+    }
+
+    #[test]
     fn queries_and_names() {
         assert_eq!(query("  budget* ").unwrap(), "budget");
         for bad in ["", "   ", "a/b", r"..\x", "a:b", "x?", &"a".repeat(101), "a\u{0}b"] {
@@ -565,10 +785,12 @@ mod tests {
     fn walk_finds_files_skips_links_appdata_and_stops_on_budget() {
         let root = std::env::temp_dir().join(format!("autoheal-recover-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for d in ["Documents/sub", "AppData/Roaming", "Desktop"] {
+        // Programs' data (AppData, ~/Library, ~/.local by OS) is skipped.
+        let data = SKIP_IN_PROFILE[0];
+        for d in ["Documents/sub", &format!("{data}/Roaming"), "Desktop"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
-        for f in ["Documents/sub/Budget.xlsx", "AppData/Roaming/budget.tmp", "Desktop/notes.txt"] {
+        for f in ["Documents/sub/Budget.xlsx", &format!("{data}/Roaming/budget.tmp"), "Desktop/notes.txt"] {
             std::fs::write(root.join(f), b"x").unwrap();
         }
         #[cfg(unix)]

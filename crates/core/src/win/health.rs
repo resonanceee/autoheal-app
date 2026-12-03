@@ -23,6 +23,7 @@ pub const FIXES: &[Fix<Ctx>] = &[
     Fix { name: "empty_recycle_bin", description: "Empty the Recycle Bin", run: empty_recycle_bin },
     Fix { name: "balanced_power_plan", description: "Switch from the Power saver plan to the Balanced plan", run: balanced_power_plan },
     Fix { name: "performance_effects", description: "Turn off transparency and window animations", run: performance_effects },
+    Fix { name: "enable_device", description: "Switch the graphics card back on in Device Manager (undoable)", run: super::driver::enable_device },
 ];
 
 const APPROVED: &str = r"\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
@@ -67,6 +68,8 @@ pub fn items() -> Vec<Item> {
     let mut v = ps_json(&script()).unwrap_or_default();
     if v.is_object() {
         v["plan"] = json!(super::power_setting(super::slow::SUB_PROCESSOR, super::slow::THROTTLE_MAX).0);
+        let off: Vec<_> = crate::winlogic::disabled(&super::driver::read_devices(false)).into_iter().filter(crate::winlogic::discrete_gpu).collect();
+        v["gpu_off"] = super::driver::switched_off(&off).unwrap_or_default();
     }
     health::windows_items(&v)
 }

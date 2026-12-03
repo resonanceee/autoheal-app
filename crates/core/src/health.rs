@@ -164,7 +164,7 @@ pub fn run<C: Target>(ctx: &mut C, fix: bool, items: Vec<Item>, fixes: &[Fix<C>]
     crate::ask(KIND, &bound(&offer));
     r.status = Status::NeedsUser;
     r.summary = q.clone();
-    r.needs_user = Some(NeedsUser { kind: KIND.into(), ssid: None, prompt: q, options: vec![] });
+    r.needs_user = Some(NeedsUser { kind: KIND.into(), ssid: None, query: None, prompt: q, options: vec![] });
     r
 }
 
@@ -348,6 +348,14 @@ pub fn windows_items(v: &Value) -> Vec<Item> {
     }
     if v["plan"] == "a1841308-3541-4fab-bc81-f71556f20b4a" {
         let mut i = Item::new("health.power_saver", 60, "The computer is in the Power saver plan, which slows it down.".into()).fix("balanced_power_plan", "Power saver is on.".into(), json!({"plan": v["plan"]}));
+        i.deliberate = true;
+        out.push(i);
+    }
+    // A graphics card of its own switched off in Device Manager (`win::driver::switched_off`): often on purpose, for
+    // battery life, so only offered.
+    if let Some(name) = v["gpu_off"]["name"].as_str() {
+        let said = format!("The {name} is switched off in Device Manager.");
+        let mut i = Item::new("health.gpu_off", 45, said.clone()).fix("enable_device", said, v["gpu_off"].clone());
         i.deliberate = true;
         out.push(i);
     }
@@ -620,6 +628,29 @@ mod tests {
         }
         let many = unix_items(0, 5.0 * GB, 64.0 * GB, 4000.0, 8000.0, 2.0 * GB);
         assert_eq!(offered(&many).iter().map(|i| i.id).collect::<Vec<_>>(), ["health.temp_files"], "one cleanup, not two");
+    }
+
+    /// The lab laptop (2026-12-02): the RTX 3070 switched off in Device Manager on purpose, nothing else to say. The
+    /// sweep (first scan, "is my PC ok") names it and only offers it; the yes switches on exactly that device.
+    #[test]
+    fn a_switched_off_graphics_card_is_offered_never_changed() {
+        crate::TEST_DATA.set(Some(std::env::temp_dir().join(format!("autoheal-health-gpu-{}", std::process::id()))));
+        const ON: &[Fix<Fake>] = &[Fix { name: "enable_device", description: "", run: ok }];
+        let off = json!({"name": "NVIDIA GeForce RTX 3070 Laptop GPU", "disabled": [{"id": "PCI\\VEN_10DE&DEV_24DD\\4&1A2B3C4&0&0009", "kind": "display", "name": "NVIDIA GeForce RTX 3070 Laptop GPU"}]});
+        let v = json!({"ram_mb": 16000.0, "avail_mb": 9000.0, "cpus": 16, "free": 200.0 * GB, "size": 1000.0 * GB, "media": "SSD", "temp": 0.1 * GB, "plan": "381b4222-f694-41f0-9685-ff5bb260df2e", "gpu_off": off});
+        let items = windows_items(&v);
+        assert_eq!(items.iter().map(|i| (i.id, i.fix, i.deliberate)).collect::<Vec<_>>(), [("health.gpu_off", Some("enable_device"), true)]);
+        let mut c = Fake::default();
+        let r = run(&mut c, false, items.clone(), ON, "g1", CATEGORY);
+        assert_eq!((r.status, r.summary.as_str()), (Status::NeedsUser, "The NVIDIA GeForce RTX 3070 Laptop GPU is switched off in Device Manager. Fix this?"));
+        assert!(c.ran.is_empty(), "never switched on without the yes");
+        assert!(flags(&items)[0].maybe_deliberate, "the first scan flags it as a possible problem");
+        let de = crate::i18n::tr(&r.summary, "de");
+        assert!(de.contains("NVIDIA GeForce RTX 3070 Laptop GPU") && !de.contains("switched off"), "{de}");
+        c.answers.insert(KIND.into(), "yes".into());
+        let r = run(&mut c, true, items, ON, "g2", CATEGORY);
+        assert_eq!((r.status, c.ran.clone()), (Status::Fixed, vec![off]));
+        assert!(windows_items(&json!({"gpu_off": null})).is_empty(), "nothing switched off");
     }
 
     /// The Defender sim cases: 60% with a scan running, with no scan, with two antivirus programs on.

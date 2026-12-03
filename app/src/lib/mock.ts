@@ -1,7 +1,7 @@
 // Fake engine for demos and UI work. Pick a scenario with ?scenario=<name> (and ?offline, ?stepMs=),
 // VITE_AUTOHEAL_SCENARIO / VITE_AUTOHEAL_OFFLINE=1, or the dev panel at the bottom of the window.
 // Every scenario has content for every category; confirm_* scenarios are Slow-computer questions.
-import type { Action, Finding, Flag, Found, Known, NeedsUser, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverSearch, Result, RunParams, ServiceEvent, Status } from "./api";
+import type { Action, Finding, Flag, Found, Known, NeedsUser, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, Status } from "./api";
 import { lang } from "./strings.svelte";
 import { demoRecover } from "./demo-content";
 
@@ -50,6 +50,10 @@ export const scenarios = [
   // with "Use a different printer", which asks "Which printer do you want to use?". printer_off: the default is
   // switched off, so the other one is offered straight away. Answered: that printer is made the default (fixed).
   "printer_choose", "printer_off",
+  // macOS Bluetooth switched off, in the ui group: the result's steps with "Let Autoheal do it" (`assist`), which opens
+  // Ask Autoheal on "Bluetooth is switched off. Switch it on?"; Yes switches it on. With `?offline&assistant=invite_required`
+  // the invite code popup comes first.
+  "bt_off",
 ] as const;
 export type Scenario = (typeof scenarios)[number];
 
@@ -106,7 +110,7 @@ const agentSteps = [
 
 /** `after`: findings once a question was answered yes (default: the fine ones). */
 interface Content { summary: string; findings: Finding[]; actions?: Action[]; steps?: string[]; need?: NeedsUser; yes?: string; no?: string; after?: Finding[] }
-type Kind = Exclude<Scenario, "service_down" | "agent_long" | "agent_offline" | "agent_failed" | "agent_healthy" | "chat_followup" | "bt_disconnected" | `flagged_${string}` | `spawned_${string}` | `printer_${string}`>;
+type Kind = Exclude<Scenario, "service_down" | "agent_long" | "agent_offline" | "agent_failed" | "agent_healthy" | "chat_followup" | "bt_disconnected" | "bt_off" | `flagged_${string}` | `spawned_${string}` | `printer_${string}`>;
 
 const slowConfirm: Record<"confirm_empty_recycle_bin" | "confirm_close_app", Content> = {
   confirm_empty_recycle_bin: {
@@ -354,10 +358,11 @@ function result(s: Scenario, p: RunParams): Result {
   if (s === "agent_healthy") return { ...soundOk, run_id: r.run_id };
   if (p.escalate && p.run_id && !p.answer) return stillBroken(past.find((x) => x.run_id === p.run_id) ?? r);
   if (s === "bt_disconnected") return { ...btDisconnected, run_id: r.run_id };
+  if (s === "bt_off" && (p.category === "bluetooth" || p.assist || p.answer?.confirm_ui)) return { ...btOff(p), run_id: r.run_id };
   if (p.category === "freeform" && /firefox/i.test(p.text ?? "")) return { ...firefox(p.answer?.confirm_action), run_id: r.run_id };
   if ((s === "printer_choose" || s === "printer_off") && p.category === "printer") return { ...printerStory(s, p.answer?.choose_printer), run_id: r.run_id };
   if (s === "chat_followup" && p.category === "freeform") return { ...(said(p.conversation_id) ? meetAllow : meetCamera), run_id: r.run_id };
-  const kind: Kind = s === "agent_long" || s === "agent_failed" ? "failed" : /^(flagged|spawned|chat)_/.test(s) ? "fixed" : (s as Kind);
+  const kind: Kind = s === "agent_long" || s === "agent_failed" ? "failed" : /^(flagged|spawned|chat|bt)_/.test(s) ? "fixed" : (s as Kind);
   if (kind === "healthy")
     return { ...r, status: "healthy", ...(healthy[lang.current === "de" ? "de" : "en"]), findings: [ok("all", "Everything Autoheal knows how to check is working")] };
   const c = content[p.category as Known]?.[kind] ?? (slowConfirm as Partial<Record<Kind, Content>>)[kind] ?? other;
@@ -443,6 +448,33 @@ const btDisconnected: Result = {
     "Click the {ui:control_center} Control Center icon in the menu bar, click {ui:bluetooth} Bluetooth and click \"DIERYA-M1\" to connect it.",
   ],
 };
+
+// The texts of rules/macos/bluetooth.toml (bluetooth.off) and ui::bluetooth_offer / bluetooth_answer, as the service
+// sends them (English and German).
+const btTexts = {
+  en: {
+    off: "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+    step: "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.",
+    ask: "Bluetooth is switched off. Switch it on?",
+    on: "Switched Bluetooth on.",
+  },
+  de: {
+    off: "Bluetooth ist ausgeschaltet, daher können sich Kopfhörer, Mäuse und Tastaturen nicht verbinden.",
+    step: "Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum (zwei kleine Schalter), dann auf {ui:bluetooth} „Bluetooth“, und schalten Sie es ein.",
+    ask: "Bluetooth ist ausgeschaltet. Einschalten?",
+    on: "Ich habe Bluetooth eingeschaltet.",
+  },
+};
+function btOff(p: RunParams): Omit<Result, "run_id"> {
+  const x = btTexts[lang.current === "de" ? "de" : "en"];
+  const base = { category: "bluetooth", root_cause: "bluetooth.off", actions: [] as Action[], steps_for_user: [] as string[], needs_user: null };
+  const off = [ok("bluetooth.adapter", "The Bluetooth hardware is working."), bad("bluetooth.off", x.off)];
+  if (p.answer?.confirm_ui === "yes")
+    return { ...base, status: "fixed", summary: x.on, findings: [resolved("bluetooth.off", x.on)], actions: [act("ui", x.on)] };
+  if (p.answer?.confirm_ui) return { ...base, status: "needs_user", summary: x.off, findings: off, steps_for_user: [x.step], steps_reason: "user_choice" };
+  if (p.assist) return { ...base, status: "needs_user", summary: x.ask, findings: off, needs_user: { kind: "confirm_ui", prompt: x.ask }, details: x.off };
+  return { ...base, status: "needs_user", summary: x.off, findings: off, steps_for_user: [x.step], assist: true };
+}
 
 // Ask Autoheal, any scenario, a message naming Firefox (Linux snap): a fix offered as one line (confirm_action), the
 // why only in `details` (History, the report). Yes: reinstalled; no: left as it is.
@@ -592,6 +624,15 @@ export async function status(): Promise<{ online: boolean; flagged: Flag[]; cate
   return { online: settings.online, flagged: flags.filter(shown), ...(cats && { categories: cats }), ...(assistant && { assistant }) };
 }
 
+/** Beta: a code redeems (any but an empty one), and then the assistant is ready. */
+export async function redeem(code: string): Promise<{ ok?: boolean; error?: string }> {
+  if (!code.trim()) return { error: "invalid_code" };
+  await wait(400);
+  settings.online = true;
+  settings.assistant = undefined;
+  return { ok: true };
+}
+
 const mockPrefs: Prefs = { auto_brightness: false, dismissed: [], share_chats: true };
 /** The service's per-user preferences (in memory here). */
 export async function prefs(set?: Partial<Prefs>) {
@@ -685,7 +726,8 @@ export async function firstScan(): Promise<Result | null> {
 
 // Recover a deleted file. A query containing "budget" finds copies, "thesis" a deleted folder; anything else finds
 // none (website demo: any part of a name, the names in the page's language). Empty states: `?disk=hdd|unknown` (default ssd), `?onedrive=1|business`, `?gdrive=1`, `?dropbox=1`,
-// `?fh=on|off|unreachable` (also whether File History shows up as an earlier copy).
+// `?fh=on|off|unreachable` (also whether File History shows up as an earlier copy). macOS (`?os=macos`): `?fda=0` (no Full
+// Disk Access; its guide draws System Preferences with `?a11y_macos=12`), `?tm=on|off|unreachable`, `?icloud=1`.
 const hoursAgo = (h: number) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19) + "Z";
 const words = () => demoRecover[demo && lang.current in demoRecover ? (lang.current as keyof typeof demoRecover) : "en"];
 const found = (n = words().names): Found[] => [
@@ -720,15 +762,22 @@ export async function recoverSearch(query: string, folder?: RecoverFolder): Prom
     file_history: fh === "on" || fh === "unreachable" ? fh : "off",
     restore_points: 3,
     truncated: q.has("truncated"),
+    ...mac(),
   };
 }
+/** The macOS-only fields, from the page's query (absent unless asked for). */
+const mac = () => ({
+  ...(q.has("fda") && { full_disk_access: q.get("fda") !== "0" }),
+  ...(q.has("tm") && { time_machine: q.get("tm") as RecoverSearch["time_machine"] }),
+  ...(q.has("icloud") && { icloud: true }),
+});
 
-export async function recoverPoints(_folder?: RecoverFolder): Promise<{ points: RecoverPoint[]; file_history: RecoverSearch["file_history"] }> {
+export async function recoverPoints(_folder?: RecoverFolder): Promise<RecoverPoints> {
   await wait(400);
   const fh = q.get("fh");
   const points: RecoverPoint[] = [{ source: "restore_point", when: hoursAgo(27) }, { source: "restore_point", when: hoursAgo(24 * 9) }];
   if (fh === "on") points.push({ source: "file_history" });
-  return { points, file_history: fh === "on" || fh === "unreachable" ? fh : "off" };
+  return { points, file_history: fh === "on" || fh === "unreachable" ? fh : "off", ...mac() };
 }
 
 /** Documents in the newer restore point lacks a few items; anything else has nothing missing. */

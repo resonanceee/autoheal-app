@@ -1,0 +1,50 @@
+[package]
+name = "autoheal-a11y"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The OS layer (UI Automation, Accessibility): only the GUI enables it; the service uses the shared parts.
+platform = [
+    "dep:windows",
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-core-foundation",
+    "dep:objc2-application-services",
+    "dep:objc2-app-kit",
+    "dep:libc",
+]
+
+[dependencies]
+serde_json.workspace = true
+regex = "1"
+# NFC for comparing the user's name (already in the tree through ureq's idna).
+icu_normalizer = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_Accessibility",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_System_StationsAndDesktops",
+    # SHELLEXECUTEINFOW (ShellExecuteExW with SEE_MASK_NOASYNC) has a registry key field.
+    "Win32_System_Registry",
+    # GetUserNameExW: the user's display name, masked in outlines.
+    "Win32_Security_Authentication_Identity",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { version = "0.2", optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", optional = true }
+objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "CFString", "CFNumber", "CFArray", "CFDictionary"] }
+objc2-application-services = { version = "0.3", optional = true, default-features = false, features = ["std", "HIServices", "AXUIElement", "AXError", "AXValue", "libc"] }
+objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "NSRunningApplication", "NSEvent", "libc"] }

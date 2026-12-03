@@ -10,20 +10,26 @@
 </script>
 
 <script lang="ts">
-  // Recover a deleted file or folder (Windows): search by part of the name, or compare a place with an earlier copy
-  // of it (restore point, File History) to see what is gone; copy a find back to the Desktop, or, when nothing is
-  // found, honest next steps (SSD: unlikely; HDD: Windows File Recovery) and the cloud recycle bins.
-  import { onDestroy, tick } from "svelte";
+  // Recover a deleted file or folder: search by part of the name, or compare a place with an earlier copy of it
+  // (Windows: restore point, File History; macOS: Time Machine; Linux: snapshots) to see what is gone; copy a find back
+  // to the Desktop, or, when nothing is found, honest next steps (Windows SSD: unlikely; HDD: Windows File Recovery;
+  // macOS and Linux: gone once out of the Trash) and the cloud recycle bins. macOS first needs Full Disk Access.
+  import { onDestroy, onMount, tick } from "svelte";
   import * as api from "./api";
+  import FdaGuide from "./FdaGuide.svelte";
   import Icon from "./Icon.svelte";
   import Lamp from "./Lamp.svelte";
   import Rows from "./Rows.svelte";
   import { stepRows } from "./run.svelte";
   import { t } from "./strings.svelte";
 
-  // `start`: the search box filled in (the website demo). The demo has no folder to show and no File History to open.
-  let { onback, start = "" }: { onback: () => void; start?: string } = $props();
+  // `start`: the search box filled in (the website demo, or the file the chat heard); `auto`: search for it at once.
+  // The demo has no folder to show and no File History to open.
+  let { onback, start = "", auto = false }: { onback: () => void; start?: string; auto?: boolean } = $props();
   const demo = import.meta.env.VITE_AUTOHEAL_DEMO === "1";
+  const os = document.documentElement.dataset.os;
+  const windows = os === "windows";
+  const mac = os === "macos";
 
   const folders = ["anywhere", "desktop", "documents", "downloads", "pictures"] as const;
   // svelte-ignore state_referenced_locally
@@ -40,8 +46,11 @@
   let searchNo = 0;
   /** Per result id: what is going on (restore / undo, a folder's progress), the copy made, or why it failed. */
   let copies = $state<Record<string, { busy?: "restore" | "undo"; step?: string; stopping?: boolean; path?: string; run_id?: string; error?: string }>>({});
-  let askFh = $state(false);
-  let fhError = $state(false);
+  /** macOS: false while the service lacks Full Disk Access (the guide shows); undefined elsewhere or not known yet. */
+  let fda = $state<boolean | undefined>();
+  /** "For next time" (File History, Time Machine): asked first, then opened; or it couldn't be opened. */
+  let askNext = $state(false);
+  let nextError = $state(false);
   /** Which command was just copied (0 regular, 1 extensive; -1 none). */
   let copied = $state(-1);
   const q = $derived(query.trim());
@@ -49,11 +58,25 @@
   const list = $derived(miss ? miss.results : (res?.results ?? []));
 
   let pointsNo = 0;
-  $effect(() => {
+  /** `clear`: another place (its old copies go at once); a re-ask after Full Disk Access keeps them until the answer. */
+  function loadPoints(clear: boolean) {
     const my = ++pointsNo;
-    points = [];
-    api.recoverPoints(place).then((r) => { if (my === pointsNo) points = r.points; }, console.error);
+    if (clear) points = [];
+    return api.recoverPoints(place).then((r) => {
+      if (my !== pointsNo) return;
+      points = r.points;
+      if (r.full_disk_access !== undefined) fda = r.full_disk_access;
+      if (fdaAsk && fda) (fdaAsk = false), search(); // granted while the popup was open: the search it held runs
+    }, console.error);
+  }
+  $effect(() => void loadPoints(true));
+  onMount(() => {
+    if (auto) search();
   });
+  /** Back from System Settings after "Not now": the next search knows whether access is there. */
+  const refocus = () => {
+    if (fda === false && !searching) loadPoints(false);
+  };
   const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const focus = async (sel: string) => {
     await tick();
@@ -61,18 +84,27 @@
     document.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
   };
 
-  async function search() {
+  /** macOS without Full Disk Access: the popup that asks for it (FdaGuide), opened by a search. */
+  let fdaAsk = $state(false);
+  /** "Not now": search anyway (only Dropbox is readable without the access). */
+  const fdaLater = () => ((fdaAsk = false), res?.query !== q && search(true));
+
+  async function search(anyway = false) {
     if (!q || searching) return;
+    if (mac && fda === false && !anyway) return void (fdaAsk = true);
     const my = ++searchNo;
     searching = true;
     error = "";
     res = miss = null;
     copies = {};
-    askFh = fhError = false;
+    askNext = nextError = false;
+    if (fda === false) loadPoints(false);
     try {
       const r = await api.recoverSearch(q, folder === "anywhere" ? undefined : folder);
       if (my !== searchNo) return;
       res = { ...r, query: q };
+      if (r.full_disk_access !== undefined) fda = r.full_disk_access;
+      if (mac && fda === false && !anyway) fdaAsk = true; // not known before this search (an automatic one)
     } catch (e) {
       if (my !== searchNo) return; // stopped
       error = msg(e);
@@ -174,12 +206,20 @@
     } catch {} // no clipboard access: the command stays selectable
   }
 
-  async function openFh() {
-    askFh = false;
+  /** What "For next time" offers after nothing was found: File History on Windows, Time Machine on macOS. */
+  const nextFor = (r: api.RecoverSearch) =>
+    windows && r.file_history === "off"
+      ? { title: t.recover.fhNext, open: t.recover.fhOpen, ask: t.recover.fhAsk, failed: t.recover.fhFailed, run: api.openFileHistory }
+      : mac && r.time_machine === "off"
+        ? { title: t.recover.tmNext, open: t.recover.tmOpen, ask: t.recover.tmAsk, failed: t.recover.tmFailed, run: api.openTimeMachine }
+        : null;
+
+  async function openNext(run: () => Promise<void>) {
+    askNext = false;
     try {
-      await api.openFileHistory();
+      await run();
     } catch {
-      fhError = true;
+      nextError = true;
     }
   }
 </script>
@@ -239,6 +279,10 @@
   </div>
 {/snippet}
 
+<svelte:window onfocus={refocus} />
+
+{#if fdaAsk}<FdaGuide check={() => loadPoints(false)} onlater={fdaLater} />{/if}
+
 <div class="scroll">
   <h1 tabindex="-1">{t.recover.title}</h1>
   {#if searching}
@@ -288,8 +332,12 @@
       {:else if res}
         <h2 class="head">{res.disk === "hdd" ? t.recover.noneHdd : t.recover.none}</h2>
         {#if res.truncated}<p class="note">{t.recover.truncated}</p>{/if}
-        {#if res.file_history === "unreachable"}<Rows rows={stepRows([t.recover.fhUnreachable])} />{/if}
-        {#if res.disk === "ssd"}
+        {#if res.file_history === "unreachable" && windows}<Rows rows={stepRows([t.recover.fhUnreachable])} />{/if}
+        {#if res.time_machine === "unreachable"}<Rows rows={stepRows([t.recover.tmUnreachable])} />{/if}
+        {#if !windows}
+          <!-- No raw-disk recovery here: on a Mac the SSD clears the space, on Linux Autoheal has no tool for it. -->
+          <p>{mac ? t.recover.macNone : t.recover.linuxNone}</p>
+        {:else if res.disk === "ssd"}
           <p>{t.recover.ssd}</p>
         {:else}
           <!-- HDD (and unknown, under the softer heading): the data may still be there until something overwrites it. -->
@@ -304,21 +352,23 @@
         {#if res.onedrive}{@render onedrive(res)}{/if}
         {#if res.google_drive}{@render cloud(t.recover.google, t.recover.googleOpen, "google_drive")}{/if}
         {#if res.dropbox}{@render cloud(t.recover.dropbox, t.recover.dropboxOpen, "dropbox")}{/if}
-        {#if res.file_history === "off" && !demo}
+        {#if res.icloud && mac}{@render cloud(t.recover.icloud, t.recover.icloudOpen, "icloud")}{/if}
+        {@const next = demo ? null : nextFor(res)}
+        {#if next}
           <!-- Only ever opened after the user says yes: it needs a drive the user has to provide. -->
-          <h3 class="label">{t.recover.fhNext}</h3>
-          {#if askFh}
+          <h3 class="label">{next.title}</h3>
+          {#if askNext}
             <div class="group ask" role="group" aria-labelledby="fh-q">
-              <p id="fh-q" class="question">{t.recover.fhAsk}</p>
+              <p id="fh-q" class="question">{next.ask}</p>
               <div class="acts">
-                <button class="btn primary" onclick={openFh}>{t.yes}</button>
-                <button class="btn" onclick={() => { askFh = false; focus(".fh"); }}>{t.no}</button>
+                <button class="btn primary" onclick={() => openNext(next.run)}>{t.yes}</button>
+                <button class="btn" onclick={() => { askNext = false; focus(".fh"); }}>{t.no}</button>
               </div>
             </div>
           {:else}
-            <button class="btn fh" onclick={() => { askFh = true; fhError = false; focus(".ask .primary"); }}>{t.recover.fhOpen}</button>
+            <button class="btn fh" onclick={() => { askNext = true; nextError = false; focus(".ask .primary"); }}>{next.open}</button>
           {/if}
-          {#if fhError}<p class="note" role="status">{t.recover.fhFailed}</p>{/if}
+          {#if nextError}<p class="note" role="status">{next.failed}</p>{/if}
         {/if}
       {/if}
     </div>

@@ -84,3 +84,10 @@ resolved = "Microsoft Defender teneva occupato il processore · ora le sue anali
 steps = [
   "Ogni tanto lascia il computer acceso e inutilizzato per un'ora, così Microsoft Defender fa le analisi quando nessuno ci lavora.",
 ]
+
+[rule."slow.gpu_off"]
+title = "La scheda video è disattivata"
+ask = "Il dispositivo {name} è disattivato in Gestione dispositivi. Lo riattivo?"
+problem = "Il dispositivo {name} è disattivato in Gestione dispositivi, quindi i giochi usano la grafica integrata, più lenta."
+fixed = "Ho riattivato il dispositivo {name}, così i giochi possono usarlo."
+resolved = "Il dispositivo {name} era disattivato · riattivato"

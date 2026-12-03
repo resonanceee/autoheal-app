@@ -98,21 +98,75 @@ pub fn offer_of(n: &Value) -> Option<Value> {
 }
 
 /// The kind of Autoheal's own offer the last reply asked (`ACTION_OFFER`, `ALLOW_OFFER`) when `text`, typed instead of
-/// pressing Yes, says yes to it ("do it yourself", "fallo tu", "mach du das", "сделай сам"): that answer, no model.
+/// pressing Yes, says yes to it ("do it yourself", "fallo tu", "mach du das", "сделай сам"), or of its "does it work
+/// now?" (`WORKS_OFFER`) when it says it works ("now it works", "funziona"): that answer, no model.
 pub fn typed_yes<'a>(c: Option<&'a Convo>, text: &str) -> Option<&'a str> {
     static YOURSELF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(concat!(
             r"(?i)^[\s!.,]*(please |can you |could you |just |ok |okay |then |allora |dann |ну |тогда )*",
-            r"(you do it|do it( yourself| for me| then| now)?|go ahead|yes|yeah|sure|ok|okay|please do",
+            r"(you do it|do it( yourself| for me| then| now)?|(set it up|switch it on|turn it on)( yourself| for me)?|go ahead|yes|yeah|sure|ok|okay|please do",
             r"|fai tu|lo fai tu|puoi farlo tu|fallo( tu| te| pure| allora)?|procedi|vai|s[iì]|va bene",
-            r"|mach (du )?(das|es)( du| selbst| für mich| bitte)?|mach du|machs?( selbst| du)?|kannst du (das|es) machen|ja|klar",
+            r"|mach (du )?(das|es)( du| selbst| für mich| bitte)?|mach du|machs?( selbst| du)?|kannst du (das|es)( selbst| für mich)? (machen|einrichten|erledigen|einschalten)|ja|klar",
             r"|сделай( это)?( сам| за меня| пожалуйста)?|сам сделай|ты сделай|давай|да|хорошо)",
-            r"( please| per favore| bitte| пожалуйста)?[\s!.,]*$"
+            r"(,? (go on|continue|vai avanti|avanti|continua|weiter|mach weiter|дальше|продолжай))?( please| per favore| bitte| пожалуйста)?[\s!.,]*$"
         ))
         .expect("YOURSELF")
     });
-    let kind = c?.turns.last()?.offer.as_ref()?["kind"].as_str().filter(|k| [crate::agent::ACTION_OFFER, crate::agent::ALLOW_OFFER].contains(k))?;
-    YOURSELF.is_match(text).then_some(kind)
+    let offer = c?.turns.last()?.offer.as_ref()?;
+    let kind = offer["kind"].as_str()?;
+    // "Can they hear you now?" answered in words: "now it works", "yes".
+    if kind == crate::agent::WORKS_OFFER {
+        return (reply(text) == Some(Reply::Works) || autoheal_core::is_yes(text.trim_end_matches(['.', '!']))).then_some(kind);
+    }
+    // Switching Bluetooth on is one fixed change too (`ui::bluetooth_answer`); the model's open-ended ui question is not.
+    let fixed = [crate::agent::ACTION_OFFER, crate::agent::ALLOW_OFFER].contains(&kind) || (kind == crate::ui::UI_OFFER && offer["offer"]["bluetooth"].is_string());
+    YOURSELF.is_match(text).then_some(kind).filter(|_| fixed)
+}
+
+/// How the user's reply to a step or question Autoheal left them reports it went (`reply`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// It works now ("now it works", "funziona", "geht wieder", "работает").
+    Works,
+    /// They did the step ("done", "it is turned on", "è attivo", "ist eingeschaltet", "включено"); whether it works
+    /// is still to ask.
+    Done,
+    /// It didn't help ("still nothing", "it didn't ask"): only this one says a fix failed.
+    Fails,
+}
+
+/// The reply, by rules (en/it/de/ru); None when no cue word tells: the model reads it.
+// shortcut: cue words, not a classifier; a reply with no cue goes to the model as before. Upgrade if evals show gaps.
+pub fn reply(text: &str) -> Option<Reply> {
+    static WORKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)\b(it )?(works?|working)( now| again| fine)?\b|\b(fixed|solved|resolved|all good|perfect|great)\b|they (can )?(hear|see) me|it'?s fine now",
+            r"|\bfunziona|\bva (bene|ora|adesso)\b|\brisolto\b|\bsistemato\b|mi (sentono|vedono)|tutto (ok|a posto)\b|perfetto",
+            r"|funktioniert|\bgeht (jetzt|wieder)\b|\b(jetzt|nun) geht'?s\b|\b(jetzt|nun) geht es\b|\bes geht (jetzt|wieder)\b|\bklappt\b|\bgelöst\b|\bbehoben\b|(hören|sehen) mich|alles (gut|ok)\b",
+            r"|работает|заработал|получилось|решено|(меня )?(слышно|видно|слышат|видят)|всё (хорошо|ок)|все (хорошо|ок)",
+        ))
+        .expect("the WORKS regex is valid")
+    });
+    static DONE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)\b(done|did (it|that)|finished|turned (it )?on|switched (it )?on|(it'?s|it is|is) (now )?(on|enabled|allowed|active)|enabled( it)?|allowed( it)?|clicked allow)\b",
+            r"|\b(fatto|ok fatto|attivat[oa]|(è|e') (attiv[oa]|acces[oa]|abilitat[oa])|acces[oa]|abilitat[oa]|consentit[oa]|ho cliccato)\b",
+            r"|\b(erledigt|gemacht|fertig|eingeschaltet|aktiviert|ist (jetzt )?an|erlaubt|zugelassen)\b",
+            r"|готово|сделал|сделано|включил|включено|включён|включен\b|разрешил|разрешено|нажал",
+        ))
+        .expect("the DONE regex is valid")
+    });
+    // A negation wins: "it doesn't work", "non funziona", "it's on but they still can't hear me", "it didn't ask??".
+    // Otherwise a question ("how does it work?") reports nothing.
+    if crate::media::not_fixed(text) {
+        Some(Reply::Fails)
+    } else if text.trim_end().ends_with(['?', '？']) {
+        None
+    } else if WORKS.is_match(text) {
+        Some(Reply::Works)
+    } else {
+        DONE.is_match(text).then_some(Reply::Done)
+    }
 }
 
 /// The user's side of a `fix` request, safe to keep: an answer to a question is never kept (a WiFi password), only
@@ -371,6 +425,34 @@ mod tests {
         }
         c.turns[0].offer.as_mut().unwrap()["kind"] = serde_json::json!(crate::agent::WORKS_OFFER);
         assert_eq!(typed_yes(Some(&c), "do it yourself"), None, "not an offer to do something");
+        for yes in ["now it works", "yes", "funziona", "es geht wieder", "работает"] {
+            assert_eq!(typed_yes(Some(&c), yes), Some(crate::agent::WORKS_OFFER), "{yes}");
+        }
+        assert_eq!(typed_yes(Some(&c), "it still doesn't work"), None);
+    }
+
+    #[test]
+    fn replies_to_a_step_say_how_it_went() {
+        for (text, want) in [
+            ("it is turned on", Some(Reply::Done)),
+            ("done", Some(Reply::Done)),
+            ("è attivo", Some(Reply::Done)),
+            ("ist eingeschaltet", Some(Reply::Done)),
+            ("включено", Some(Reply::Done)),
+            ("now it works", Some(Reply::Works)),
+            ("funziona!", Some(Reply::Works)),
+            ("es funktioniert jetzt", Some(Reply::Works)),
+            ("теперь работает", Some(Reply::Works)),
+            ("it didn't ask", Some(Reply::Fails)),
+            ("it is turned on but they still can't hear me", Some(Reply::Fails)),
+            ("non funziona", Some(Reply::Fails)),
+            ("всё ещё ничего", Some(Reply::Fails)),
+            ("which one?", None),
+            ("how does it work?", None),
+            ("ok", None),
+        ] {
+            assert_eq!(reply(text), want, "{text}");
+        }
     }
 
     #[test]

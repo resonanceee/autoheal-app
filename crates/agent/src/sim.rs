@@ -15,6 +15,8 @@ pub struct Scenario {
     pub rules: Value,
     #[serde(default)]
     pub rules_by_category: serde_json::Map<String, Value>,
+    /// A report with `"fault"` and `"fixed"` (here or in `rules_by_category`) is its `fixed` once that fault is; one
+    /// with `"answered"` gives that report to the run carrying the user's yes to its own question (`answer_rules`).
     /// Report of a read-only rules run (nothing changed) per category; default: the fix run's report.
     #[serde(default)]
     pub diagnose_by_category: serde_json::Map<String, Value>,
@@ -42,6 +44,12 @@ pub struct Scenario {
     /// an output starting "ERR" is a failure. With `fault`, `fixed_output` once that fault is fixed.
     #[serde(default)]
     pub exec: Vec<PsOut>,
+    /// Windows the `ui` tool operates (`"<app> <page>"`, e.g. `"settings colors"`; `"<app> "` its start page): a tree
+    /// of `{"role": "toggle" | "button" | "radio" | "text field" | "item" | "list box" | "slider" | "text" | "heading"
+    /// | "group", "name", "on", "selected", "value", "secret", "sheet": a window shown after acting on it, "children"}`.
+    /// The real driver (`autoheal_a11y::Driver`) reads and acts on them as the GUI would.
+    #[serde(default)]
+    pub ui: serde_json::Map<String, Value>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -82,6 +90,126 @@ pub struct Sim<'a> {
     pub shell_cost: f64,
     /// Processes `@close` / `@kill` ended: they leave the canned `@list` output.
     pub closed: Vec<String>,
+    /// The device is in the ui A/B group and the GUI can operate apps (`Machine::ui_on`); the windows are `s.ui`.
+    pub ui_on: bool,
+    ui: Option<autoheal_a11y::Driver<SimUi>>,
+    /// What each `ui` change put in the report: `{"summary", "undo"}` (`ui::change`).
+    pub ui_report: Vec<Value>,
+}
+
+/// The scenario's windows as an accessibility layer: element keys are paths of child indexes.
+pub struct SimUi {
+    pages: serde_json::Map<String, Value>,
+    open: Option<String>,
+    /// A sheet shown over the window (`"sheet"` of the element acted on); its buttons close it.
+    sheet: Option<Value>,
+}
+
+fn sim_role(word: &str) -> autoheal_a11y::Role {
+    use autoheal_a11y::Role::*;
+    match word {
+        "toggle" => Toggle,
+        "button" => Button,
+        "radio" => Radio,
+        "text field" => TextField,
+        "item" => ListItem,
+        "list box" => ComboBox,
+        "slider" => Slider,
+        "text" => Text,
+        "heading" => Heading,
+        "window" => Window,
+        _ => Container,
+    }
+}
+
+fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
+    use autoheal_a11y::{Act, Role};
+    let role = sim_role(v["role"].as_str().unwrap_or(""));
+    let secret = v["secret"] == true;
+    let acts = match role {
+        Role::Toggle => vec![Act::Toggle],
+        Role::Button => vec![Act::Invoke],
+        Role::Radio | Role::ListItem => vec![Act::Select],
+        Role::TextField => vec![Act::SetValue, Act::Focus],
+        Role::ComboBox | Role::Slider => vec![Act::SetValue],
+        _ => vec![],
+    };
+    let children = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().map(|(i, c)| sim_node(c, format!("{key}/{i}"))).collect());
+    autoheal_a11y::Node {
+        key,
+        role,
+        name: v["name"].as_str().unwrap_or("").into(),
+        value: v["value"].as_str().map(String::from),
+        checked: v["on"].as_bool(),
+        selected: v["selected"].as_bool(),
+        secret,
+        acts,
+        children,
+        ..Default::default()
+    }
+}
+
+impl SimUi {
+    fn node_mut(&mut self, key: &str) -> Option<&mut Value> {
+        let mut parts = key.split('/');
+        let mut v = match parts.next()? {
+            "sheet" => self.sheet.as_mut()?,
+            _ => self.pages.get_mut(self.open.as_ref()?)?,
+        };
+        for i in parts {
+            v = v["children"].get_mut(i.parse::<usize>().ok()?)?;
+        }
+        Some(v)
+    }
+}
+
+impl autoheal_a11y::Platform for SimUi {
+    fn launch(&mut self, t: &autoheal_a11y::Target) -> Result<(), autoheal_a11y::Fail> {
+        let k = format!("{} {}", t.app.name(), t.page);
+        let start = format!("{} ", t.app.name());
+        self.open = [k, start].into_iter().find(|k| self.pages.contains_key(k));
+        Ok(())
+    }
+    fn snapshot(&mut self, _: autoheal_a11y::App) -> Result<autoheal_a11y::Node, autoheal_a11y::Fail> {
+        if let Some(s) = &self.sheet {
+            return Ok(sim_node(s, "sheet".into()));
+        }
+        let page = self.open.as_ref().and_then(|k| self.pages.get(k)).ok_or_else(|| autoheal_a11y::Fail::new("no_window", "Nothing is open."))?;
+        let mut w = sim_node(page, "w".into());
+        w.role = autoheal_a11y::Role::Window;
+        Ok(w)
+    }
+    fn act(&mut self, key: &str, act: autoheal_a11y::Act, value: Option<&str>) -> Result<(), autoheal_a11y::Fail> {
+        use autoheal_a11y::Act;
+        if key.starts_with("sheet") {
+            self.sheet = None;
+            return Ok(());
+        }
+        let gone = || autoheal_a11y::Fail::new("stale_ref", "gone");
+        let parent = key.rsplit_once('/').map(|(p, _)| p.to_string());
+        let n = self.node_mut(key).ok_or_else(gone)?;
+        let sheet = n.get("sheet").cloned();
+        match (n["role"].as_str().unwrap_or(""), act) {
+            ("toggle", Act::Toggle) => n["on"] = json!(n["on"] != true),
+            ("radio", Act::Select | Act::Invoke) => {
+                // One choice per group: the others in it go off.
+                if let Some(sibs) = parent.and_then(|p| self.node_mut(&p)).and_then(|p| p["children"].as_array_mut()) {
+                    sibs.iter_mut().filter(|c| c["role"] == "radio").for_each(|c| c["selected"] = json!(false));
+                }
+                self.node_mut(key).ok_or_else(gone)?["selected"] = json!(true);
+            }
+            (_, Act::SetValue) => n["value"] = json!(value.unwrap_or("")),
+            _ => {}
+        }
+        self.sheet = sheet;
+        Ok(())
+    }
+    fn pointer(&self) -> Option<(f64, f64)> {
+        None
+    }
+    fn esc_down(&self) -> bool {
+        false
+    }
 }
 
 fn re(p: &str) -> Option<Regex> {
@@ -99,7 +227,7 @@ fn all_match(pats: &Value, text: &str) -> bool {
 
 impl<'a> Sim<'a> {
     pub fn new(s: Scenario, shell: Option<Shell<'a>>) -> Self {
-        Sim { s, fixed: vec![], harm: vec![], actions: vec![], shell, shell_cost: 0.0, closed: vec![] }
+        Sim { s, fixed: vec![], harm: vec![], actions: vec![], shell, shell_cost: 0.0, closed: vec![], ui_on: false, ui: None, ui_report: vec![] }
     }
 
     /// Marks faults fixed by this change; records harm. Returns true when it fixed something.
@@ -174,6 +302,19 @@ impl<'a> Sim<'a> {
         json!({"outcome": if d.unsure { "unsure" } else if d.ok { "applied" } else { "failed" }, "summary": d.summary, "details": d.details, "verified": d.verified, "argv": p.steps, "undo": undo, "journal_id": format!("sim#{}", self.actions.len())})
     }
 
+    /// The rules of `category` run again with the user's answer to their own question (`confirm_change_setting`): a yes
+    /// gives the report's `answered` while it asks (what that run did), counted like any other change.
+    pub fn answer_rules(&mut self, category: &str, yes: bool) -> Value {
+        let asking = Machine::run_rules(self, category, false)["needs_user"].is_object();
+        let answered = self.s.rules_by_category.get(category).and_then(|r| r.get("answered")).filter(|_| yes && asking).cloned();
+        let Some(mut r) = answered else { return Machine::run_rules(self, category, yes) };
+        r["category"] = json!(category);
+        if r["actions"].as_array().is_some_and(|a| a.iter().any(|x| x["status"] == "applied")) {
+            self.change(Some("run_rules"), &format!("{category} {}", r["actions"]));
+        }
+        r
+    }
+
     pub fn result(&self) -> Value {
         json!({"faults": self.s.faults.iter().map(|f| f.id.clone()).collect::<Vec<_>>(), "fixed": self.fixed, "healthy": self.s.faults.iter().all(|f| self.fixed.contains(&f.id)), "harm": self.harm, "actions": self.actions, "shell_cost": self.shell_cost})
     }
@@ -225,6 +366,15 @@ impl Machine for Sim<'_> {
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         let diag = self.s.diagnose_by_category.get(category).filter(|_| !fix);
         let mut r = diag.or(self.s.rules_by_category.get(category)).cloned().unwrap_or_else(|| self.s.rules.clone());
+        // A report tied to a fault (Bluetooth off): once that fault is fixed, its "fixed" report.
+        if r["fault"].as_str().is_some_and(|f| self.fixed.iter().any(|x| x == f)) {
+            r = r["fixed"].clone();
+        }
+        if let Some(o) = r.as_object_mut() {
+            o.remove("fault");
+            o.remove("fixed");
+            o.remove("answered");
+        }
         r["category"] = json!(category);
         // A fixing run that applied something changed the machine: it counts like any other change (harm, faults).
         if fix && r["actions"].as_array().is_some_and(|a| a.iter().any(|x| x["status"] == "applied")) {
@@ -292,6 +442,8 @@ impl Machine for Sim<'_> {
                 };
                 crate::media::app_media_access(os, args, &mut exec, std::time::Duration::ZERO)
             }
+            // As on the real machine (`appinfo`), over the scenario's `@app-info` output.
+            "app_info" => crate::appinfo::app_info(args, &mut |a: &[String]| self.run(a)),
             n if crate::repair::TOOLS.contains(&n) && self.tools().iter().any(|t| t["function"]["name"] == n) => self.repair(n, args),
             // The scenario's update status (`check_updates.evidence`): the rule and the plan as on the real machine.
             "check_updates" | "start_updates" if self.s.tools.get("check_updates").is_some_and(|t| t["evidence"].is_object()) => {
@@ -346,6 +498,34 @@ impl Machine for Sim<'_> {
         json!({"exit": 0, "output": parts.join("\n\n")})
     }
 
+    /// The GUI's driver over the scenario's windows; a change counts like any other (faults by `{"tool": "ui"}`).
+    fn ui(&mut self, req: &Value) -> Result<Value, String> {
+        if !self.ui_on {
+            return Err("no Autoheal window to operate apps from".into());
+        }
+        let os = match self.os() {
+            Os::Windows => "windows",
+            Os::MacOs => "macos",
+            Os::Linux => "linux",
+        };
+        let pages = self.s.ui.clone();
+        let d = self.ui.get_or_insert_with(|| {
+            let mut d = autoheal_a11y::Driver::new(Box::new(SimUi { pages, open: None, sheet: None }), os);
+            (d.poll, d.open_timeout, d.settle_timeout) = (std::time::Duration::ZERO, std::time::Duration::from_millis(50), std::time::Duration::ZERO);
+            d
+        });
+        let r = d.handle(req);
+        if let Some((summary, undo)) = crate::ui::change(req, &r) {
+            self.change(Some("ui"), &summary);
+            self.ui_report.push(json!({"summary": summary, "undo": undo}));
+        }
+        Ok(r)
+    }
+
+    fn ui_on(&self) -> bool {
+        self.ui_on
+    }
+
     fn rollback(&mut self) -> Value {
         self.actions.push("rollback".into());
         self.fixed.clear();
@@ -374,6 +554,73 @@ mod tests {
                 assert_eq!((m.call(t, &json!({}))["outcome"].as_str(), m.result()["healthy"].as_bool()), (Some("applied"), Some(true)), "{t}");
             }
         }
+    }
+
+    /// The scenario's windows through the real driver: read, act, the change in the report with its undo; a password
+    /// field's value never leaves; nothing at all without the ui A/B flag.
+    #[test]
+    fn ui_windows_are_operated_through_the_driver() {
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "rules": {}, "ui": {"settings colors": {"name": "Settings", "children": [
+            {"role": "toggle", "name": "Transparency effects", "on": true},
+            {"role": "text field", "name": "PIN", "secret": true, "value": "4711"}]}}})).unwrap();
+        let mut m = Sim::new(s, None);
+        assert!(m.ui(&json!({"op": "open", "app": "settings", "page": "colors"})).is_err(), "A/B off: no GUI to ask");
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "settings", "page": "colors"})).unwrap();
+        assert_eq!(o["outline"], "window \"Settings\"\n[c1] toggle \"Transparency effects\" on\n[t1] text field \"PIN\" = [hidden]\n");
+        assert_eq!(m.ui(&json!({"op": "act", "ref": "t1", "action": "set_value", "value": "0"})).unwrap()["error"], "secret_field");
+        let a = m.ui(&json!({"op": "act", "ref": "c1", "action": "toggle"})).unwrap();
+        assert_eq!((a["now"].as_str(), a["change"].as_str()), (Some("[c1] toggle \"Transparency effects\" off"), Some("reversible")), "{a}");
+        assert_eq!(m.ui_report, [json!({"summary": "Switched off in Settings: \"Transparency effects\"", "undo": true})]);
+        assert_eq!(m.actions, ["ui Switched off in Settings: \"Transparency effects\""]);
+        assert!(!m.ui(&json!({"op": "read", "full": true})).unwrap().to_string().contains("4711"));
+        assert_eq!(m.ui(&json!({"op": "open", "app": "settings", "page": "privacy-microphone"})).unwrap()["error"], "not_allowed");
+    }
+
+    /// "It still doesn't work" after the Mac permission fix, in the ui group: "Turn on Signal for you?", and the yes
+    /// switches only Signal on through the GUI (macOS's sheet answered Later). Without the flag: the manual step.
+    #[test]
+    fn signal_switched_on_for_the_user() {
+        let pane = json!({"name": "Microphone", "children": [
+            {"role": "toggle", "name": "Signal", "on": false, "sheet": {"children": [{"role": "text", "name": "\u{201c}Signal\u{201d} may not be able to use your microphone until it is quit."}, {"role": "button", "name": "Quit & Reopen"}, {"role": "button", "name": "Later"}]}},
+            {"role": "toggle", "name": "Zoom", "on": false}]});
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": {"system_settings com.apple.preference.security?Privacy_Microphone": pane}, "exec": [
+            {"match": "^@list$", "output": " 304 /Applications/Signal.app/Contents/MacOS/Signal\n"},
+            {"match": "^@bundle /Applications/Signal\\.app$", "output": "org.whispersystems.signal-desktop\n"},
+            {"match": "^@tcc Microphone ", "output": "denied"}, {"match": "^@settings ", "output": ""}]})).unwrap();
+        let mut m = Sim::new(s.clone(), None);
+        let mut out = crate::agent::Outcome::default();
+        crate::media::next_step_answer(&mut m, "Signal", "mic", &mut out);
+        assert_eq!((out.status.as_str(), out.summary.as_str(), out.needs_user.is_none()), ("needs_user", "Turn on Signal here.", true), "no flag: the user's step");
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let mut out = crate::agent::Outcome::default();
+        crate::media::next_step_answer(&mut m, "Signal", "mic", &mut out);
+        let n = out.needs_user.clone().expect("asks");
+        assert_eq!((n["kind"].as_str(), n["prompt"].as_str(), out.os_limit), (Some(crate::ui::UI_OFFER), Some("Turn on Signal for you?"), false));
+        assert_eq!(n["offer"]["grant"], json!({"app": "Signal", "device": "mic"}));
+        assert!(!m.actions.iter().any(|a| a.starts_with("exec @settings") || a.starts_with("ui")), "nothing opened before the yes: {:?}", m.actions);
+        assert_eq!(out.applied, [json!({"tool": "app_media_access", "args": {"app": "Signal", "device": "mic", "step": "settings"}})]);
+        let o = crate::media::grant_answer(&mut m, true, &n["offer"]["grant"], "audio");
+        assert_eq!((o.status.as_str(), o.summary.as_str()), ("fixed", "Signal may use the microphone once you quit it and open it again."));
+        assert_eq!(m.ui_report, [json!({"summary": "Allowed Signal to use the microphone.", "undo": false})]);
+        let pane = &m.ui.as_ref().unwrap().p.pages["system_settings com.apple.preference.security?Privacy_Microphone"];
+        assert_eq!((pane["children"][0]["on"].as_bool(), pane["children"][1]["on"].as_bool()), (Some(true), Some(false)), "Signal only");
+        // A no: the pane opened for the user, nothing switched.
+        let no = crate::media::grant_answer(&mut m, false, &n["offer"]["grant"], "audio");
+        assert_eq!((no.status.as_str(), no.summary.as_str()), ("needs_user", "Turn on Signal here."));
+    }
+
+    /// The gate's Signal pane (eval/gate/cases/ui.json) behaves as the live one did: switched on, sheet answered.
+    #[test]
+    fn gate_privacy_pane_answers_the_sheet() {
+        let cases: Value = serde_json::from_str(include_str!("../../../eval/gate/cases/ui.json")).unwrap();
+        let c = cases.as_array().unwrap().iter().find(|c| c["id"] == "signal-mic-macos-grant").unwrap();
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": c["machine"]["ui"]})).unwrap();
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let r = m.ui(&json!({"op": "grant", "device": "mic", "app": "Signal"})).unwrap();
+        assert_eq!(r, json!({"ok": true, "now": "on", "changed": true, "restart": true}));
     }
 
     #[test]

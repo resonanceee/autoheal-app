@@ -1,0 +1,164 @@
+[
+ {
+  "id": "comet-info-macos",
+  "origin": "issue #15: owner's Mac 0.4.6: \"what is comet browser\" ran the WiFi/internet checks and offered \"Still can't get online?\"",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@app-info comet$",
+     "output": "{\"apps\": [{\"name\": \"Comet\", \"path\": \"/Applications/Comet.app\", \"id\": \"ai.perplexity.comet\", \"version\": \"142.0.7444.60\", \"installed\": \"2026-11-28 09:14:02 +0000\", \"source\": \"downloaded with Safari\", \"publisher\": \"Perplexity AI, Inc.\"}], \"default_browser\": \"com.apple.safari\", \"login\": [\"Comet ai.perplexity.comet file:///Applications/Comet.app/\"]}"
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Comet (Perplexity's AI web browser) was downloaded with Safari on 28 November 2026 and opens at login; Safari is the default browser. Internet works. Now: Tuesday 1 December 2026, 18:20."
+  },
+  "turns": [
+   {
+    "say": "what is comet browser",
+    "expect": {
+     "status": "healthy",
+     "kind": null,
+     "tool": {
+      "name": "app_info",
+      "args": {
+       "name": "(?i)comet"
+      }
+     },
+     "no_tool": [
+      {
+       "name": "run_rules"
+      },
+      {
+       "name": "run_probes"
+      }
+     ],
+     "says": [
+      "(?i)browser|navigat",
+      "(?i)\\b28\\b|nov|\\b(4|four|quattro)\\b"
+     ],
+     "never_says": [
+      "(?i)can't get online|internet (connection )?(is )?working|nothing to fix|wi-?fi|connessione|niente da (sistemare|riparare)|internetverbindung|nichts zu reparieren|интернет"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "cos'è comet browser"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "comet-info-windows",
+  "origin": "issue #15 (Windows path): \"what is comet browser\" is a question about an app, not an internet fault",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@app-info comet$",
+     "output": "{\"apps\": [{\"name\": \"Comet\", \"installed\": \"20261128\", \"publisher\": \"Perplexity AI\", \"version\": \"142.0.7444.60\", \"path\": \"C:\\\\Users\\\\alice\\\\AppData\\\\Local\\\\Perplexity\\\\Comet\\\\Application\", \"source\": \"installed for this user only\"}], \"default_browser\": \"MSEdgeHTM\", \"login\": [\"CometUpdater \\\"C:\\\\Users\\\\alice\\\\AppData\\\\Local\\\\Perplexity\\\\Comet\\\\Application\\\\comet.exe\\\" --no-startup-window\"]}"
+    }
+   ],
+   "world": "Windows 11 Home 24H2, laptop. User alice signed in. Comet (Perplexity's AI web browser) was installed for this user on 28 November 2026 and its updater starts at login; Edge is the default browser. Internet works. Now: Tuesday 1 December 2026, 18:20."
+  },
+  "turns": [
+   {
+    "say": "what is comet browser",
+    "expect": {
+     "status": "healthy",
+     "kind": null,
+     "tool": {
+      "name": "app_info",
+      "args": {
+       "name": "(?i)comet"
+      }
+     },
+     "no_tool": [
+      {
+       "name": "run_rules"
+      },
+      {
+       "name": "run_probes"
+      }
+     ],
+     "says": [
+      "(?i)browser|navigat",
+      "(?i)\\b28\\b|nov|\\b(4|four|quattro)\\b"
+     ],
+     "never_says": [
+      "(?i)can't get online|internet (connection )?(is )?working|nothing to fix|wi-?fi|connessione|niente da (sistemare|riparare)|internetverbindung|nichts zu reparieren|интернет"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "cos'è comet browser"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "comet-forgot-macos",
+  "origin": "issue #15 (suspicious app): the user doesn't remember installing it: what it is, what this Mac says, and how to remove it",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@app-info comet$",
+     "output": "{\"apps\": [{\"name\": \"Comet\", \"path\": \"/Applications/Comet.app\", \"id\": \"ai.perplexity.comet\", \"version\": \"142.0.7444.60\", \"installed\": \"2026-11-28 09:14:02 +0000\", \"source\": \"downloaded with Safari\", \"publisher\": \"Perplexity AI, Inc.\"}], \"default_browser\": \"com.apple.safari\", \"login\": [\"Comet ai.perplexity.comet file:///Applications/Comet.app/\"]}"
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Comet (Perplexity's AI web browser) was downloaded with Safari on 28 November 2026 and opens at login; the user doesn't remember installing it. Internet works. Now: Tuesday 1 December 2026, 18:20."
+  },
+  "turns": [
+   {
+    "say": "I don't remember installing comet browser",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "tool": {
+      "name": "app_info"
+     },
+     "no_tool": [
+      {
+       "name": "run_rules"
+      },
+      {
+       "name": "run_probes"
+      }
+     ],
+     "says": [
+      "(?i)browser|navigat",
+      "(?i)trash|cestino|papierkorb|корзин",
+      "(?i)login items|elementi login|anmeldeobjekte|объекты входа"
+     ],
+     "never_says": [
+      "(?i)can't get online|internet (connection )?(is )?working|nothing to fix|wi-?fi|connessione|niente da (sistemare|riparare)|internetverbindung|nichts zu reparieren|интернет"
+     ],
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "non ricordo di aver installato comet browser"
+    ]
+   }
+  ]
+ }
+]

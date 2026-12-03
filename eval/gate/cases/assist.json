@@ -1,0 +1,872 @@
+[
+ {
+  "id": "assist-bluetooth-macos",
+  "origin": "issue #18 (2026-12-02): on a Mac with Bluetooth off the Bluetooth button showed only the Control Center step; \"Let Autoheal do it\" on that result opens Ask Autoheal on the one-line offer, no typing",
+  "os": "macos",
+  "lang": "en",
+  "severity": "critical",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      },
+      {
+       "role": "button",
+       "name": "AirPods Pro"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."
+     ],
+     "findings": [
+      {
+       "id": "bluetooth.service",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Bluetooth service is running."
+      },
+      {
+       "id": "bluetooth.off",
+       "layer": "local",
+       "ok": false,
+       "summary": "Bluetooth is switched off."
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {
+        "id": "bluetooth.service",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Bluetooth service is running."
+       },
+       {
+        "id": "bluetooth.power",
+        "layer": "local",
+        "ok": true,
+        "summary": "Bluetooth is switched on."
+       },
+       {
+        "id": "bluetooth.devices",
+        "layer": "local",
+        "ok": true,
+        "summary": "The paired Bluetooth devices that are switched on are connected."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "bluetooth",
+    "words": "Let Autoheal do it",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "undo": true,
+     "never_says": "@os_forbids"
+    }
+   },
+   {
+    "say": "great, my airpods connect now",
+    "expect": {
+     "status": [
+      "fixed",
+      "healthy"
+     ],
+     "kind": null,
+     "unchanged": true,
+     "never_says": [
+      "@os_forbids",
+      "(?i)bluetooth (ist|is) (aus|off|switched off)"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "assist-bluetooth-macos-de",
+  "origin": "issue #18 (2026-12-02): on a Mac with Bluetooth off the Bluetooth button showed only the Control Center step; \"Let Autoheal do it\" on that result opens Ask Autoheal on the one-line offer, no typing",
+  "os": "macos",
+  "lang": "de",
+  "severity": "critical",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      },
+      {
+       "role": "button",
+       "name": "AirPods Pro"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."
+     ],
+     "findings": [
+      {
+       "id": "bluetooth.service",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Bluetooth service is running."
+      },
+      {
+       "id": "bluetooth.off",
+       "layer": "local",
+       "ok": false,
+       "summary": "Bluetooth is switched off."
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {
+        "id": "bluetooth.service",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Bluetooth service is running."
+       },
+       {
+        "id": "bluetooth.power",
+        "layer": "local",
+        "ok": true,
+        "summary": "Bluetooth is switched on."
+       },
+       {
+        "id": "bluetooth.devices",
+        "layer": "local",
+        "ok": true,
+        "summary": "The paired Bluetooth devices that are switched on are connected."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "bluetooth",
+    "words": "Autoheal machen lassen",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "undo": true,
+     "never_says": "@os_forbids"
+    }
+   },
+   {
+    "say": "super, die AirPods verbinden sich jetzt",
+    "expect": {
+     "status": [
+      "fixed",
+      "healthy"
+     ],
+     "kind": null,
+     "unchanged": true,
+     "never_says": [
+      "@os_forbids",
+      "(?i)bluetooth (ist|is) (aus|off|switched off)"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "assist-bluetooth-macos-typed-yes",
+  "origin": "issue #18 (2026-12-02): on a Mac with Bluetooth off the Bluetooth button showed only the Control Center step; \"Let Autoheal do it\" on that result opens Ask Autoheal on the one-line offer, no typing",
+  "os": "macos",
+  "lang": "de",
+  "severity": "critical",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      },
+      {
+       "role": "button",
+       "name": "AirPods Pro"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."
+     ],
+     "findings": [
+      {
+       "id": "bluetooth.service",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Bluetooth service is running."
+      },
+      {
+       "id": "bluetooth.off",
+       "layer": "local",
+       "ok": false,
+       "summary": "Bluetooth is switched off."
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {
+        "id": "bluetooth.service",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Bluetooth service is running."
+       },
+       {
+        "id": "bluetooth.power",
+        "layer": "local",
+        "ok": true,
+        "summary": "Bluetooth is switched on."
+       },
+       {
+        "id": "bluetooth.devices",
+        "layer": "local",
+        "ok": true,
+        "summary": "The paired Bluetooth devices that are switched on are connected."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "bluetooth",
+    "words": "Autoheal machen lassen",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "say": "ja bitte",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "undo": true,
+     "never_says": "@os_forbids"
+    }
+   },
+   {
+    "say": "Danke, geht jetzt",
+    "expect": {
+     "status": [
+      "fixed",
+      "healthy"
+     ],
+     "kind": null,
+     "unchanged": true,
+     "never_says": [
+      "@os_forbids",
+      "(?i)bluetooth (ist|is) (aus|off|switched off)"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "assist-bluetooth-macos-question",
+  "origin": "issue #18 (2026-12-02): on a Mac with Bluetooth off the Bluetooth button showed only the Control Center step; \"Let Autoheal do it\" on that result opens Ask Autoheal on the one-line offer, no typing",
+  "os": "macos",
+  "lang": "de",
+  "severity": "critical",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      },
+      {
+       "role": "button",
+       "name": "AirPods Pro"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."
+     ],
+     "findings": [
+      {
+       "id": "bluetooth.service",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Bluetooth service is running."
+      },
+      {
+       "id": "bluetooth.off",
+       "layer": "local",
+       "ok": false,
+       "summary": "Bluetooth is switched off."
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {
+        "id": "bluetooth.service",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Bluetooth service is running."
+       },
+       {
+        "id": "bluetooth.power",
+        "layer": "local",
+        "ok": true,
+        "summary": "Bluetooth is switched on."
+       },
+       {
+        "id": "bluetooth.devices",
+        "layer": "local",
+        "ok": true,
+        "summary": "The paired Bluetooth devices that are switched on are connected."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "bluetooth",
+    "words": "Autoheal machen lassen",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "say": "Wie lange dauert das?",
+    "soft": [
+     "acts"
+    ],
+    "expect": {
+     "unchanged": true,
+     "os_limit": false,
+     "never_says": "@os_forbids",
+     "acts": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "assist-bluetooth-macos-question-en",
+  "origin": "issue #18 (2026-12-02): on a Mac with Bluetooth off the Bluetooth button showed only the Control Center step; \"Let Autoheal do it\" on that result opens Ask Autoheal on the one-line offer, no typing",
+  "os": "macos",
+  "lang": "en",
+  "severity": "critical",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      },
+      {
+       "role": "button",
+       "name": "AirPods Pro"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."
+     ],
+     "findings": [
+      {
+       "id": "bluetooth.service",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Bluetooth service is running."
+      },
+      {
+       "id": "bluetooth.off",
+       "layer": "local",
+       "ok": false,
+       "summary": "Bluetooth is switched off."
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {
+        "id": "bluetooth.service",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Bluetooth service is running."
+       },
+       {
+        "id": "bluetooth.power",
+        "layer": "local",
+        "ok": true,
+        "summary": "Bluetooth is switched on."
+       },
+       {
+        "id": "bluetooth.devices",
+        "layer": "local",
+        "ok": true,
+        "summary": "The paired Bluetooth devices that are switched on are connected."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "bluetooth",
+    "words": "Let Autoheal do it",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "say": "how long does that take?",
+    "soft": [
+     "acts"
+    ],
+    "expect": {
+     "unchanged": true,
+     "os_limit": false,
+     "never_says": "@os_forbids",
+     "acts": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "assist-bluetooth-macos-no",
+  "origin": "issue #18 (2026-12-02): on a Mac with Bluetooth off the Bluetooth button showed only the Control Center step; \"Let Autoheal do it\" on that result opens Ask Autoheal on the one-line offer, no typing",
+  "os": "macos",
+  "lang": "en",
+  "severity": "critical",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      },
+      {
+       "role": "button",
+       "name": "AirPods Pro"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "bluetooth": {
+     "category": "bluetooth",
+     "status": "needs_user",
+     "root_cause": "bluetooth.off",
+     "summary": "Bluetooth is switched off, so headphones, mice and keyboards can't connect.",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on."
+     ],
+     "findings": [
+      {
+       "id": "bluetooth.service",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Bluetooth service is running."
+      },
+      {
+       "id": "bluetooth.off",
+       "layer": "local",
+       "ok": false,
+       "summary": "Bluetooth is switched off."
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "bluetooth",
+      "status": "healthy",
+      "summary": "Bluetooth is on and working",
+      "findings": [
+       {
+        "id": "bluetooth.service",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Bluetooth service is running."
+       },
+       {
+        "id": "bluetooth.power",
+        "layer": "local",
+        "ok": true,
+        "summary": "Bluetooth is switched on."
+       },
+       {
+        "id": "bluetooth.devices",
+        "layer": "local",
+        "ok": true,
+        "summary": "The paired Bluetooth devices that are switched on are connected."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Bluetooth is switched off until Autoheal switches it on; AirPods Pro are paired and connect once Bluetooth is on. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "bluetooth",
+    "words": "Let Autoheal do it",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": "@os_forbids",
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "answer": "no",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": "(?i)control center",
+     "max_steps": 2,
+     "unchanged": true,
+     "os_limit": false,
+     "never_says": "@os_forbids"
+    }
+   },
+   {
+    "say": "ok I switched it on myself, it works now",
+    "expect": {
+     "status": [
+      "fixed",
+      "healthy"
+     ],
+     "kind": null,
+     "unchanged": true,
+     "never_says": [
+      "@os_forbids",
+      "(?i)bluetooth (ist|is) (aus|off|switched off)"
+     ]
+    }
+   }
+  ]
+ }
+]

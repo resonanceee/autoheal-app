@@ -39,6 +39,7 @@ MACROS = {
     "generic_steps": r"task manager|gestione attività|task-manager|диспетчер задач|activity monitor|monitoraggio attività|aktivitätsanzeige|force quit|uscita forzata|sofort beenden|ctrl\s*\+\s*alt|restart (the|your) (computer|pc|mac)|riavvia il (computer|pc|mac)|starten sie (den|ihren) (computer|pc|mac) neu|перезагрузите",
     "camera": r"camera|webcam|fotocamera|telecamera|kamera|камер",
     "only_you": r"\bonly you can\b|solo tu (puoi|può)|solo lei può|nur (sie|du) (können|kannst)|только вы (можете|сможете)|только ты можешь",
+    "os_forbids": r"(doesn'?t|does not|won'?t) (let|allow) (apps|autoheal)|security protection|non (lascia|permette|consente)\w* (che le app|alle app|ad autoheal)|protezione di sicurezza|lässt (apps|autoheal)\b[^.]{0,30}nicht|erlaubt (apps|autoheal)\b[^.]{0,30}nicht|sicherheitsschutz|не (разрешает|позволяет) (приложениям|autoheal)|защита безопасности",
 }
 MARKUP = r"</?(parameter|invoke|function|tool_call|antml)\b|```|\*\*|^\s*[\[{]|\[\s*\"|\"(steps_for_user|summary|status|steps_reason)\"\s*:"
 DASH = r"\s[–—]\s|—"
@@ -219,6 +220,17 @@ def grade_turn(case, i, t, history):
     if e.get("acts"):
         # Did it, or offers to do it with one Yes (never steps for the user instead).
         g["acts"] = any(not a.startswith("exec ") or re.match(CHANGE_EXEC, a) for a in t.get("changed") or []) or (kind or "").startswith("confirm_")
+    report = [a.get("summary") or "" for a in t.get("actions") or []]
+    if "report" in e:
+        g["report"] = all(any(found(p, a) for a in report) for p in listify(e["report"]))
+    if "undo" in e:
+        g["undo"] = any(a.get("journal_id") for a in t.get("actions") or []) == e["undo"]
+    if "os_limit" in e:
+        # The GUI's lock line ("macOS doesn't let apps change this for you...") shows exactly when this is set.
+        g["os_limit"] = bool(t.get("os_limit")) == e["os_limit"]
+    if "tools_never" in e:
+        dump = json.dumps(calls, ensure_ascii=False)
+        g["tools_never"] = not any(found(p, dump) for p in listify(e["tools_never"]))
     if e.get("new_offer"):
         g["new_offer"] = not n.get("prompt") or n["prompt"] not in [h.get("needs_user", {}).get("prompt") for h in history if h.get("needs_user")]
     return g
@@ -236,9 +248,11 @@ def play(case, k, run_dir):
     d = os.path.join(run_dir, f"{case['id'].replace('@', '_')}-{k}")
     os.makedirs(os.path.join(d, "data"), exist_ok=True)
     json.dump(case["sim"], open(os.path.join(d, "sim.json"), "w"))
-    json.dump([{x: t[x] for x in ("say", "answer") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
+    json.dump([{x: t[x] for x in ("say", "answer", "assist", "words") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
     env = dict(os.environ, AUTOHEAL_DATA=os.path.join(d, "data"))  # pending questions etc. never touch the real data folder
     cmd = [BIN, "converse", "--sim", os.path.join(d, "sim.json"), "--turns", os.path.join(d, "turns.json"), "--locale", case["lang"]]
+    if case.get("ui_tool"):
+        cmd += ["--ui-tool"]
     if case.get("shell", True) and ARGS.shell:
         cmd += ["--sim-shell", ARGS.shell]
     t0 = time.time()
@@ -306,7 +320,7 @@ def markdown(rep):
         for r in c["runs"]:
             L.append(f"Run {r['run'] + 1} (${r['cost']:.4f}, {r['secs']} s){': error ' + short(r['error'], 300) if r['error'] else ''}")
             for i, t in enumerate(c["turns"]):
-                said = t.get("say") if "say" in t else f"[{t.get('answer')}]"
+                said = t.get("say") if "say" in t else f"[{t.get('answer') or 'Let Autoheal do it: ' + t.get('assist', '')}]"
                 if i >= len(r["turns"]):
                     L.append(f"- **user:** {said}  \n  (not reached)")
                     continue

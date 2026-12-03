@@ -2,8 +2,9 @@
 //! launchd), and the controller and paired devices as bluetoothd reports them (`system_profiler -json
 //! SPBluetoothDataType`: controller_properties.controller_state "attrib_on"/"attrib_off", device_connected /
 //! device_not_connected; keys checked on macOS 26.7, undocumented by Apple).
-//! Switching Bluetooth on is left to the user: Bluetooth is behind the user's privacy permission and Apple gives a
-//! root service no way to switch it (no blueutil either). A daemon that stopped answering is restarted (root).
+//! Apple gives a root service no way to switch Bluetooth on (no blueutil either): the assistant offers to switch it in
+//! System Settings through the GUI when it can (`agent::bluetooth_rule`), else it is the user's step. A daemon that
+//! stopped answering is restarted (root).
 
 use super::{Ctx, read, run};
 use crate::engine::{Fix, FixOutcome, Probe};

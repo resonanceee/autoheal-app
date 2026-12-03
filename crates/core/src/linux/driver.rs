@@ -413,7 +413,7 @@ fn load_module(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
         }
         if !crate::approved(c.answers.get(KIND), KIND, &prompt) {
             crate::ask(KIND, &prompt);
-            return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+            return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
         }
     }
     // Only reached when it wasn't loaded: rmmod (this module only, not its dependencies) puts the old state back.

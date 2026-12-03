@@ -3,6 +3,7 @@
 //! offline filter and an LLM judge.
 
 pub mod agent;
+pub mod appinfo;
 pub mod claims;
 pub mod convo;
 pub mod judge;
@@ -13,6 +14,7 @@ pub mod psfilter;
 pub mod repair;
 pub mod shfilter;
 pub mod sim;
+pub mod ui;
 pub mod updates;
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -225,8 +227,10 @@ pub fn tool_step(name: &str) -> &'static str {
         "system_file_repair" => "Repairing Windows system files (this can take up to an hour)",
         "close_app" => "Closing the app",
         "app_media_access" => "Letting the app use the microphone or camera",
+        "app_info" => "Looking the app up on this computer",
         "check_updates" => "Checking for updates",
         "start_updates" => "Starting the updates",
+        "ui" => "Changing the setting for you",
         _ => "Working on the problem",
     }
 }
@@ -296,7 +300,7 @@ pub const ONE_SHOT: &[(&str, &str)] = &[
     ("resync_clock", "Start the Windows Time service, resync the clock with internet time, and set it from the internet if it is still off by more than 2 minutes. Wrong clocks break secure websites and sign-ins."),
     ("camera_on", "Switch the camera on: turn on the Windows camera privacy switches that are off (as the signed-in user) and switch a camera that is off in Device Manager back on. Says when nothing was off. Undoable."),
     ("fix_rotation", "Turn the built-in screen back to its normal orientation when its picture is sideways or upside down (only while it is the one display in use). Undoable."),
-    ("reset_accessibility_toggle", "Switch off Sticky Keys, Filter Keys, Toggle Keys, Mouse Keys, high contrast, Narrator or Magnifier when on. Ones that went on recently are switched off directly; for older ones the user must confirm first (then the run ends with that question). Undoable."),
+    ("reset_accessibility_toggle", "Switch off Sticky Keys, Filter Keys, Toggle Keys, Mouse Keys, high contrast, Narrator or Magnifier when on. Ones that went on recently are switched off directly; for older ones the user must confirm first (then the run ends with that question). Undoable. Only for those helpers: never for other display or accessibility settings (transparency, animations, colors, text size)."),
     ("reset_battery_driver", "Restart the battery's driver (remove the Microsoft ACPI-Compliant Control Method Battery device and let Windows find it again): the one software repair for a battery that isn't detected, shows a stuck percentage or doesn't charge while plugged in. Only while the charger is plugged in. Undoable."),
     ("bluetooth_on", "Switch the computer's Bluetooth on (the Bluetooth switch in Settings and quick settings) when it is off, also while airplane mode stays on. Says when Bluetooth is already on or has no switch (then check its adapter and service with run_rules bluetooth). Undoable."),
     ("choose_default_printer", "For \"I want to print to the other printer\": ask the user which installed printer documents should go to (the run ends with that question, listing the printers); their answer makes it their default printer and stops Windows from changing it by itself. Says when only one printer is set up. Undoable."),

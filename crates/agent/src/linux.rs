@@ -28,6 +28,8 @@ pub struct LinuxMachine<'p> {
     pub findings: Vec<Finding>,
     /// Plain-language progress for the GUI (never commands).
     pub progress: Option<Progress<'p>>,
+    /// The GUI that asked, for the `ui` tool; Linux has no accessibility layer yet, so it stays unused.
+    pub ui: Option<crate::ui::Bridge<'p>>,
     /// Rules runs of other categories keep their own journals; `rollback` undoes those too.
     sub_runs: Vec<String>,
 }
@@ -45,7 +47,7 @@ impl LinuxMachine<'_> {
         linux::secure_data_dir()?;
         let run_id = autoheal_core::new_run_id();
         let journal = Journal::new(&run_id, Some(autoheal_core::data_dir().join("journal")));
-        Ok(LinuxMachine { run_id, journal, ctx: Ctx::new(iface.clone(), HashMap::new()), iface, actions: vec![], findings: vec![], progress: None, sub_runs: vec![] })
+        Ok(LinuxMachine { run_id, journal, ctx: Ctx::new(iface.clone(), HashMap::new()), iface, actions: vec![], findings: vec![], progress: None, ui: None, sub_runs: vec![] })
     }
 
     fn say(&mut self, step: &str) {
@@ -392,6 +394,22 @@ impl Machine for LinuxMachine<'_> {
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
                 }
                 r
+            }
+            // Packages read as root, the default browser as the console user (`appinfo::linux_facts`).
+            "app_info" => {
+                let s = self.ctx.session();
+                crate::appinfo::app_info(args, &mut |a: &[String]| match (a[0].as_str(), a.get(1)) {
+                    ("@app-info", Some(n)) => {
+                        let home = s.as_ref().map_or(String::new(), |s| s.home.clone());
+                        let mut root = |c: &[&str]| run_checked(&c.iter().map(|x| x.to_string()).collect::<Vec<_>>(), Duration::from_secs(20));
+                        let mut user = |c: &[&str]| match &s {
+                            Some(s) => run_checked(&s.argv(c, 15, true), Duration::from_secs(20)),
+                            None => Err("nobody is signed in".into()),
+                        };
+                        Ok(crate::appinfo::linux_facts(n, &home, &mut root, &mut user).to_string())
+                    }
+                    _ => Err(a[0].clone()),
+                })
             }
             "app_media_access" => {
                 if args["agreed"] == true {

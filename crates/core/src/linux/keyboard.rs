@@ -137,7 +137,7 @@ fn reset(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     let question = format!("{} {prompt}", s.uid);
     if !crate::approved(c.answers.get(KIND), KIND, &question) {
         crate::ask(KIND, &question);
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     let keys: Vec<(&str, &str, &str, &str)> = on.iter().map(|(sc, k, _)| (sc.as_str(), k.as_str(), "true", "false")).collect();
     match session::set_gsettings(c, j, &s, "reset_accessibility_toggle", &keys) {

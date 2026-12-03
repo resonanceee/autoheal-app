@@ -18,6 +18,8 @@ export const en = {
     pointer: { label: "Trackpad or mouse", hint: "The pointer won't move", working: "Fixing your trackpad or mouse", fixed: "The trackpad is working again", stuck: "Pointer still not moving?" },
     bluetooth: { label: "Bluetooth", hint: "Headphones or speaker won't connect", working: "Fixing Bluetooth", fixed: "Bluetooth is working again", stuck: "Still can't connect a device?" },
     freeform: { label: "Your problem", hint: "", working: "Looking into your problem", fixed: "Fixed", stuck: "Still not working?" },
+    // An answer about what an app is (Ask Autoheal): no checks ran.
+    info: { label: "About an app", hint: "", working: "Looking it up", fixed: "Done", stuck: "Still not sure?" },
     // Not main rows: shown when a background check flags them, or reached through Ask Autoheal.
     battery: { label: "Battery", hint: "Battery or charging", working: "Checking your battery", fixed: "The battery is working again", stuck: "Battery still runs out fast?" },
     camera: { label: "Camera", hint: "", working: "Fixing your camera", fixed: "The camera is working again", stuck: "Camera still not working?" },
@@ -264,6 +266,9 @@ export const en = {
       recycle_bin: (w: string) => `Recycle Bin · deleted ${w}`,
       file_history: (w: string) => `File History · ${w}`,
       dropbox_cache: (w: string) => `Dropbox · ${w}`,
+      trash: (w: string) => `Trash · deleted ${w}`,
+      time_machine: (w: string) => `Time Machine · ${w}`,
+      snapshot: (w: string) => `Snapshot · ${w}`,
     },
     restore: "Restore",
     restoring: "Restoring…",
@@ -314,6 +319,35 @@ export const en = {
     googleOpen: "Open Google Drive Trash",
     dropbox: "Dropbox keeps deleted files for at least 30 days.",
     dropboxOpen: "Open Dropbox deleted files",
+    // macOS and Linux, when nothing was found.
+    macNone: "Once a file is gone from the Trash, the Mac's SSD clears its space within minutes, so getting it back is very unlikely.",
+    linuxNone: "Once a file is gone from the Trash, Autoheal can't get it back.",
+    icloud: "iCloud Drive keeps deleted files in Recently Deleted on iCloud.com for 30 days.",
+    icloudOpen: "Open iCloud Drive",
+    tmUnreachable: "Connect your Time Machine disk, then search again.",
+    tmNext: "For next time: turn on Time Machine",
+    tmOpen: "Turn on Time Machine",
+    tmAsk: "Open Time Machine settings? You'll need an external drive.",
+    tmFailed: "Time Machine settings couldn't be opened.",
+    // macOS: the service needs Full Disk Access to see the Trash, Time Machine, Desktop and Documents.
+    fdaTitle: "Allow Full Disk Access",
+    fdaWhy: "So Autoheal can search the Trash, Time Machine and your folders.",
+    // Guide.svelte with fdascene.ts; `fdaOldSteps`: System Preferences (10.15 to 12).
+    fdaSteps: [
+      "Click “Open Full Disk Access”.",
+      "Drag “autoheal” from Finder into the list.",
+      "Confirm with your password or Touch ID if asked.",
+      "Check that its {ui:switch} switch is on.",
+    ],
+    fdaOldSteps: [
+      "Click “Open Full Disk Access”.",
+      "Click the {ui:lock} lock and enter your password.",
+      "Drag “autoheal” from Finder into the list.",
+      "Check that its {ui:checkbox} box is ticked.",
+    ],
+    fdaOpen: "Open Full Disk Access",
+    // The chat offered to look for a deleted file and the user said no.
+    chatNo: "OK. “Recover a deleted file” is under “Fix a problem” whenever you need it.",
   },
 
   historyTitle: "History",
@@ -347,6 +381,10 @@ export const en = {
   download: "Download",
   inviteTitle: "Enter your invite code",
   inviteError: { empty: "Type your invite code first.", invalid_code: "Unknown code.", code_disabled: "This code no longer works.", code_full: "This code is used up.", unreachable: "Can't reach Autoheal right now." },
+  // A check's result whose steps Ask Autoheal does itself here (`assist`): one line and its button; the button's
+  // words are also the user's first message in the chat.
+  assistNote: "Autoheal can do this for you.",
+  assistDo: "Let Autoheal do it",
   // A flagged row's ×: a possible problem is dismissed for good (Settings lists it), a true one hidden for now.
   hideLabel: (title: string, forGood: boolean) => `${forGood ? "Dismiss" : "Hide for now"}: ${title}`,
   hidden: (forGood: boolean): string => (forGood ? "Dismissed. It won't show again." : "Hidden for now."),
@@ -358,6 +396,36 @@ export const en = {
 
   /** macOS, installed from the DMG: the app sets up its helper itself (HelperSetup.svelte); `prompt*` show in macOS's
    *  password dialog. */
+  // The Accessibility permission guide (A11yGuide.svelte), shown before Autoheal operates System Settings. `steps`:
+  // System Settings (macOS 13+); `oldSteps`: System Preferences (10.15 to 12). `mac`: macOS's own labels in this
+  // language, as Apple's support pages have them, for the drawing (`securityPrivacy`: 10.15 and 11; `securityPrivacy12`:
+  // 12, renamed in German).
+  a11y: {
+    title: "One permission first",
+    why: "So Autoheal can change settings for you. You can turn it off anytime.",
+    steps: [
+      "Click “Open Settings”.",
+      "Find Autoheal in the list. If it's missing, click {ui:add} + and choose Autoheal in Applications.",
+      "Turn its {ui:switch} switch on.",
+      "Confirm with your password or Touch ID if asked.",
+      "Come back here: Autoheal notices by itself.",
+    ],
+    oldSteps: [
+      "Click “Open Settings”.",
+      "Click the {ui:lock} lock at the bottom left and enter your password.",
+      "Find Autoheal in the list. If it's missing, click {ui:add} + and choose Autoheal in Applications.",
+      "Tick the {ui:checkbox} box next to Autoheal.",
+      "Come back here: Autoheal notices by itself.",
+    ],
+    open: "Open Settings",
+    didIt: "I did it",
+    notNow: "Not now",
+    checking: "Checking…",
+    restartWhy: "Some macOS versions only apply this after Autoheal restarts.",
+    restart: "Restart Autoheal",
+    mac: { settings: "System Settings", privacySecurity: "Privacy & Security", accessibility: "Accessibility", fullDiskAccess: "Full Disk Access", prefs: "System Preferences", securityPrivacy: "Security & Privacy", securityPrivacy12: "Security & Privacy",privacyTab: "Privacy" },
+  },
+
   setup: {
     title: "Set up Autoheal",
     missing: "Autoheal needs to set up its helper. macOS will ask for your password.",

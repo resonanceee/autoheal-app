@@ -424,7 +424,7 @@ fn connect_wifi(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     let Some(net) = nets.iter().find(|n| n.ssid == ssid && !n.profile.is_empty()).or_else(|| nets.iter().find(|n| n.ssid == ssid)).cloned().or(guess) else {
         return Failed(format!("The WiFi network \"{ssid}\" is not in range."));
     };
-    let ask = |prompt: String| NeedsUser(crate::NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some(ssid.clone()), prompt });
+    let ask = |prompt: String| NeedsUser(crate::NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some(ssid.clone()), query: None, prompt });
     let first_ask = format!("Type the WiFi password for \"{ssid}\". It is often printed on a sticker on the router.");
     let password = c.answers.get("wifi_password").cloned();
 

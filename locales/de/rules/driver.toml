@@ -43,3 +43,10 @@ steps = [
     "Starten Sie den Computer neu.",
     "Wenn Bild oder Ton immer noch nicht stimmen, suchen Sie auf der Support-Website des Computerherstellers nach dem Treiber für das Gerät.",
 ]
+
+[rule."driver.disabled"]
+title = "Ein Gerät ist ausgeschaltet"
+ask = "Das Gerät {name} ist im Geräte-Manager deaktiviert. Einschalten?"
+problem = "Das Gerät {name} ist im Geräte-Manager deaktiviert."
+fixed = "Ich habe das Gerät {name} wieder eingeschaltet."
+resolved = "Das Gerät {name} war deaktiviert · wieder eingeschaltet"

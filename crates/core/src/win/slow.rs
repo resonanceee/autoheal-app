@@ -17,6 +17,7 @@ pub const PROBES: &[Probe<Ctx>] = &[
     Probe { name: "memory", description: "Checking free memory", run: memory },
     Probe { name: "cpu", description: "Checking for a program that keeps the processor busy", run: cpu },
     Probe { name: "power_plan", description: "Checking the power settings don't slow the computer down", run: power },
+    Probe { name: "graphics_card", description: "Checking the graphics card is switched on", run: graphics_card },
 ];
 
 /// Quick check: disk (without the Recycle Bin's size, which only the fix needs and can take seconds to add up) and
@@ -38,6 +39,7 @@ pub const FIXES: &[Fix<Ctx>] = &[
     Fix { name: "close_app", description: "Close a program that uses most of the memory, after the user says yes", run: close_app },
     Fix { name: "balanced_power_plan", description: "Switch from the Power saver plan to the Balanced plan", run: balanced_power_plan },
     Fix { name: "full_cpu_speed", description: "Let the processor run at full speed again (maximum processor state 100%)", run: full_cpu_speed },
+    Fix { name: "enable_device", description: "Switch the graphics card back on in Device Manager (undoable)", run: super::driver::enable_device },
     Fix { name: "defender_cpu_limit", description: "Let Microsoft Defender's scans use less of the processor and run when the computer is idle, after the user says yes", run: defender_cpu_limit },
 ];
 
@@ -266,6 +268,20 @@ fn power(c: &mut Ctx) -> Vec<Finding> {
     }
 }
 
+/// A graphics card of its own switched off in Device Manager (often on purpose, for battery life): games and 3D apps
+/// run on the processor's slower built-in graphics. Last: only the cause when nothing else slows the computer.
+fn graphics_card(c: &mut Ctx) -> Vec<Finding> {
+    let off: Vec<_> = crate::winlogic::disabled(&super::driver::read_devices(false)).into_iter().filter(crate::winlogic::discrete_gpu).collect();
+    match super::driver::switched_off(&off) {
+        Some(ev) => {
+            c.bad = ev.clone();
+            let name = ev["name"].as_str().unwrap_or("").to_string();
+            vec![Finding::bad("slow.gpu_off", Layer::Local, &format!("{name} is switched off in Device Manager."), ev)]
+        }
+        None => vec![Finding::ok("slow.gpu", Layer::Local, "No graphics card is switched off.", json!({}))],
+    }
+}
+
 pub(crate) fn record(j: &mut Journal, fix: &str, undo: Undo) -> Result<(), FixOutcome> {
     j.record(fix, undo).map(|_| ()).map_err(|e| Failed(format!("Could not save the undo record, so nothing was changed ({e}).")))
 }
@@ -308,7 +324,7 @@ fn empty_recycle_bin(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(KIND), KIND, &format!("{sid} {prompt}")) {
         crate::ask(KIND, &format!("{sid} {prompt}"));
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     empty_bin(&sid, bin)
 }
@@ -360,7 +376,7 @@ fn close_app(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(KIND), KIND, &question) {
         crate::ask(KIND, &question);
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     // Nothing to journal: a closed program can't be reopened in the state it was; the user agreed to that.
     match on_process(c, "Stop-Process -Id $p.Id -Force").map(|s| ps(&s)) {
@@ -418,7 +434,7 @@ fn defender_cpu_limit(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(DEFENDER_KIND), DEFENDER_KIND, prompt) {
         crate::ask(DEFENDER_KIND, prompt);
-        return NeedsUser(NeedsUser { kind: DEFENDER_KIND.into(), options: vec![], ssid: None, prompt: prompt.into() });
+        return NeedsUser(NeedsUser { kind: DEFENDER_KIND.into(), options: vec![], ssid: None, query: None, prompt: prompt.into() });
     }
     let Ok(p) = ps_json("$p = Get-MpPreference; @{load=[int]$p.ScanAvgCPULoadFactor; idle=[bool]$p.ScanOnlyIfIdleEnabled; low=[bool]$p.EnableLowCpuPriority}") else {
         return Failed("Could not read Microsoft Defender's settings.".into());

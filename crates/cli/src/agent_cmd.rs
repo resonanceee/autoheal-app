@@ -155,6 +155,10 @@ pub struct ConverseArgs {
     /// Model that plays the console for scripts the scenario has no canned output for.
     #[arg(long)]
     sim_shell: Option<String>,
+    /// The device is in the ui tool's A/B group (the proxy's `ui_tool`): the assistant may operate the scenario's
+    /// windows (`ui`) through the real driver, as the GUI does.
+    #[arg(long)]
+    ui_tool: bool,
 }
 
 /// The question the last reply asked with chips (confirm_* Yes/No, or options), as the GUI answers it.
@@ -181,13 +185,17 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
     let shell = a.sim_shell.clone().map(|model| -> autoheal_agent::sim::Shell { Box::new(move |sys: &str, script: &str| sim_shell(pr, &model, sys, script)) });
     let mut m = autoheal_agent::sim::Sim::new(s, shell);
     let mut cfg = Config::default();
+    // As the service: the tool only in the A/B group and with a GUI that can operate apps (here the scenario's windows).
+    m.ui_on = a.ui_tool && !m.s.ui.is_empty();
+    cfg.ui_tool = m.ui_on;
     if let Some(l) = &a.locale {
         cfg.locale = autoheal_core::i18n::locale(l);
     }
     let (mut c, mut asked, mut out, mut cost, mut error) = (Convo::default(), None::<Asked>, vec![], 0.0, None);
     for (i, t) in turns.iter().enumerate() {
-        let (before, shell_before) = (m.actions.len(), m.shell_cost);
-        // "Do it yourself" typed while the offer waits: the yes to it, as the service takes it (`convo::typed_yes`).
+        let (before, shell_before, ui_before) = (m.actions.len(), m.shell_cost, m.ui_report.len());
+        // "Do it yourself" typed while the offer waits, "now it works" while "does it work now?" does: the yes to it,
+        // as the service takes it (`convo::typed_yes`).
         let typed = t["say"].as_str().map(str::trim).filter(|s| asked.is_some() && convo::typed_yes(Some(&c), s).is_some());
         let (o, words, text) = if let Some(ans) = t["answer"].as_str().or(typed.map(|_| "yes")) {
             let Some(q) = asked.take() else {
@@ -201,6 +209,18 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                 agent::ACTION_OFFER => Some(agent::answer_action(&mut m, kept.filter(|_| yes), &q.category)),
                 agent::WORKS_OFFER => Some(agent::answer_works(&mut m, kept, yes, &q.category)),
                 agent::PRINTER_OFFER | agent::PRINTER_CHOICE => Some(agent::answer_printer_mode(&mut m, agent::printer_pick(&q.kind, kept, ans).as_ref())),
+                // "Bluetooth is switched off. Switch it on?": the GUI switches it on, no model.
+                autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["bluetooth"].is_string()) => Some(autoheal_agent::ui::bluetooth_answer(&mut m, yes)),
+                // "Turn on Signal for you?": the GUI does that one switch, no model.
+                autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["grant"].is_object()) => Some(autoheal_agent::media::grant_answer(&mut m, yes, &kept.expect("checked")["grant"], &q.category)),
+                // "May Autoheal take control…?": the assistant goes on with the same task (a no: it gives the steps).
+                autoheal_agent::ui::UI_OFFER => {
+                    let mut cf = cfg.clone();
+                    cf.ui_granted = Some(yes && kept.is_some());
+                    cf.ui_offer = kept.cloned();
+                    cf.earlier = Some(c.clone());
+                    Some(agent::run(&p, &mut m, &cf, &q.text, None))
+                }
                 "confirm_data_loss" if yes => {
                     let mut cf = cfg.clone();
                     cf.confirmed = Some(q.prompt.clone());
@@ -217,12 +237,24 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                 // category that asked run again with the answer; the scenario's `rules_by_category` is what they do.
                 None => {
                     let cat = if q.kind == autoheal_core::health::KIND { autoheal_core::health::CATEGORY } else { q.category.as_str() };
-                    (Err(m.run_rules(cat, yes)), words, q.text)
+                    (Err(m.answer_rules(cat, yes)), words, q.text)
                 }
             }
+        } else if let Some(cat) = t["assist"].as_str() {
+            // "Let Autoheal do it" on that category's result, as the service starts it: the button's rules run, then
+            // Autoheal's own offer for what they found (`agent::assist`), no model; `words`: the button as the GUI says it.
+            asked = None;
+            let r = m.run_rules(cat, true);
+            let Some(o) = agent::assist(&m, &r) else {
+                error = Some(format!("turn {}: no \"Let Autoheal do it\" on that result", i + 1));
+                break;
+            };
+            c.push(Turn::new(&format!("(The user pressed the {cat} button.)"), &r));
+            let words = t["words"].as_str().unwrap_or("Let Autoheal do it").to_string();
+            (Ok(o), words.clone(), words)
         } else {
             let Some(text) = t["say"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-                error = Some(format!("turn {}: needs \"say\" or \"answer\"", i + 1));
+                error = Some(format!("turn {}: needs \"say\", \"answer\" or \"assist\"", i + 1));
                 break;
             };
             asked = None;
@@ -234,6 +266,12 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             Ok(o) => chat_result(o, i),
             Err(r) => r.clone(),
         };
+        // What the ui tool changed, as the report lists it (the service's `ui::record`), with whether Undo can.
+        for u in &m.ui_report[ui_before..] {
+            if let Some(a) = v["actions"].as_array_mut() {
+                a.push(json!({"fix": "ui", "status": "applied", "journal_id": if u["undo"] == true { json!(format!("sim-ui#{}", a.len())) } else { Value::Null }, "summary": u["summary"]}));
+            }
+        }
         autoheal_core::fit_json(&mut v);
         let o = o.ok();
         // The offer kept with the question stays out of the chat result (the service keeps it, the GUI never sees it).
@@ -253,7 +291,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
         let (v, need) = (&shown["v"], Some(shown["need"].clone()).filter(|n| !n.is_null()));
         out.push(json!({
             "turn": i + 1, "user": t, "said": words, "status": v["status"], "category": v["category"], "summary": v["summary"], "details": v["details"],
-            "steps_for_user": v["steps_for_user"], "tips": v["tips"], "steps_reason": v["steps_reason"], "needs_user": need,
+            "steps_for_user": v["steps_for_user"], "tips": v["tips"], "steps_reason": v["steps_reason"], "os_limit": v["os_limit"] == true, "needs_user": need, "actions": v["actions"],
             "language": o.as_ref().map(|o| o.language.clone()), "escalated": o.as_ref().map(|o| o.escalated), "stopped": o.as_ref().and_then(|o| o.stopped.clone()),
             "cost": turn_cost, "tools": tools, "changed": m.actions[before..], "trace": o.as_ref().map(|o| o.trace.clone()),
         }));
@@ -271,6 +309,10 @@ fn chat_result(o: &agent::Outcome, i: usize) -> Value {
     }
     let mut v = json!({"run_id": format!("sim-{}", i + 1), "category": o.category, "status": status, "summary": o.summary, "root_cause": o.root_cause, "findings": [], "actions": actions,
         "needs_user": need, "steps_for_user": o.steps_for_user, "tips": o.tips, "os_limit": o.os_limit, "details": o.details, "steps_reason": o.steps_reason});
+    // What the yes did, as the service adds it (`service::applied`): the conversation never offers it again.
+    if !o.applied.is_empty() {
+        v["applied"] = json!(o.applied);
+    }
     // Fitted without the scenario's findings (canned ones may lack fields a Report needs); the conversation keeps them.
     autoheal_core::fit_json(&mut v);
     v["findings"] = o.rules["findings"].as_array().map_or(json!([]), |f| json!(f));

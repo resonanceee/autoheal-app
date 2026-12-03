@@ -63,7 +63,14 @@ export const uiIcons: Record<string, string> = {
   store: "M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2",
   recycle_bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   restore: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4",
+  // The + under a System Settings list (Full Disk Access).
+  plus: icons.plus,
 };
+// Accessibility guide: a switch with its knob on the right, a ticked box, the list's + button, the old prefs' lock.
+uiIcons.switch = "M7 7h10a5 5 0 0 1 0 10H7a5 5 0 0 1 0-10zM17 9.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 0 1 0-5z";
+uiIcons.checkbox = "M5 5h14v14H5zM8.5 12l2.5 2.5 4.5-5";
+uiIcons.add = "M4 4h16v16H4zM12 8v8M8 12h8";
+uiIcons.lock = icons.lock;
 // GNOME's top-right system menu is the same network + volume (+ battery) group.
 uiIcons.system_menu = uiIcons.quick_settings;
 export const iconFor = (category: string): IconName => (Object.hasOwn(icons, category) ? (category as IconName) : "wrench");

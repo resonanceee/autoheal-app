@@ -223,7 +223,7 @@ fn reset(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
         }
         if !crate::approved(c.answers.get(KIND), KIND, &question) {
             crate::ask(KIND, &question);
-            return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, prompt });
+            return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
         }
     }
     let ids: Vec<String> = on.iter().map(|f| f.id.clone()).collect();

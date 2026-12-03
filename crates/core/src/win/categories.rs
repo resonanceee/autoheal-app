@@ -73,8 +73,9 @@ pub fn auto_fix(category: &str, root_cause: &str) -> Option<crate::Report> {
 
 /// Hardware many computers simply don't have (a desktop has no touchpad or battery, a PC may have no microphone): never flagged
 /// by the quick check. A very low brightness is often a choice (0% is still readable on many laptop panels), so it is fixed
-/// only when the user asks, unless they opt in to automatic brightening.
-const NOT_FLAGGED: &[&str] = &["pointer.no_touchpad", "bluetooth.no_adapter", "camera.missing", "audio.no_speaker", "audio.no_mic", "battery.none", "display.too_dark", "slow.power_saver", "battery.saver_always"];
+/// only when the user asks, unless they opt in to automatic brightening. A device switched off in Device Manager is
+/// usually the user's choice: the health sweep names a graphics card switched off, a click on Driver any device.
+const NOT_FLAGGED: &[&str] = &["pointer.no_touchpad", "bluetooth.no_adapter", "camera.missing", "audio.no_speaker", "audio.no_mic", "battery.none", "display.too_dark", "slow.power_saver", "battery.saver_always", "driver.disabled"];
 
 /// Quick check of one rules category (crate::quick::quick_check): the category's quick parts (read-only, no fix, no
 /// question, nothing saved, no helper in the user's session), from the round's prefetch when there is a fresh one,

@@ -200,7 +200,7 @@ fn set_autoconnect(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
 }
 
 fn ask(ssid: &str) -> FixOutcome {
-    NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some(ssid.into()), prompt: format!("Type the WiFi password for {ssid}") })
+    NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some(ssid.into()), query: None, prompt: format!("Type the WiFi password for {ssid}") })
 }
 
 /// Activates `conn` with the WiFi key in a 0600 passwd-file (nmcli(1) `connection up ... passwd-file`),

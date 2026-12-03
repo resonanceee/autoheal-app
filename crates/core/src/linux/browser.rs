@@ -191,11 +191,11 @@ fn close(c: &mut Ctx, s: &Session, open: &[String], pids: &[u32], targets: &[Pro
         }
         if !wait_free(c, targets, 10) {
             crate::ask(FORCE, &q_force);
-            return Err(NeedsUser(NeedsUser { kind: FORCE.into(), options: vec![], ssid: None, prompt: force }));
+            return Err(NeedsUser(NeedsUser { kind: FORCE.into(), options: vec![], ssid: None, query: None, prompt: force }));
         }
     } else {
         crate::ask(CLOSE, &q_close);
-        return Err(NeedsUser(NeedsUser { kind: CLOSE.into(), options: vec![], ssid: None, prompt: ask }));
+        return Err(NeedsUser(NeedsUser { kind: CLOSE.into(), options: vec![], ssid: None, query: None, prompt: ask }));
     }
     if wait_free(c, targets, 8) { Ok(true) } else { Err(Failed(format!("{list} is still running, so nothing was changed."))) }
 }

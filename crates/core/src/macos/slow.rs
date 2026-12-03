@@ -282,6 +282,7 @@ fn empty_trash(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
         return NeedsUser(NeedsUser {
             kind: "confirm_empty_trash".into(),
             ssid: None,
+            query: None,
             options: vec![],
             prompt: format!("The Trash holds {} of deleted files. Empty it to make room? Those files will be gone for good.", gb(bin)),
         });
@@ -328,6 +329,7 @@ fn close_app(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
         return NeedsUser(NeedsUser {
             kind: "confirm_close_app".into(),
             ssid: None,
+            query: None,
             options: vec![],
             prompt: format!("\"{}\" is using most of the Mac's memory. Quit it? Anything not saved in it will be lost.", p.name),
         });

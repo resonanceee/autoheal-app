@@ -403,11 +403,15 @@ const INTERNAL: &[&str] = &[
     "You replied without calling",
     "Not run: it is time",
     "Not run: the user asked",
+    "Not run: this tool does not do",
     "PREFERENCE is valid",
     "FAULT is valid",
     "GO_AHEAD is valid",
     "SMALL_TALK is valid",
     "ACTION is valid",
+    "DELETED is valid",
+    "CLEANUP is valid",
+    "NAMED is valid",
     "WHICH is valid",
     "PLACES is valid",
     "DEFAULT_WISH is valid",
@@ -502,6 +506,7 @@ const INTERNAL: &[&str] = &[
     "The tool's arguments, when",
     "{key} is a repair, not an offer",
     "{key} is not a tool Autoheal can offer",
+    "{key} is for {0} problems",
     "Autoheal never restarts that service",
     "There is no service",
     "{name} is not installed",
@@ -523,6 +528,15 @@ const INTERNAL: &[&str] = &[
     "No open app called",
     "Autoheal does not close itself",
     "Autoheal could not see the open apps",
+    // ui.rs and service.rs: the ui tool's spec and its replies to the model
+    "Operate {0} for the user",
+    "System Settings pane id",
+    "Start with op open",
+    "The step limit of",
+    "The time for operating Settings",
+    "The user said no to Autoheal operating",
+    "Change the setting Autoheal offered",
+    "Autoheal's window",
     // agent media.rs: app_media_access's spec, regex checks and replies only the model reads
     "BUNDLE_ID is valid",
     "CAMERA is valid",
@@ -535,6 +549,9 @@ const INTERNAL: &[&str] = &[
     // agent.rs: the intake's language field, the cue-word patterns
     "The language of the user's own words",
     "CUES are valid",
+    // agent.rs bluetooth_rule's pattern; ui.rs BT_STEP is rules/macos/bluetooth.toml's step, translated with the rules
+    "OFF is valid",
+    "Click the {ui} Control Center icon in the menu bar (two small switches)",
 ];
 
 /// Exact strings that are never shown: engine.rs's prefix test, values read from the system (sysfs battery status,

@@ -274,6 +274,7 @@ impl Host for Ctx {
             Undo::Driver { device, inf, version } => driver::restore(device, inf, version),
             Undo::Browser { exe, saved } => browser::undo(exe, saved),
             Undo::Exec { .. } => Err("not a Windows undo record".into()),
+            Undo::Ui { .. } => Err("a setting changed in an app is put back through Autoheal's window".into()),
             Undo::UserFile { user, path } => recover::undo_copy(user, path),
             Undo::UserTree { user, path, files, dirs } => recover::undo_tree(user, path, files, dirs),
             Undo::WlanProfile { iface, name, xml } => {

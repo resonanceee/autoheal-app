@@ -97,7 +97,7 @@ fn associated(name: &str, secs: u64) -> bool {
 fn connect_wifi(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     let Ok(name) = c.wifi().map(|w| w.name.clone()) else { return Failed("Wi-Fi hardware not found.".into()) };
     let Some(ssid) = c.target.clone() else { return Skipped("No saved Wi-Fi network to join.".into()) };
-    let ask = |prompt: String| NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some(ssid.clone()), prompt });
+    let ask = |prompt: String| NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some(ssid.clone()), query: None, prompt });
     match c.answers.get("wifi_password").cloned() {
         None => {
             // Joins with the password in the System keychain (exit code says little; the state says it all).

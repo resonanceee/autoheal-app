@@ -48,6 +48,18 @@ fixed = "I switched the power plan to Balanced, so the computer runs at normal s
 resolved = "Power saver was slowing the computer · set to Balanced"
 
 [[rule]]
+id = "slow.gpu_off"
+# A graphics card of its own switched off in Device Manager, usually on purpose (battery life): games and 3D apps run on
+# the built-in graphics. Never flagged by the quick checks; a click on Slow (or slow games in the chat) asks first.
+maybe_deliberate = true
+title = "The graphics card is switched off"
+fixes = ["enable_device"]
+ask = "The {name} is switched off in Device Manager. Switch it on?"
+problem = "The {name} is switched off in Device Manager, so games run on the slower built-in graphics."
+fixed = "I switched the {name} back on, so games can use it."
+resolved = "The {name} was switched off · switched back on"
+
+[[rule]]
 id = "slow.cpu_capped"
 title = "The power settings slow the processor down"
 fixes = ["full_cpu_speed"]
