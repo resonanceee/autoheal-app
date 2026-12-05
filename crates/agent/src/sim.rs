@@ -115,6 +115,9 @@ fn sim_role(word: &str) -> autoheal_a11y::Role {
         "item" => ListItem,
         "list box" => ComboBox,
         "slider" => Slider,
+        "link" => Link,
+        "tab" => Tab,
+        "menu item" => MenuItem,
         "text" => Text,
         "heading" => Heading,
         "window" => Window,
@@ -128,13 +131,27 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
     let secret = v["secret"] == true;
     let acts = match role {
         Role::Toggle => vec![Act::Toggle],
-        Role::Button => vec![Act::Invoke],
-        Role::Radio | Role::ListItem => vec![Act::Select],
+        Role::Button | Role::Link | Role::MenuItem => vec![Act::Invoke],
+        Role::Radio | Role::ListItem | Role::Tab => vec![Act::Select],
         Role::TextField => vec![Act::SetValue, Act::Focus],
+        // A web page's list box opens (its choices show) and is picked from; a settings one takes its value.
+        Role::ComboBox if v["options"].is_array() => vec![Act::Expand, Act::Invoke],
         Role::ComboBox | Role::Slider => vec![Act::SetValue],
         _ => vec![],
     };
-    let children = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().map(|(i, c)| sim_node(c, format!("{key}/{i}"))).collect());
+    let mut children: Vec<autoheal_a11y::Node> = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().map(|(i, c)| sim_node(c, format!("{key}/{i}"))).collect());
+    // An open list box shows its choices (`options`), the one it has selected.
+    if v["expanded"] == true {
+        let now = v["value"].as_str().unwrap_or("");
+        children.extend(v["options"].as_array().into_iter().flatten().filter_map(Value::as_str).enumerate().map(|(i, o)| autoheal_a11y::Node {
+            key: format!("{key}/option{i}"),
+            role: Role::ListItem,
+            name: o.into(),
+            selected: Some(o == now),
+            acts: vec![Act::Select],
+            ..Default::default()
+        }));
+    }
     autoheal_a11y::Node {
         key,
         role,
@@ -142,9 +159,12 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
         value: v["value"].as_str().map(String::from),
         checked: v["on"].as_bool(),
         selected: v["selected"].as_bool(),
+        expanded: v["options"].is_array().then(|| v["expanded"] == true),
         secret,
         acts,
         children,
+        hint: v["hint"].as_str().unwrap_or("").into(),
+        url: v["url"].as_str().map(String::from),
         ..Default::default()
     }
 }
@@ -167,7 +187,10 @@ impl autoheal_a11y::Platform for SimUi {
     fn launch(&mut self, t: &autoheal_a11y::Target) -> Result<(), autoheal_a11y::Fail> {
         let k = format!("{} {}", t.app.name(), t.page);
         let start = format!("{} ", t.app.name());
-        self.open = [k, start].into_iter().find(|k| self.pages.contains_key(k));
+        // A site opened at another path of it (discord.com for discord.com/app): that site's page, as a browser would.
+        let host = autoheal_a11y::allow::site_host(&t.page).map(|h| format!("{} site:{h}", t.app.name()));
+        let same_site = host.and_then(|h| self.pages.keys().find(|p| p.split('/').next() == Some(h.as_str())).cloned());
+        self.open = [Some(k), same_site, Some(start)].into_iter().flatten().find(|k| self.pages.contains_key(k));
         Ok(())
     }
     fn snapshot(&mut self, _: autoheal_a11y::App) -> Result<autoheal_a11y::Node, autoheal_a11y::Fail> {
@@ -187,8 +210,26 @@ impl autoheal_a11y::Platform for SimUi {
         }
         let gone = || autoheal_a11y::Fail::new("stale_ref", "gone");
         let parent = key.rsplit_once('/').map(|(p, _)| p.to_string());
+        // A choice of an open list box: its value now, and it closes.
+        if let Some((combo, i)) = key.rsplit_once("/option").and_then(|(c, i)| Some((c.to_string(), i.parse::<usize>().ok()?))) {
+            let c = self.node_mut(&combo).ok_or_else(gone)?;
+            let pick = c["options"].get(i).cloned().ok_or_else(gone)?;
+            (c["value"], c["expanded"]) = (pick, json!(false));
+            return Ok(());
+        }
         let n = self.node_mut(key).ok_or_else(gone)?;
         let sheet = n.get("sheet").cloned();
+        // A link, tab or button that leads to another page of the scenario (`goto`).
+        if let Some(to) = n["goto"].as_str().map(String::from).filter(|_| matches!(act, Act::Invoke | Act::Select)) {
+            if self.pages.contains_key(&to) {
+                self.open = Some(to);
+            }
+            return Ok(());
+        }
+        if n["options"].is_array() {
+            n["expanded"] = json!(matches!(act, Act::Expand | Act::Invoke));
+            return Ok(());
+        }
         match (n["role"].as_str().unwrap_or(""), act) {
             ("toggle", Act::Toggle) => n["on"] = json!(n["on"] != true),
             ("radio", Act::Select | Act::Invoke) => {
@@ -442,6 +483,18 @@ impl Machine for Sim<'_> {
                 };
                 crate::media::app_media_access(os, args, &mut exec, std::time::Duration::ZERO)
             }
+            // The scenario's finds (`tools.find_deleted`, none by default); a restore with the user's yes is the change.
+            "find_deleted" => self.s.tools.get(name).cloned().unwrap_or_else(|| json!({"results": []})),
+            "restore_deleted" => {
+                let finds = self.s.tools.get("find_deleted").and_then(|f| f["results"].as_array().cloned()).unwrap_or_default();
+                let Some(f) = finds.iter().find(|f| f["id"] == args["id"]) else { return json!({"outcome": "failed", "summary": "That file is no longer in the list. Search again."}) };
+                let name = f["name"].as_str().unwrap_or("");
+                if args["agreed"] != true {
+                    return crate::recover::restore_question(args["id"].as_str().unwrap_or(""), name);
+                }
+                self.change(Some("restore_deleted"), &args.to_string());
+                json!({"outcome": "applied", "summary": crate::recover::copied(name), "journal_id": format!("sim#{}", self.actions.len())})
+            }
             // As on the real machine (`appinfo`), over the scenario's `@app-info` output.
             "app_info" => crate::appinfo::app_info(args, &mut |a: &[String]| self.run(a)),
             n if crate::repair::TOOLS.contains(&n) && self.tools().iter().any(|t| t["function"]["name"] == n) => self.repair(n, args),
@@ -575,6 +628,60 @@ mod tests {
         assert_eq!(m.actions, ["ui Switched off in Settings: \"Transparency effects\""]);
         assert!(!m.ui(&json!({"op": "read", "full": true})).unwrap().to_string().contains("4711"));
         assert_eq!(m.ui(&json!({"op": "open", "app": "settings", "page": "privacy-microphone"})).unwrap()["error"], "not_allowed");
+    }
+
+    /// Counts the model calls; answers each with a plain finish.
+    struct Finish(std::cell::RefCell<Vec<Value>>);
+    impl crate::provider::Provider for Finish {
+        fn chat(&self, body: &Value) -> Result<Value, String> {
+            self.0.borrow_mut().push(body.clone());
+            let args = json!({"status": "needs_user", "root_cause": "user_request", "summary": "Choose Allow for discord.com in Safari's settings.", "steps_for_user": ["Open Safari's settings."], "steps_reason": "no_tool"});
+            Ok(json!({"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "finish", "arguments": args.to_string()}}]}}], "usage": {"cost": 0.001}}))
+        }
+        fn decide(&self, _: &Value) -> Result<Value, String> {
+            Ok(json!({"answers": {"verdict": {"choice": "safe", "probabilities": {"safe": 0.95}}, "concern": {"choice": "none"}}, "usage": {"cost": 0.0}}))
+        }
+    }
+
+    /// Gate f278af4 (discord-web-camera-macos-ui@en turn 4): the yes to "Choose "Erlauben" for "discord.com" in
+    /// Safari?" is made by the driver from the recorded steps, read back and journaled, with no model call; its undo
+    /// works afterwards. When the way there is gone, the model goes on, told so, the yes still approving that change.
+    #[test]
+    fn yes_to_a_named_change_is_made_without_the_model() {
+        let row = json!({"role": "item", "name": "discord.com", "children": [{"role": "list box", "name": "discord.com", "value": "Fragen", "options": ["Fragen", "Ablehnen", "Erlauben"]}]});
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": {
+            "safari ": {"name": "Allgemein", "children": [{"role": "button", "name": "Websites", "goto": "safari websites"}]},
+            "safari websites": {"name": "Websites", "children": [{"role": "item", "name": "Kamera", "goto": "safari websites-camera"}]},
+            "safari websites-camera": {"name": "Websites", "children": [{"role": "item", "name": "Kamera", "selected": true}, {"role": "group", "name": "Website-Einstellungen für Kamera", "children": [row]}]}}})).unwrap();
+        let pending = json!({"kind": "choose", "word": "item", "label": "Erlauben", "action": "select", "value": null, "combo": "discord.com", "on": null});
+        let path = json!([{"word": "button", "label": "Websites", "action": "invoke"}, {"word": "item", "label": "Kamera", "action": "select"}]);
+        let offer = json!({"app": "safari", "page": "camera", "pending": pending, "path": path, "steps": 6, "secs": 30});
+        let cfg = crate::agent::Config { ui_tool: true, ui_granted: Some(true), ui_offer: Some(offer.clone()), ..crate::agent::Config::default() };
+        let p = Finish(Default::default());
+        let mut m = Sim::new(s.clone(), None);
+        m.ui_on = true;
+        let o = crate::agent::run(&p, &mut m, &cfg, "Change the setting Autoheal offered to change.", None);
+        assert!(p.0.borrow().is_empty(), "no model call for the yes");
+        assert_eq!((o.status.as_str(), o.summary.as_str()), ("fixed", "Chosen in Safari: \"Erlauben\" for \"discord.com\""), "{o:?}");
+        assert_eq!(m.ui_report, [json!({"summary": "Chosen in Safari: \"Erlauben\" for \"discord.com\"", "undo": true})]);
+        assert_eq!(o.ui.as_ref().unwrap()["outcome"], "changed");
+        let r = o.trace.iter().find(|t| t["tool"] == "ui").unwrap()["result"].clone();
+        assert_eq!((r["undo"]["value"].as_str(), r["undo"]["path"].clone()), (Some("Fragen"), path.clone()), "{r}");
+        // Undone later (the service's rollback), back through the same steps.
+        assert_eq!(m.ui(&json!({"op": "undo", "restore": r["undo"]})).unwrap()["ok"], true);
+        assert_eq!(m.ui.as_mut().unwrap().handle(&json!({"op": "read", "full": true}))["outline"].as_str().unwrap().contains("= \"Fragen\""), true);
+        // The page has changed since: the model goes on, told so, and may still make that one change.
+        let mut gone = s.clone();
+        gone.ui.remove("safari websites-camera");
+        let mut m = Sim::new(gone, None);
+        m.ui_on = true;
+        let p = Finish(Default::default());
+        let o = crate::agent::run(&p, &mut m, &cfg, "Change the setting Autoheal offered to change.", None);
+        let bodies = p.0.borrow();
+        assert!(!bodies.is_empty(), "the model goes on");
+        assert!(bodies[0].to_string().contains("Autoheal could not make that change by itself"), "{}", bodies[0]);
+        assert_ne!(o.status, "fixed");
+        assert!(m.ui_report.is_empty());
     }
 
     /// "It still doesn't work" after the Mac permission fix, in the ui group: "Turn on Signal for you?", and the yes

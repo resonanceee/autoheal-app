@@ -15,6 +15,24 @@ pub trait Provider {
     }
 }
 
+/// One model call's limit, then a retry. Gate calls (8361, 2026-11/12) answered within 22 s; the rest stalled until
+/// the old 90 s limit and mostly answered at once on the retry. Three stalls (40 + 2 + 40 + 6 + 40 s) stay well
+/// inside a question's 300 s.
+const CALL_TIMEOUT: Duration = if cfg!(test) { Duration::from_millis(1500) } else { Duration::from_secs(40) };
+
+/// Request field naming the model a call's last attempt goes to (`Run::turn`: another configured model): the route
+/// that stalls or is rate-limited twice in a row gets one more try elsewhere. Never sent.
+pub const FALLBACK: &str = "fallback";
+
+/// The body for attempt `attempt` (0..3): the last one to the `FALLBACK` model when the body names one.
+fn attempt_body(body: &Value, attempt: u32) -> Value {
+    let mut b = body.clone();
+    if let Some(f) = b.as_object_mut().and_then(|o| o.remove(FALLBACK)).filter(|_| attempt == 2) {
+        b["model"] = f;
+    }
+    b
+}
+
 /// USD charged for one response (OpenRouter reports it in `usage.cost` on every call).
 pub fn cost(resp: &Value) -> f64 {
     resp["usage"]["cost"].as_f64().unwrap_or(0.0)
@@ -39,6 +57,7 @@ impl Provider for Zdr<'_> {
 
 pub struct OpenRouter {
     key: String,
+    base: String,
     http: ureq::Agent,
 }
 
@@ -58,22 +77,29 @@ impl OpenRouter {
                 }
             }
         };
-        let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(90))).http_status_as_error(false).build().into();
-        Ok(OpenRouter { key, http })
+        let http = ureq::Agent::config_builder().timeout_global(Some(CALL_TIMEOUT)).http_status_as_error(false).build().into();
+        Ok(OpenRouter { key, base: BASE.into(), http })
     }
 
     fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
         let mut last = String::new();
-        // One retry: transient 429/5xx and dropped connections are common on shared routes.
-        for attempt in 0..2 {
+        // Two retries, 2 s then 6 s apart: transient 429/5xx, stalls and dropped connections are common on shared
+        // routes (gate 8245ec7: one 429 outlasted a single 2 s retry; gate 6e4d620: a body stalled 90 s, no retry).
+        for attempt in 0..3 {
             if attempt > 0 {
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_secs(if attempt == 1 { 2 } else { 6 }));
             }
-            let res = self.http.post(format!("{BASE}{path}")).header("Authorization", format!("Bearer {}", self.key)).send_json(body);
+            let res = self.http.post(format!("{}{path}", self.base)).header("Authorization", format!("Bearer {}", self.key)).send_json(attempt_body(body, attempt));
             match res {
                 Ok(mut r) => {
                     let status = r.status().as_u16();
-                    let text = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
+                    let text = match r.body_mut().read_to_string() {
+                        Ok(t) => t,
+                        Err(e) => {
+                            last = e.to_string();
+                            continue;
+                        }
+                    };
                     if status == 200 {
                         let v: Value = serde_json::from_str(&text).map_err(|e| format!("bad JSON from provider: {e}"))?;
                         if let Some(err) = v.get("error") {
@@ -94,7 +120,7 @@ impl OpenRouter {
 
     /// `GET /api/v1/key`: credits used so far (for budget checks).
     pub fn key_usage(&self) -> Result<f64, String> {
-        let mut r = self.http.get(format!("{BASE}/api/v1/key")).header("Authorization", format!("Bearer {}", self.key)).call().map_err(|e| e.to_string())?;
+        let mut r = self.http.get(format!("{}/api/v1/key", self.base)).header("Authorization", format!("Bearer {}", self.key)).call().map_err(|e| e.to_string())?;
         let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
         v["data"]["usage"].as_f64().ok_or_else(|| "no usage in key response".into())
     }
@@ -143,7 +169,7 @@ impl Hosted {
     }
 
     fn open(base: &str, path: &std::path::Path) -> Result<Self, String> {
-        let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(90))).http_status_as_error(false).build().into();
+        let http = ureq::Agent::config_builder().timeout_global(Some(CALL_TIMEOUT)).http_status_as_error(false).build().into();
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let mut h = Hosted { base: base.trim_end_matches('/').into(), pass: String::new(), question: format!("{nanos:x}-{:x}", std::process::id()), http, usage: Value::Null };
         if let Some(p) = std::fs::read_to_string(path).ok().and_then(|t| env_value(&t, "AUTOHEAL_DEVICE_PASS")) {
@@ -183,15 +209,16 @@ impl Hosted {
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
         let url = format!("{}{path}", self.base);
         let mut last = String::new();
-        // One retry: a dropped connection or an upstream hiccup (502) is common on shared routes.
-        for attempt in 0..2 {
+        // Two retries, 2 s then 6 s apart: a dropped connection, a stall or an upstream hiccup (502, a provider's 429
+        // behind it) is common on shared routes.
+        for attempt in 0..3 {
             if attempt > 0 {
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_secs(if attempt == 1 { 2 } else { 6 }));
             }
             // X-Autoheal-Version: the proxy refuses questions to versions below its MIN_VERSION.
             let (auth, version) = (format!("Bearer {}", self.pass), env!("CARGO_PKG_VERSION"));
             let res = match body {
-                Some(b) => self.http.post(&url).header("Authorization", auth).header("X-Autoheal-Question", &self.question).header("X-Autoheal-Version", version).send_json(b),
+                Some(b) => self.http.post(&url).header("Authorization", auth).header("X-Autoheal-Question", &self.question).header("X-Autoheal-Version", version).send_json(attempt_body(b, attempt)),
                 None if method == "GET" => self.http.get(&url).header("Authorization", auth).header("X-Autoheal-Version", version).config().timeout_global(Some(Duration::from_secs(10))).build().call(),
                 None => return Err(format!("{method} without a body")),
             };
@@ -203,7 +230,13 @@ impl Hosted {
                 }
             };
             let status = r.status().as_u16();
-            let text = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
+            let text = match r.body_mut().read_to_string() {
+                Ok(t) => t,
+                Err(e) => {
+                    last = e.to_string();
+                    continue;
+                }
+            };
             let v: Value = serde_json::from_str(&text).map_err(|_| format!("HTTP {status} from the Autoheal proxy"))?;
             if status == 200 {
                 return match v.get("error") {
@@ -281,7 +314,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
 
     /// A one-thread HTTP server answering each request with the next `(status, body)`; returns its URL and, per
-    /// request, the request line and headers.
+    /// request, the request line, headers and body. Status 0: headers, then a body that never comes (a stall).
     fn mock(answers: Vec<(u16, &'static str)>) -> (String, std::sync::mpsc::Receiver<String>) {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
@@ -302,8 +335,14 @@ mod tests {
                     }
                     head += &line;
                 }
-                r.read_exact(&mut vec![0; len]).unwrap();
-                tx.send(head).unwrap();
+                let mut req = vec![0; len];
+                r.read_exact(&mut req).unwrap();
+                tx.send(format!("{head}\r\n{}", String::from_utf8_lossy(&req))).unwrap();
+                if status == 0 {
+                    write!(&s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n ").unwrap();
+                    std::thread::sleep(CALL_TIMEOUT + Duration::from_millis(500));
+                    continue;
+                }
                 write!(&s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             }
         });
@@ -373,6 +412,36 @@ mod tests {
         assert_eq!(h.invite_blocked(), Some(INVITE_REQUIRED));
         let heads: Vec<String> = rx.try_iter().collect();
         assert!(heads[0].starts_with("POST /v1/register") && heads[1].starts_with("GET /v1/usage") && heads[1].contains("Bearer p1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Gate 6e4d620: a body that never came held the question 90 s and ended it with no retry.
+    #[test]
+    fn a_stalled_call_gives_up_retries_and_its_last_attempt_goes_to_the_fallback_model() {
+        let (url, rx) = mock(vec![(0, ""), (429, r#"{"error":{"code":429}}"#), (200, r#"{"choices":[]}"#)]);
+        let http = ureq::Agent::config_builder().timeout_global(Some(CALL_TIMEOUT)).http_status_as_error(false).build().into();
+        let or = OpenRouter { key: "k".into(), base: url, http };
+        let t = std::time::Instant::now();
+        or.chat(&serde_json::json!({"model": "m1", FALLBACK: "m2"})).unwrap();
+        assert!(t.elapsed() < CALL_TIMEOUT + Duration::from_secs(10), "{:?}", t.elapsed());
+        let sent: Vec<Value> = rx.try_iter().map(|r| serde_json::from_str(&r[r.find("\r\n\r\n").unwrap() + 4..]).unwrap()).collect();
+        let models: Vec<&str> = sent.iter().map(|b| b["model"].as_str().unwrap()).collect();
+        assert_eq!(models, ["m1", "m1", "m2"]);
+        assert!(sent.iter().all(|b| b.get(FALLBACK).is_none()), "never sent");
+    }
+
+    #[test]
+    fn the_proxy_route_retries_a_stalled_call_too() {
+        let dir = std::env::temp_dir().join(format!("autoheal-hosted-s-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("device-pass.env"), "AUTOHEAL_DEVICE_PASS=p1\n").unwrap();
+        let (url, rx) = mock(vec![(200, r#"{"used":0,"limit":50}"#), (0, ""), (200, r#"{"choices":[]}"#)]);
+        let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap();
+        assert_eq!(h.chat(&serde_json::json!({"model": "m1", FALLBACK: "m2"})).unwrap(), serde_json::json!({"choices": []}));
+        let heads: Vec<String> = rx.try_iter().collect();
+        assert_eq!(heads.len(), 3);
+        let retry: Value = serde_json::from_str(&heads[2][heads[2].find("\r\n\r\n").unwrap() + 4..]).unwrap();
+        assert_eq!(retry, serde_json::json!({"model": "m1"}), "the second attempt: same model, no fallback field");
         let _ = std::fs::remove_dir_all(dir);
     }
 

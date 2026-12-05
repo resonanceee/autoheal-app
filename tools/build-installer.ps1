@@ -11,6 +11,11 @@
 # (cargo feature baked-key) so Ask Autoheal works with no key file; output Autoheal_<version>-uxtest_x64-setup.exe.
 # Anyone with the installer can extract the key. The key is never printed; afterwards target\ holds it too (the exe and
 # cargo's dep-info files): delete target\ when done.
+#
+# UPDATES: the setup is also the update package ("Update now", app\src-tauri\src\update.rs; Tauri's updater runs it in
+# passive mode). Sign it on the release Mac, where the key is: tools/sign-update.sh <setup.exe> <version>, then
+# tools/latest-json.sh. A test build sets AUTOHEAL_UPDATE_BASE (its own server) and AUTOHEAL_UPDATE_PUBKEY (its own key);
+# never publish one.
 param(
     [string]$Version, # e.g. 0.1.1; default: app\src-tauri\tauri.conf.json's version
     [string]$BakeKeyFrom
@@ -40,8 +45,12 @@ foreach ($bad in 'LAB_LOCK', 'autoheal-dev') {
 }
 if (-not (Test-Path "$root\app\build\index.html")) { throw 'app\build is missing: run pnpm build in app\ and copy app\build here' }
 
+if (-not ((Get-Content -Raw "$root\app\src-tauri\updater.pub") -or $env:AUTOHEAL_UPDATE_PUBKEY)) { throw 'app\src-tauri\updater.pub is empty: run tools/updater-key.sh on the release Mac' }
+
 $extra = @{}
 if ($Version) { $extra.version = $Version }
+# Tauri's updater refuses plain http unless told (a local test server only).
+if ($env:AUTOHEAL_UPDATE_BASE -like 'http://*') { $extra.plugins = @{ updater = @{ dangerousInsecureTransportProtocol = $true } } }
 if ($env:AUTOHEAL_SIGN_THUMBPRINT) {
     $extra.bundle = @{ windows = @{ certificateThumbprint = $env:AUTOHEAL_SIGN_THUMBPRINT; digestAlgorithm = 'sha256'; timestampUrl = $env:AUTOHEAL_SIGN_TIMESTAMP_URL } }
 }

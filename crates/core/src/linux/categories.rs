@@ -86,6 +86,10 @@ pub(crate) const NOT_FLAGGED: &[&str] = &[
     "printer.no_cups",
     "pointer.not_found",
     "bluetooth.no_adapter",
+    // Bluetooth switched off is often on purpose: flagged only for a user who asked in the tour (`quick::OPT_IN`).
+    "bluetooth.off",
+    "bluetooth.airplane_mode",
+    "bluetooth.radio_hw_off",
     "battery.none",
     "driver.no_driver",
     "camera.missing",

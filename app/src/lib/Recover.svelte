@@ -17,8 +17,10 @@
   import { onDestroy, onMount, tick } from "svelte";
   import * as api from "./api";
   import FdaGuide from "./FdaGuide.svelte";
+  import { metaText, whenText } from "./found";
   import Icon from "./Icon.svelte";
   import Lamp from "./Lamp.svelte";
+  import Preview from "./Preview.svelte";
   import Rows from "./Rows.svelte";
   import { stepRows } from "./run.svelte";
   import { t } from "./strings.svelte";
@@ -46,6 +48,8 @@
   let searchNo = 0;
   /** Per result id: what is going on (restore / undo, a folder's progress), the copy made, or why it failed. */
   let copies = $state<Record<string, { busy?: "restore" | "undo"; step?: string; stopping?: boolean; path?: string; run_id?: string; error?: string }>>({});
+  /** Finds whose preview is open (read-only; a folder: what it held). */
+  let shown = $state<Record<string, boolean>>({});
   /** macOS: false while the service lacks Full Disk Access (the guide shows); undefined elsewhere or not known yet. */
   let fda = $state<boolean | undefined>();
   /** "For next time" (File History, Time Machine): asked first, then opened; or it couldn't be opened. */
@@ -97,6 +101,7 @@
     error = "";
     res = miss = null;
     copies = {};
+    shown = {};
     askNext = nextError = false;
     if (fda === false) loadPoints(false);
     try {
@@ -178,23 +183,7 @@
     }
   }
 
-  /** "28 Nov, 14:00" (the year only when not this one); Dropbox's cache time is only a day. */
-  function whenText(f: { when: string; source: string }) {
-    const d = new Date(f.when);
-    return d.toLocaleString(t.locale, {
-      day: "numeric",
-      month: "short",
-      ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
-      ...(f.source !== "dropbox_cache" && { hour: "2-digit", minute: "2-digit" }),
-    });
-  }
   const pointText = (pt: api.RecoverPoint) => (pt.when ? t.recover.source[pt.source](whenText({ when: pt.when, source: pt.source })) : t.recover.fhPoint);
-  /** Like Explorer: KB at least, then MB and GB (1024-based). */
-  function sizeText(b: number) {
-    const i = b < 1024 ** 2 ? 0 : b < 1024 ** 3 ? 1 : 2;
-    const n = Math.max(b / 1024 ** (i + 1), i ? 0 : 1);
-    return `${n.toLocaleString(t.locale, { maximumFractionDigits: i && n < 10 ? 1 : 0 })} ${t.recover.units[i]}`;
-  }
   /** The folder on the Desktop the copy went into ("Recovered by Autoheal"). */
   const parent = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? "";
 
@@ -233,7 +222,8 @@
         <span class="what">
           <b id="hit-{i}-name">{f.name}</b>
           <small>{f.from}</small>
-          <small>{t.recover.source[f.source]?.(whenText(f)) ?? whenText(f)} · {f.kind === "folder" ? `${t.recover.files(f.files ?? 0)} · ` : ""}{sizeText(f.size)}</small>
+          <small>{metaText(f)}</small>
+          {#if shown[f.id]}<Preview {f} />{/if}
           {#if c.path}
             <span class="done" role="status"><Icon name="check" />{t.recover.copied(parent(c.path))}</span>
             <span class="acts">
@@ -248,6 +238,7 @@
           <span class="prog" role="status">{c.step}</span>
           <button class="btn" onclick={() => stopCopy(f)} disabled={c.stopping} aria-describedby="hit-{i}-name">{t.stop}</button>
         {:else if !c.path}
+          <button class="btn quiet" aria-pressed={!!shown[f.id]} aria-describedby="hit-{i}-name" onclick={() => (shown[f.id] = !shown[f.id])}>{t.recover.preview}</button>
           <button class="btn" onclick={() => restore(f, i)} disabled={c.busy === "restore"} aria-describedby="hit-{i}-name">
             {c.busy === "restore" ? t.recover.restoring : t.recover.restore}
           </button>

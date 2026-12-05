@@ -232,7 +232,7 @@ fn app_names(bundle: &str) -> Vec<String> {
 
 /// `close_app`'s, `app_media_access`'s and `app_info`'s argv (`repair::close_app`, `media`), all as the console user: their own
 /// processes only; osascript asks an app to quit (5 s for its answer), kill -KILL force quits; the app's bundle id
-/// from its Info.plist; its permission from their TCC database (read-only); tccutil in their TCC domain; open -b;
+/// from its Info.plist; whether an app with a bundle id is installed; its permission from their TCC database (read-only); tccutil in their TCC domain; open -b;
 /// System Settings at the device's privacy list.
 fn app_exec(user: &macos::session::Session, a: &[String]) -> Result<String, String> {
     let rest: Vec<&str> = a[1..].iter().map(String::as_str).collect();
@@ -241,6 +241,7 @@ fn app_exec(user: &macos::session::Session, a: &[String]) -> Result<String, Stri
         ("@close", [app, ..]) => user.run(&["/usr/bin/osascript", "-e", "on run argv", "-e", "with timeout of 5 seconds", "-e", "tell application (item 1 of argv) to quit", "-e", "end timeout", "-e", "end run", *app], 15),
         ("@kill", pids) if !pids.is_empty() => user.run(&[&["/bin/kill", "-KILL"], pids].concat(), 15),
         ("@bundle", [path]) if path.starts_with('/') && path.ends_with(".app") => user.run(&["/usr/bin/defaults", "read", &format!("{path}/Contents/Info"), "CFBundleIdentifier"], 15),
+        ("@installed", [id]) => macos::tcc::app_path_in(&macos::tcc::app_roots(std::path::Path::new(&user.home)), id).map(|p| p.to_string_lossy().into_owned()).ok_or_else(|| format!("{id} is not installed")),
         ("@tcc", [service, id]) => {
             let service = if *service == "Camera" { macos::tcc::CAMERA } else { macos::tcc::MIC };
             let rows = macos::tcc::rows(std::path::Path::new(&format!("{}/Library/Application Support/com.apple.TCC/TCC.db", user.home)), service)?;
@@ -330,6 +331,14 @@ impl Machine for MacMachine<'_> {
         };
         self.say(&step);
         match name {
+            "find_deleted" | "restore_deleted" => {
+                let progress = &mut self.progress;
+                crate::recover::os_call(name, args, &mut self.journal, &mut self.actions, &mut |s, n| {
+                    if let Some(p) = progress.as_mut() {
+                        p(s, n);
+                    }
+                })
+            }
             "run_probes" => {
                 let want: Vec<String> = serde_json::from_value(args["names"].clone()).unwrap_or_default();
                 let all = self.walk();

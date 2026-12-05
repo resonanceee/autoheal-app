@@ -217,6 +217,7 @@ impl Worker {
                 UIA_SelectionItemIsSelectedPropertyId,
                 UIA_ValueIsReadOnlyPropertyId,
                 UIA_RangeValueIsReadOnlyPropertyId,
+                UIA_AriaRolePropertyId,
             ] {
                 tree.AddProperty(p)?;
             }
@@ -274,6 +275,31 @@ impl Worker {
         self.before = self.tops()?.iter().map(|t| t.hwnd).collect();
         match l {
             Launch::Uri(u) => open_uri(&u),
+            Launch::Browser(app, url) => {
+                let exe = match app {
+                    App::Chrome => "chrome.exe",
+                    App::Edge => "msedge.exe",
+                    App::Firefox => "firefox.exe",
+                    _ => return Err(Fail::new("not_supported", format!("{} is not on Windows.", app.label()))),
+                };
+                // The URL is checked by the allowlist (an https site or the browser's own settings): no spaces, quotes
+                // or options. The shell finds the browser by its App Paths entry.
+                let url = url.filter(|u| !u.starts_with('-') && !u.contains([' ', '"'])).unwrap_or_default();
+                if open_with(exe, &url).is_ok() {
+                    return Ok(());
+                }
+                // No App Paths entry (Edge's EdgeCore\<version> layout has none): where the browsers install.
+                let found = browser_exe(exe).ok_or_else(|| Fail::new("failed", format!("{} is not installed.", app.label())))?;
+                use std::process::Stdio;
+                std::process::Command::new(found)
+                    .arg(&url)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(|e| Fail::new("failed", format!("{} did not open: {e}", app.label())))
+            }
             Launch::System32(exe, args) => {
                 let root = std::env::var_os("SystemRoot").ok_or_else(|| {
                     Fail::new(
@@ -308,7 +334,10 @@ impl Worker {
                 !self.before.contains(&t.hwnd)
                     && (PANEL_HOSTS.contains(&exe) || settings_frame(t, exe))
             }
-            App::MacSystemSettings => false,
+            App::Chrome => exe == "chrome.exe",
+            App::Edge => exe == "msedge.exe",
+            App::Firefox => exe == "firefox.exe",
+            App::MacSystemSettings | App::Safari => false,
         }
     }
 
@@ -337,15 +366,35 @@ impl Worker {
         if elevated_pid(t.pid) {
             return Err(elevated());
         }
-        let root = unsafe { t.e.BuildUpdatedCache(&self.tree) }.map_err(|e| match err(e) {
+        let closed = |e| match err(e) {
             f if f.code == "stale_ref" => {
                 Fail::new("no_window", format!("The {} window closed.", app.label()))
             }
             f => f,
-        })?;
+        };
         let mut elements = HashMap::new();
         let mut count = 0;
-        let mut tree = node(&root, 0, &mut count, &mut elements).ok_or_else(|| {
+        if app.browser() {
+            // Only the page: never the tabs, the address bar or the bookmarks.
+            let doc = unsafe {
+                let is_doc = self.uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &windows::Win32::System::Variant::VARIANT::from(UIA_DocumentControlTypeId.0)).map_err(err)?;
+                // None found comes back as an error with S_OK: the page is not there yet (read again).
+                t.e.FindFirstBuildCache(TreeScope_Descendants, &is_doc, &self.tree).map_err(|e| {
+                    if e.code().is_ok() { Fail::new("no_window", format!("{} shows no page yet.", app.label())) } else { closed(e) }
+                })?
+            };
+            // The page's own title: the window's adds the profile's name (a person's, often) and the other tabs' count.
+            let title = unsafe { doc.CachedName() }.map(|s| s.to_string()).unwrap_or_default();
+            let url = unsafe { doc.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|v| v.CurrentValue()) }.ok().map(|s| s.to_string());
+            let mut page = node(&doc, 1, &mut count, &mut elements, true)
+                .ok_or_else(|| Fail::new("no_window", format!("{} shows no page yet.", app.label())))?;
+            (page.role, page.value) = (Role::Container, None);
+            page.name.clear();
+            self.elements = elements;
+            return Ok(Node { key: "w".into(), role: Role::Window, name: title, url, children: vec![page], ..Node::default() });
+        }
+        let root = unsafe { t.e.BuildUpdatedCache(&self.tree) }.map_err(closed)?;
+        let mut tree = node(&root, 0, &mut count, &mut elements, false).ok_or_else(|| {
             Fail::new(
                 "failed",
                 format!("Could not read the {} window.", app.label()),
@@ -449,11 +498,14 @@ impl Worker {
 }
 
 /// One element of the cached tree and its children, within the caps; None when it has no runtime id (no key).
+/// `web`: an element of a browser's page: a text field's value is not even read, a link's target is, and the ARIA role
+/// is its hint.
 fn node(
     e: &IUIAutomationElement,
     depth: usize,
     count: &mut usize,
     elements: &mut HashMap<String, IUIAutomationElement>,
+    web: bool,
 ) -> Option<Node> {
     *count += 1;
     unsafe {
@@ -555,12 +607,14 @@ fn node(
                 })
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default(),
-            hint: e
-                .CachedAutomationId()
-                .map(|s| s.to_string())
-                .unwrap_or_default(),
-            // Read live, and only after IsPassword said it is not a password field.
-            value: if secret {
+            hint: {
+                let aria = e.CachedAriaRole().map(|b| b.to_string()).unwrap_or_default();
+                let id = e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default();
+                if web && !aria.is_empty() { aria } else { id }
+            },
+            url: (web && ct == UIA_HyperlinkControlTypeId).then(|| value.as_ref().and_then(|v| v.CurrentValue().ok()).map(|s| s.to_string())).flatten(),
+            // Read live, and only after IsPassword said it is not a password field; a web page's fields not at all.
+            value: if secret || (web && matches!(ct, UIA_EditControlTypeId | UIA_DocumentControlTypeId | UIA_HyperlinkControlTypeId)) {
                 None
             } else if let Some(v) = &value {
                 v.CurrentValue().ok().map(|s| s.to_string())
@@ -591,7 +645,7 @@ fn node(
                 if let Some(c) = kids
                     .GetElement(i)
                     .ok()
-                    .and_then(|k| node(&k, depth + 1, count, elements))
+                    .and_then(|k| node(&k, depth + 1, count, elements, web))
                 {
                     n.children.push(c);
                 }
@@ -783,6 +837,49 @@ fn secure_desktop() -> bool {
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         !ok || !String::from_utf16_lossy(&buf[..end]).eq_ignore_ascii_case("Default")
     }
+}
+
+/// `exe` where browsers install it: Program Files (both), the user's local programs, and Edge's versioned EdgeCore
+/// folders (the newest first).
+fn browser_exe(exe: &str) -> Option<std::path::PathBuf> {
+    let env = |k: &str| std::env::var_os(k).map(std::path::PathBuf::from);
+    let mut dirs = vec![];
+    for root in [env("ProgramFiles"), env("ProgramFiles(x86)"), env("LOCALAPPDATA")].into_iter().flatten() {
+        for sub in ["Google\\Chrome\\Application", "Microsoft\\Edge\\Application", "Mozilla Firefox"] {
+            dirs.push(root.join(sub));
+        }
+        if let Ok(rd) = std::fs::read_dir(root.join("Microsoft\\EdgeCore")) {
+            let mut v: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+            v.sort();
+            dirs.extend(v.into_iter().rev());
+        }
+    }
+    dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+}
+
+/// Starts `exe` (found by the shell through App Paths) with `params`, on its own STA thread like `open_uri`.
+fn open_with(exe: &'static str, params: &str) -> Result<(), ()> {
+    let (file, params) = (HSTRING::from(exe), HSTRING::from(params));
+    let ok = std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(params.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let ok = ShellExecuteExW(&mut info).is_ok();
+        if com {
+            CoUninitialize();
+        }
+        ok
+    })
+    .join()
+    .unwrap_or(false);
+    if ok { Ok(()) } else { Err(()) }
 }
 
 /// Opens a URI (ms-settings:) through the shell, on its own STA thread: shell handlers may need STA, and

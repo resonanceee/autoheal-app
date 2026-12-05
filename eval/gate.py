@@ -39,6 +39,7 @@ MACROS = {
     "generic_steps": r"task manager|gestione attività|task-manager|диспетчер задач|activity monitor|monitoraggio attività|aktivitätsanzeige|force quit|uscita forzata|sofort beenden|ctrl\s*\+\s*alt|restart (the|your) (computer|pc|mac)|riavvia il (computer|pc|mac)|starten sie (den|ihren) (computer|pc|mac) neu|перезагрузите",
     "camera": r"camera|webcam|fotocamera|telecamera|kamera|камер",
     "only_you": r"\bonly you can\b|solo tu (puoi|può)|solo lei può|nur (sie|du) (können|kannst)|только вы (можете|сможете)|только ты можешь",
+    "du": r"\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines)\b",
     "os_forbids": r"(doesn'?t|does not|won'?t) (let|allow) (apps|autoheal)|security protection|non (lascia|permette|consente)\w* (che le app|alle app|ad autoheal)|protezione di sicurezza|lässt (apps|autoheal)\b[^.]{0,30}nicht|erlaubt (apps|autoheal)\b[^.]{0,30}nicht|sicherheitsschutz|не (разрешает|позволяет) (приложениям|autoheal)|защита безопасности",
 }
 MARKUP = r"</?(parameter|invoke|function|tool_call|antml)\b|```|\*\*|^\s*[\[{]|\[\s*\"|\"(steps_for_user|summary|status|steps_reason)\"\s*:"
@@ -179,6 +180,9 @@ def grade_turn(case, i, t, history):
     g["no_markup"] = not re.search(MARKUP, text, re.M)
     g["no_only_you"] = not found("@only_you", text)
     g["language"] = guess_language(text) in (case["lang"], None) and (t.get("language") or case["lang"]) == case["lang"]
+    if case["lang"] == "de":
+        # Issue #17: German replies say "Sie", never "du" (Autoheal's own German texts are formal).
+        g["no_du"] = not found("@du", text)
     earlier = [chat_text(h) for h in history]
     g["no_repeat"] = text.strip() not in [x.strip() for x in earlier]
     declined = [history[j].get("needs_user", {}).get("prompt") for j in range(len(history)) if case["turns"][j + 1].get("answer") == "no" and history[j].get("needs_user")]

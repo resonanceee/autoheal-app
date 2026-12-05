@@ -15,6 +15,53 @@ use std::collections::HashMap;
 use std::ptr::NonNull;
 
 const SETTINGS: &str = "com.apple.systempreferences";
+
+/// The app's bundle id.
+fn bundle(app: App) -> &'static str {
+    match app {
+        App::Safari => "com.apple.Safari",
+        App::Chrome => "com.google.Chrome",
+        App::Edge => "com.microsoft.edgemac",
+        App::Firefox => "org.mozilla.firefox",
+        _ => SETTINGS,
+    }
+}
+
+/// A URL attribute's text (`AXURL` of a web area or a link): a CFURL, or a string.
+fn url_of(e: &AXUIElement) -> Option<String> {
+    unsafe extern "C" {
+        fn CFURLGetTypeID() -> usize;
+        fn CFURLGetString(url: *const CFType) -> *const CFString;
+        fn CFGetTypeID(cf: *const CFType) -> usize;
+    }
+    let v = attr(e, "AXURL")?;
+    if let Some(s) = v.downcast_ref::<CFString>() {
+        return Some(s.to_string());
+    }
+    let p: *const CFType = &*v;
+    // SAFETY: a CFURL's string is owned by the URL (Get rule), which `v` keeps alive while it is read.
+    unsafe {
+        if CFGetTypeID(p) != CFURLGetTypeID() {
+            return None;
+        }
+        CFURLGetString(p).as_ref().map(|s| s.to_string())
+    }
+}
+
+/// The first web page area under `e` (a browser window's page), a few levels down.
+fn web_area(e: &AXUIElement, depth: usize) -> Option<CFRetained<AXUIElement>> {
+    for c in children(e) {
+        if text(&c, "AXRole") == "AXWebArea" {
+            return Some(c);
+        }
+        if depth > 0
+            && let Some(w) = web_area(&c, depth - 1)
+        {
+            return Some(w);
+        }
+    }
+    None
+}
 /// Elements read per snapshot at most: System Settings panes have a few hundred.
 const MAX_ELEMENTS: usize = 1500;
 const MAX_DEPTH: usize = 40;
@@ -154,8 +201,8 @@ fn ax_fail(err: AXError, what: &str) -> Fail {
 }
 
 impl Ax {
-    fn pid() -> Option<libc::pid_t> {
-        let id = objc2_foundation::NSString::from_str(SETTINGS);
+    fn pid(bundle: &str) -> Option<libc::pid_t> {
+        let id = objc2_foundation::NSString::from_str(bundle);
         let apps =
             objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&id);
         apps.iter().map(|a| a.processIdentifier()).find(|p| *p > 0)
@@ -194,10 +241,14 @@ impl Ax {
         .find(|s| !s.trim().is_empty())
         .or_else(titled)
         .unwrap_or_default();
-        let hint = [text(&e, "AXIdentifier"), sub.clone()]
-            .into_iter()
-            .find(|s| !s.is_empty())
-            .unwrap_or_default();
+        // A web page's conversation and list roles show in the subrole or role (AXApplicationLog, AXMenu): those first.
+        let hint = if sub.starts_with("AXApplication") || sub.starts_with("AXDocument") {
+            sub.clone()
+        } else if matches!(role_s.as_str(), "AXMenu" | "AXList" | "AXListBox") {
+            role_s.clone()
+        } else {
+            [text(&e, "AXIdentifier"), sub.clone()].into_iter().find(|s| !s.is_empty()).unwrap_or_default()
+        };
         let mut value = None;
         let mut checked = None;
         let mut selected = flag(&e, "AXSelected");
@@ -231,7 +282,8 @@ impl Ax {
                 _ => Act::Invoke,
             });
         }
-        if role == Role::ListItem && settable(&e, "AXSelected") && !acts.contains(&Act::Select) {
+        // A table's row selects through the row, or else through its table's selected rows (Safari's Settings).
+        if role == Role::ListItem && (settable(&e, "AXSelected") || role_s == "AXRow") && !acts.contains(&Act::Select) {
             acts.push(Act::Select);
         }
         if !secret
@@ -262,6 +314,7 @@ impl Ax {
             acts.push(Act::Focus);
         }
         let disabled = flag(&e, "AXEnabled") == Some(false);
+        let url = if matches!(role, Role::Link) || role_s == "AXWebArea" { url_of(&e) } else { None };
         let mut kids = vec![];
         if depth < MAX_DEPTH {
             let mut count: HashMap<String, u32> = HashMap::new();
@@ -298,6 +351,26 @@ impl Ax {
             acts,
             children: kids,
             hint,
+            url,
+        }
+    }
+
+    /// Safari's Settings window, from its app menu: the item with the ⌘, shortcut (its name differs by language and
+    /// version: Settings…, Preferences…, Einstellungen…).
+    fn safari_settings(pid: libc::pid_t) -> Result<(), Fail> {
+        let a = unsafe { AXUIElement::new_application(pid) };
+        unsafe { a.set_messaging_timeout(2.0) };
+        let bar = attr(&a, "AXMenuBar").and_then(|v| v.downcast::<AXUIElement>().ok()).ok_or_else(|| Fail::new("failed", "Safari shows no menu bar."))?;
+        // The app menu is the bar's second item (the Apple menu is the first).
+        let app_menu = children(&bar).into_iter().nth(1).ok_or_else(|| Fail::new("failed", "Safari's menu is not there."))?;
+        let item = children(&app_menu)
+            .into_iter()
+            .flat_map(|m| children(&m))
+            .find(|i| text(i, "AXMenuItemCmdChar") == "," && attr(i, "AXMenuItemCmdModifiers").as_deref().and_then(number) == Some(0.0))
+            .ok_or_else(|| Fail::new("failed", "Safari's menu has no Settings item."))?;
+        match unsafe { item.perform_action(&cfstr("AXPress")) } {
+            AXError::Success => Ok(()),
+            err => Err(ax_fail(err, "Settings")),
         }
     }
 }
@@ -308,6 +381,38 @@ impl Platform for Ax {
     }
 
     fn launch(&mut self, t: &Target) -> Result<(), Fail> {
+        if let Launch::Browser(app, url) = t.launch() {
+            let mut c = std::process::Command::new("/usr/bin/open");
+            c.args(["-b", bundle(app)]);
+            // Checked by the allowlist: an https site or the browser's own settings, never an option for `open`.
+            c.args(url.iter().filter(|u| !u.starts_with('-')));
+            if !c.status().is_ok_and(|s| s.success()) {
+                return Err(Fail::new("failed", format!("{} did not open.", app.label())));
+            }
+            if url.is_none() {
+                let end = std::time::Instant::now() + std::time::Duration::from_secs(8);
+                let pid = loop {
+                    if let Some(p) = Self::pid(bundle(app)) {
+                        break p;
+                    }
+                    if std::time::Instant::now() >= end {
+                        return Err(Fail::new("failed", "Safari did not start."));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                };
+                // Just started, its menu bar may not be there yet.
+                let mut last = Fail::new("failed", "Safari's Settings did not open.");
+                for _ in 0..10 {
+                    match Self::safari_settings(pid) {
+                        Ok(()) => return Ok(()),
+                        Err(f) => last = f,
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+                return Err(last);
+            }
+            return Ok(());
+        }
         let Launch::Uri(uri) = t.launch() else {
             return Err(Fail::new(
                 "not_supported",
@@ -326,16 +431,22 @@ impl Platform for Ax {
     }
 
     fn snapshot(&mut self, app: App) -> Result<Node, Fail> {
-        if app != App::MacSystemSettings {
+        if !matches!(app, App::MacSystemSettings) && !app.browser() {
             return Err(Fail::new(
                 "not_supported",
-                "Only System Settings is operated on a Mac.",
+                "This app is not operated on a Mac.",
             ));
         }
-        let pid =
-            Self::pid().ok_or_else(|| Fail::new("no_window", "System Settings is not open."))?;
+        let pid = Self::pid(bundle(app))
+            .ok_or_else(|| Fail::new("no_window", format!("{} is not open.", app.label())))?;
         let a = unsafe { AXUIElement::new_application(pid) };
         unsafe { a.set_messaging_timeout(2.0) };
+        if matches!(app, App::Chrome | App::Edge | App::Firefox) {
+            // Chromium and Firefox build their web pages' accessibility only for a client that asks for it.
+            let yes: &CFType = CFBoolean::new(true);
+            let name = if app == App::Firefox { "AXEnhancedUserInterface" } else { "AXManualAccessibility" };
+            unsafe { a.set_attribute_value(&cfstr(name), yes) };
+        }
         let w = ["AXFocusedWindow", "AXMainWindow"]
             .into_iter()
             .find_map(|n| attr(&a, n).and_then(|v| v.downcast::<AXUIElement>().ok()))
@@ -353,6 +464,21 @@ impl Platform for Ax {
             })?;
         self.last.clear();
         let mut seen = 0;
+        // A browser: only its page (never the tabs, bookmarks or address bar), or a window with no page (Safari's
+        // Settings) whole.
+        if app.browser()
+            && let Some(page) = web_area(&w, 12)
+        {
+            let title = text(&w, "AXTitle");
+            let mut area = self.node(page, "w/page".into(), 1, &mut seen);
+            let url = area.url.take();
+            area.role = Role::Container;
+            area.name.clear();
+            return Ok(Node { key: "w".into(), role: Role::Window, name: title, url, children: vec![area], ..Node::default() });
+        }
+        if app.browser() && app != App::Safari {
+            return Err(Fail::new("no_window", format!("{} shows no page yet.", app.label())));
+        }
         let mut root = self.node(w, "w".into(), 0, &mut seen);
         root.role = Role::Window;
         Ok(root)
@@ -384,6 +510,23 @@ impl Platform for Ax {
         match act {
             Act::Invoke | Act::Toggle => press("AXPress"),
             Act::Select if settable(e, "AXSelected") => set("AXSelected", yes),
+            Act::Select if !actions(e).iter().any(|a| a == "AXPress") => {
+                if set("AXSelected", yes).is_ok() {
+                    return Ok(());
+                }
+                // The table (or outline) holding the row, a few levels up, selects it.
+                let row: &CFType = e;
+                let rows = CFArray::from_objects(&[row]);
+                let mut up = attr(e, "AXParent").and_then(|v| v.downcast::<AXUIElement>().ok());
+                for _ in 0..3 {
+                    let Some(t) = up else { break };
+                    if unsafe { t.set_attribute_value(&cfstr("AXSelectedRows"), &rows) } == AXError::Success {
+                        return Ok(());
+                    }
+                    up = attr(&t, "AXParent").and_then(|v| v.downcast::<AXUIElement>().ok());
+                }
+                Err(Fail::new("failed", "That row could not be selected."))
+            }
             Act::Select => press("AXPress"),
             Act::Increment => press("AXIncrement"),
             Act::Decrement => press("AXDecrement"),

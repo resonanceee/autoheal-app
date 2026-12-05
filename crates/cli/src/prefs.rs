@@ -15,16 +15,19 @@ pub struct Prefs {
     /// Beta: this user's Ask Autoheal conversations are shared to find bugs (`telemetry`). On by default during the
     /// beta (the tour says so); turning it off stops sending and deletes what this device shared.
     pub share_chats: bool,
+    /// Bluetooth switched off is flagged for this user (`quick::BLUETOOTH_OFF`); off by default, since many keep it off
+    /// on purpose (asked once in the tour). Their own checks and Ask Autoheal still find it either way.
+    pub warn_bluetooth: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { auto_brightness: false, dismissed: vec![], share_chats: true }
+        Prefs { auto_brightness: false, dismissed: vec![], share_chats: true, warn_bluetooth: false }
     }
 }
 
 /// The fields `set` may change, all booleans.
-const SETTABLE: &[&str] = &["auto_brightness", "share_chats"];
+const SETTABLE: &[&str] = &["auto_brightness", "share_chats", "warn_bluetooth"];
 
 /// More would mean the list is being misused: every possible problem fits many times over.
 pub const MAX_DISMISSED: usize = 64;
@@ -39,7 +42,7 @@ pub fn valid_key(category: &str, root_cause: &str) -> bool {
 impl Prefs {
     pub fn to_json(&self) -> Value {
         let dismissed: Vec<Value> = self.dismissed.iter().map(|(c, r, t)| json!({"category": c, "root_cause": r, "title": t})).collect();
-        json!({"auto_brightness": self.auto_brightness, "dismissed": dismissed, "share_chats": self.share_chats})
+        json!({"auto_brightness": self.auto_brightness, "dismissed": dismissed, "share_chats": self.share_chats, "warn_bluetooth": self.warn_bluetooth})
     }
 
     /// Missing or mistyped fields keep their defaults; dismissed entries that aren't valid keys are dropped.
@@ -50,7 +53,13 @@ impl Prefs {
             auto_brightness: v["auto_brightness"].as_bool().unwrap_or_default(),
             dismissed: dismissed.filter(|(c, r, _)| valid_key(c, r)).take(MAX_DISMISSED).collect(),
             share_chats: v["share_chats"].as_bool().unwrap_or(true),
+            warn_bluetooth: v["warn_bluetooth"].as_bool().unwrap_or_default(),
         }
+    }
+
+    /// The opt-in root causes (`quick::OPT_IN`) this user turned on.
+    pub fn opted_in(&self) -> Vec<&'static str> {
+        autoheal_core::quick::opted_in(self.auto_brightness, self.warn_bluetooth)
     }
 
     pub fn is_dismissed(&self, category: &str, root_cause: &str) -> bool {
@@ -147,7 +156,10 @@ mod tests {
         assert!(update(&d, "..\\x", &json!({})).is_err() && update(&d, "", &json!({})).is_err(), "never a path");
         assert!(update(&d, "S-1-5-21-1", &json!({})).unwrap().auto_brightness, "an empty set changes nothing");
         assert!(!update(&d, "S-1-5-21-1", &json!({"auto_brightness": false})).unwrap().auto_brightness);
-        assert_eq!(load(&d, "S-1-5-21-1").to_json(), json!({"auto_brightness": false, "dismissed": [], "share_chats": true}));
+        assert_eq!(load(&d, "S-1-5-21-1").to_json(), json!({"auto_brightness": false, "dismissed": [], "share_chats": true, "warn_bluetooth": false}));
+        assert!(!load(&d, "1000").warn_bluetooth, "Bluetooth off isn't flagged by default, also for an existing prefs file");
+        assert!(update(&d, "1000", &json!({"warn_bluetooth": true})).unwrap().opted_in().contains(&"bluetooth.off"));
+        assert!(!load(&d, "1000").opted_in().contains(&"display.too_dark"), "one opt-in, not the other");
         assert!(!update(&d, "S-1-5-21-1", &json!({"share_chats": false})).unwrap().share_chats);
         assert!(!load(&d, "S-1-5-21-1").share_chats && load(&d, "1000").share_chats, "on by default, off only for who turned it off");
         std::fs::remove_dir_all(&d).unwrap();

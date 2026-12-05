@@ -309,6 +309,11 @@ static DELETED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| 
         r"|((удалил|потерял|выкинул|выбросил)\w*|\b(стёр|стер|снёс|снес)(ла|ли)?\b).{0,30}?(файл|папк|документ|фото)",
         r"|(файл|папк|документ|фото)\w*.{0,40}?((удалил|потерял|пропал)\w*|\bудал[её]н(а|о|ы)?\b)",
         r"|восстанов\w*.{0,40}?(удалённ|удаленн|потерянн)\w*\s+(файл|папк|документ|фото)",
+        // Something lost, and a wish to get it back, whatever it is called ("my budget spreadsheet"): file recovery.
+        r"|\b(lost|misplaced)\b.{0,60}?\b(get (it|them) back|recover|restore|bring (it|them) back)",
+        r"|\b(perso|smarrito)\b.{0,60}?\b(recuper|ripristin|ritrov)\w*",
+        r"|\bverloren\b.{0,60}?\b(zurückhol|zurück ?holen|wiederherstell|wiederfind|retten)\w*",
+        r"|потерял\w*.{0,60}?(верн|восстанов)\w*",
     ))
     .expect("DELETED is valid")
 });
@@ -327,6 +332,12 @@ static NAMED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
 /// "" when none, or when it can't be a file name), for file recovery to look for. None: not about a deleted file.
 pub fn deleted_file(text: &str) -> Option<String> {
     if !DELETED.is_match(text) || CLEANUP.is_match(text) || (FAULT.is_match(text) && !subjects(text).is_empty()) {
+        return None;
+    }
+    // "I lost my wifi connection, get it back": something lost that names a problem area and no file is no file.
+    static FILES: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\b(files?|folders?|documents?|photos?|pictures?|director(y|ies)|cartell[ae]|document[oi]|foto|dateien|datei|ordner|dokumente?|bilder?)\b|файл|папк|документ|фото").expect("the FILES pattern is valid"));
+    if !FILES.is_match(text) && !subjects(text).is_empty() {
         return None;
     }
     // Words after the name that are not part of it ("yesterday", "from my desktop", German's verb at the end).
@@ -358,11 +369,6 @@ pub fn deleted_file(text: &str) -> Option<String> {
     Some(name.filter(ok).unwrap_or_default())
 }
 
-/// File recovery's question: `name` the user gave, "" for none. Translated at the end of the run (`ask_in_language`).
-fn recover_prompt(name: &str) -> String {
-    if name.is_empty() { "Look for it among deleted files and earlier copies?".into() } else { format!("Look for “{name}” among deleted files and earlier copies?") }
-}
-
 /// Small talk, no problem described: Autoheal asks what is wrong and runs no checks.
 pub fn small_talk(text: &str) -> bool {
     SMALL_TALK.is_match(text)
@@ -377,7 +383,7 @@ pub fn action_request(text: &str) -> bool {
 const GREETING: &str = "Hi! What's wrong with your computer?";
 
 /// Fix-model instructions for an action request (`action_request`).
-const UI_RULES: &str = "\n- A setting the user would change by hand in Settings (Windows) or System Settings (Mac) that no typed tool changes: do it with ui instead of giving steps (it asks the user first). Typed tools come first. Never for passwords, accounts, privacy or security.";
+const UI_RULES: &str = "\n- A setting the user would change by hand in Settings (Windows) or System Settings (Mac) that no typed tool changes: do it with ui instead of giving steps (it asks the user first). Typed tools come first. Never for passwords, accounts, privacy or security.\n- A website or web app in a browser (camera, microphone, notifications, pop-ups, location) still not working after the typed checks found nothing or their fix didn't help: look deeper with ui before giving steps. Open the browser they use (its settings: the site's permission there) or the website they named (site, e.g. discord.com/app: its own settings, such as which camera or microphone it uses), find the wrong setting by reading, and change it with ui yourself: open the list box and pick the right choice (Allow rather than Ask for a blocked permission; the real camera or microphone rather than a virtual one), never steps for a setting you can see. Each change asks the user first by itself. Say only what you read.";
 const ACTION_RULES: &str = "\n- The user asks Autoheal to do something (close, open, turn on or off...), not to repair a fault. No checks ran: don't diagnose and don't report other problems. Do what they asked with a typed tool that fits (it asks the user first when it says so). If none of your tools can do it, finish with status needs_user, a summary of ONE short line saying Autoheal can't do that yet, the 1-2 plain steps to do it themselves and steps_reason no_tool.";
 
 /// The user wants to change how something behaves, or asks how to do it, and reports nothing broken: Autoheal looks
@@ -402,7 +408,9 @@ static WHICH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         r"(which|what (ones|updates|are (they|those|these|them)|is (it|that|this))|list (them|it|the updates)|name them|the list",
         r"|quali|quale|cosa sono|che cosa sono|che aggiornamenti|elenca|l'elenco|la lista",
         r"|welche[rsn]?|was (sind|ist) (das|es|die|sie)|was f[uü]r|die liste|liste",
-        r"|какие|какое|какой|что (это|за)|перечисли|список)\b)",
+        r"|какие|какое|какой|что (это|за)|перечисли|список",
+        // "Tell me more" (gate 8245ec7, ru: the same offer came back word for word).
+        r"|tell me more|more details|dimmi di più|erzähl(en sie)? mir mehr|mehr dazu|расскажи (мне )?(подробнее|больше)|подробнее)\b)",
     ))
     .expect("WHICH is valid")
 });
@@ -432,7 +440,7 @@ fn ask_again(n: &Value) -> Option<Value> {
 }
 
 /// Typed tools that only read.
-const READ_ONLY: &[&str] = &["run_probes", "battery_report", "browser_media_permissions", "printer_report", "check_updates"];
+const READ_ONLY: &[&str] = &["run_probes", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted"];
 /// Typed tools that change something only after the user said yes to their own question (the run ends with it).
 const ASKS_FIRST: &[&str] = &["ui", "choose_default_printer", "printer_default_mode", "propose_action", "reinstall_package", "repair_package_system", "restart_service", "repair_app", "system_file_repair", "close_app", "app_media_access", "start_updates"];
 
@@ -613,15 +621,145 @@ fn call_end(m: &mut dyn Machine, text: &str, out: &mut Outcome, perms: Option<Va
         return None;
     }
     let open = kinds.iter().any(|k| has(k, "open"));
-    let prompt = Media::allow_question(&kinds, &and(&hosts), &browser, open);
+    Some(allow_offer(out, &browser, &hosts, &kinds, open))
+}
+
+/// The offer to set an explicit Allow for `hosts` in `browser` (`ALLOW_OFFER`), written into `out`; returned for the
+/// trace. `open`: the browser must close for it.
+fn allow_offer(out: &mut Outcome, browser: &str, hosts: &[String], kinds: &[Media], open: bool) -> Value {
+    let prompt = Media::allow_question(kinds, &and(hosts), browser, open);
     let kinds: Vec<&str> = kinds.iter().map(|k| k.firefox()).collect();
-    let n = json!({"kind": ALLOW_OFFER, "prompt": prompt, "offer": {"category": category, "browser": browser, "origins": hosts, "kinds": kinds, "closes": open}});
+    let n = json!({"kind": ALLOW_OFFER, "prompt": prompt, "offer": {"category": out.category, "browser": browser, "origins": hosts, "kinds": kinds, "closes": open}});
     out.status = "needs_user".into();
     out.root_cause = Some("browser.site_permission".into());
     out.summary = prompt;
-    out.steps_for_user = vec![];
+    (out.steps_for_user, out.steps_reason, out.os_limit) = (vec![], None, false);
     out.needs_user = Some(n.clone());
-    Some(json!({"offer": n}))
+    json!({"offer": n})
+}
+
+/// The websites of the call service `app` names (`CALL_NAMES`): None when it has no web version.
+fn web_sites(app: &str) -> Option<&'static [&'static str]> {
+    CALL_NAMES.iter().find(|(p, _, _)| regex::Regex::new(&format!("(?i){p}")).is_ok_and(|r| r.is_match(app))).map(|(_, s, _)| *s)
+}
+
+/// The app the user names isn't installed (`media`'s `missing`, `line` its words): said so, and for a service with a
+/// web version, whether they use it in a web browser. Kept as applied (`step: web`) so the reply goes to `web_answer`.
+fn web_ask(os: Os, args: &Value, line: &str, out: &mut Outcome) {
+    let app = args["app"].as_str().unwrap_or("");
+    out.root_cause = Some("app.not_installed".into());
+    (out.steps_for_user, out.steps_reason, out.os_limit, out.needs_user) = (vec![], None, false, None);
+    if web_sites(app).is_none() {
+        (out.status, out.summary) = ("failed".into(), line.into());
+        return;
+    }
+    out.status = "needs_user".into();
+    out.summary = match os {
+        Os::MacOs => format!("{app} isn't installed on this Mac. Do you use it in a web browser?"),
+        _ => format!("{app} isn't installed on this computer. Do you use it in a web browser?"),
+    };
+    out.applied.push(json!({"tool": "app_media_access", "args": {"app": app, "device": args["device"], "step": "web"}}));
+}
+
+/// A plain no ("no", "nein", "нет").
+static PLAIN_NO: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^\W*(no|nope|nein|нет)\b").expect("PLAIN_NO is valid"));
+
+/// The reply to `web_ask`'s question (the last answer asked it): its `{app, device, step, browser?}`. A plain no is
+/// not: the assistant goes on with the conversation. Anything else ("ja, in Safari", "it still doesn't work") means
+/// the browser: the app isn't on this computer.
+fn web_due(c: &Convo, text: &str) -> Option<Value> {
+    let last = c.turns.last()?;
+    let marker = last.applied.iter().rev().find(|a| a["tool"] == "app_media_access" && a["args"]["step"] == "web")?;
+    (!PLAIN_NO.is_match(text) && !declines(text)).then(|| marker["args"].clone())
+}
+
+/// The web app's camera or microphone in the browser the user uses (`web_due`'s `w`), by rules: the browser named,
+/// else the one that blocks the device or that macOS denies it, else the open one, else the only one; none of these:
+/// asked once which one. Then: a policy is reported; macOS denying the browser itself is offered as its permission fix
+/// (`app_media_access`); Safari's website settings are the user's (exact steps); any other browser is offered the
+/// site's Allow (`allow_offer`). Returns what it decided, for the trace.
+fn web_answer(m: &mut dyn Machine, w: &Value, text: &str, out: &mut Outcome) -> Value {
+    let app = w["app"].as_str().unwrap_or("");
+    let dev = if w["device"] == "mic" { Media::Mic } else { Media::Camera };
+    let hosts: Vec<String> = web_sites(app).unwrap_or(&[]).iter().map(|h| h.to_string()).collect();
+    let perms = m.call("browser_media_permissions", &json!({}));
+    let p = &perms[dev.firefox()];
+    let list = |f: &str| p[f].as_array().cloned().unwrap_or_default();
+    let found: Vec<String> = list("browsers_found").iter().filter_map(|b| b.as_str().map(String::from)).collect();
+    let in_list = |f: &str, b: &str| list(f).iter().any(|x| x == b || x["browser"] == b);
+    let denied = |b: &str| list("macos_permission_of_call_apps").iter().any(|x| x["name"] == b && x["allowed"] == false);
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).collect();
+    let named = BROWSER_WORDS.iter().filter(|w| words.contains(w)).find_map(|w| found.iter().find(|b| b.to_lowercase().contains(w)));
+    let browser = named
+        .or_else(|| found.iter().find(|b| in_list("blocked", b) || in_list("policy_blocks", b) || denied(b)))
+        .or_else(|| found.iter().find(|b| in_list("open", b)))
+        .or_else(|| (found.len() == 1).then(|| &found[0]))
+        .cloned();
+    let Some(b) = browser else {
+        if w["browser"] == "asked" {
+            // Asked once already: the user's words go to the assistant as a follow-up.
+            out.escalated = true;
+            return json!({"browser": null});
+        }
+        (out.status, out.summary, out.needs_user) = ("needs_user".into(), format!("Which web browser do you use for {app}?"), None);
+        out.applied.push(json!({"tool": "app_media_access", "args": {"app": app, "device": w["device"], "step": "web", "browser": "asked"}}));
+        return json!({"browser": "asked"});
+    };
+    out.root_cause = Some("browser.site_permission".into());
+    (out.steps_for_user, out.steps_reason, out.os_limit, out.needs_user) = (vec![], None, false, None);
+    if in_list("policy_blocks", &b) {
+        out.status = "failed".into();
+        out.summary = match dev {
+            Media::Mic => format!("A policy on this computer stops {b} from using the microphone."),
+            Media::Camera => format!("A policy on this computer stops {b} from using the camera."),
+        };
+        return json!({"browser": b, "policy": true});
+    }
+    if denied(&b) {
+        let r = m.call("app_media_access", &json!({"app": b, "device": w["device"]}));
+        if let Some(n) = r["needs_user"].as_object().filter(|n| n.get("kind").and_then(Value::as_str) == Some(ACTION_OFFER)) {
+            (out.status, out.summary) = ("needs_user".into(), n["prompt"].as_str().unwrap_or("").into());
+            out.needs_user = Some(Value::Object(n.clone()));
+            return json!({"browser": b, "app_media_access": r});
+        }
+    }
+    let site = hosts.first().cloned().unwrap_or_else(|| app.to_string());
+    if b == "Safari" {
+        let blocked = in_list("blocked", &b);
+        out.status = "needs_user".into();
+        out.os_limit = true;
+        out.steps_reason = Some("os_forbids".into());
+        out.summary = match (dev, blocked) {
+            (Media::Camera, true) => format!("Safari blocks the camera for {site}. Allow it in Safari's settings:"),
+            (Media::Mic, true) => format!("Safari blocks the microphone for {site}. Allow it in Safari's settings:"),
+            (Media::Camera, false) => format!("Allow the camera for {site} in Safari's settings:"),
+            (Media::Mic, false) => format!("Allow the microphone for {site} in Safari's settings:"),
+        };
+        out.steps_for_user = match dev {
+            Media::Camera => vec![
+                format!("Open {site} in Safari, then choose Safari > Settings and click Websites."),
+                format!("Click Camera and choose Allow next to {site}."),
+                format!("Reload {site} and turn the camera on. If macOS asks whether Safari may use the camera, click Allow."),
+            ],
+            Media::Mic => vec![
+                format!("Open {site} in Safari, then choose Safari > Settings and click Websites."),
+                format!("Click Microphone and choose Allow next to {site}."),
+                format!("Reload {site} and turn the microphone on. If macOS asks whether Safari may use the microphone, click Allow."),
+            ],
+        };
+        // Kept as the settings step given (`media::in_app_due`): if it still doesn't work, what is left is in the app.
+        out.applied.push(json!({"tool": "app_media_access", "args": {"app": app, "device": w["device"], "step": "settings", "browser": b}}));
+        return json!({"browser": b, "safari_steps": true, "blocked": blocked});
+    }
+    let can = m.tools().iter().any(|t| t["function"]["name"] == "allow_site_media" && t["function"]["parameters"]["properties"]["allow"].is_object());
+    if !can || hosts.is_empty() {
+        (out.status, out.steps_for_user, out.steps_reason) = ("needs_user".into(), SITE_STEPS.iter().map(|s| s.to_string()).collect(), Some("no_tool".into()));
+        out.summary = format!("In {b}, allow {site} to use the camera and microphone:");
+        return json!({"browser": b, "steps": true});
+    }
+    json!({"browser": b, "allow": allow_offer(out, &b, &hosts, &[dev], in_list("open", &b))})
 }
 
 /// Nothing on the computer keeps `app` from the microphone or camera (`app_answer`, `media::in_app_answer`).
@@ -905,8 +1043,18 @@ fn language_rule(locale: &str) -> String {
     }
     let lang = autoheal_core::i18n::language(locale);
     format!(
-        "\nLanguage: the user reads {lang}. Write every text the user sees (summary, steps_for_user, ask_user sentences) in plain {lang}, using the names {lang} versions of the system's settings show. The user may also write in {lang}. Tool calls, ids, categories, statuses and root_cause stay in English as specified."
+        "\nLanguage: the user reads {lang}. Write every text the user sees (summary, steps_for_user, ask_user sentences) in plain {lang}, using the names {lang} versions of the system's settings show.{} The user may also write in {lang}. Tool calls, ids, categories, statuses and root_cause stay in English as specified.",
+        address(locale)
     )
+}
+
+/// How the user is addressed, as Autoheal's own texts in that language do: German formally (issue #17: the model wrote
+/// "deine AirPods"). Empty where the plain form is the app's.
+fn address(locale: &str) -> &'static str {
+    match locale {
+        "de" => " Address the user formally with Sie (Sie, Ihr, Ihre, Ihnen), never with du, dein, deine, dir or dich, even when the user writes informally.",
+        _ => "",
+    }
 }
 
 /// The driver category on a Mac: device software (system extensions, kexts) waiting for the user's approval.
@@ -1095,7 +1243,7 @@ fn language_of(v: &Value) -> Option<&'static str> {
 // shortcut: common short words only, misses one-word messages (then the UI language decides); the intake model's answer comes first.
 static CUES: std::sync::LazyLock<Vec<(&str, regex::Regex)>> = std::sync::LazyLock::new(|| {
     [
-        ("en", r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|anymore|again|people|stopped"),
+        ("en", r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|anymore|again|people|stopped|nobody|anyone|anybody|can|could|use|using|see|hear|you|why|when|this|that|was|are|have|has|does"),
         ("it", r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|devo|vorrei|ho|anche|pi[uù]|nessun[oa]?|niente|questa|questo|potrei|posso|cosa|ma|da|sento|vedo|stampante|ciao|grazie|salve|buongiorno|buonasera"),
         ("de", r"nicht|ich|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|drucker|hallo|danke|moin|servus"),
     ]
@@ -1206,7 +1354,12 @@ impl Run<'_> {
 
     /// One model turn; returns the assistant message (pushed onto `msgs` unchanged so reasoning survives).
     fn turn(&mut self, model: &str, msgs: &mut Vec<Value>, tools: &[Value], choice: Value) -> Result<Value, String> {
-        let body = json!({"model": model, "messages": msgs, "tools": tools, "tool_choice": choice, "max_tokens": 4096, "temperature": 0, "reasoning": {"effort": "low"}});
+        let mut body = json!({"model": model, "messages": msgs, "tools": tools, "tool_choice": choice, "max_tokens": 4096, "temperature": 0, "reasoning": {"effort": "low"}});
+        // A call's last attempt goes to another configured model (gate 6e4d620: Haiku rate-limited upstream through
+        // all three attempts; one answer from GLM beats a failed question).
+        if let Some(f) = [&self.cfg.fix_model, &self.cfg.non_english_fix_model, &self.cfg.intake_model].into_iter().find(|m| !m.is_empty() && *m != model) {
+            body[crate::provider::FALLBACK] = json!(f);
+        }
         let t = Instant::now();
         let d = self.p.chat(&body)?;
         self.steps += 1;
@@ -1487,7 +1640,7 @@ fn info_answer(run: &mut Run, m: &mut dyn Machine, app: &str, text: &str, out: &
     run.trace.push(json!({"tool": "app_info", "args": {"name": app}, "result": short(&facts)}));
     let forgot = crate::appinfo::forgot(text);
     let lang = autoheal_core::i18n::language(if out.language.is_empty() { run.cfg.locale } else { &out.language });
-    let system = INFO_PROMPT.replace("{lang}", &lang).replace("{app}", app);
+    let system = INFO_PROMPT.replace("{lang}", &lang).replace("{app}", app) + address(if out.language.is_empty() { run.cfg.locale } else { &out.language });
     let said = format!("The user wrote: {text}\n{}Facts read on this computer (app_info): {facts}", if forgot { "The user doesn't remember installing it.\n" } else { "" });
     let answer = tool("answer", "the answer the user reads", json!({"type": "object", "properties": {
         "summary": {"type": "string", "description": "two short plain sentences at most"},
@@ -1523,7 +1676,16 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
         Some("camera") => Some(crate::media::Device::Camera),
         _ => None,
     });
-    let mut run = Run { p, cfg, start: Instant::now(), steps: 0, cost: 0.0, trace: vec![], dearest: 0.0, slowest: Duration::ZERO, preference, agreed, action: false, device, ui: crate::ui::Session::new(cfg.ui_granted) };
+    // Looking into a browser after the user's yes takes more turns than one fix (settings, then the site's own pages;
+    // gate discord-web-camera-safari@en ran out at 20): more turns, the same cost and time limits.
+    let wide;
+    let cfg = if crate::ui::browser_look(cfg.ui_granted, cfg.ui_offer.as_ref()) {
+        wide = Config { max_steps: cfg.max_steps.max(32), ..cfg.clone() };
+        &wide
+    } else {
+        cfg
+    };
+    let mut run = Run { p, cfg, start: Instant::now(), steps: 0, cost: 0.0, trace: vec![], dearest: 0.0, slowest: Duration::ZERO, preference, agreed, action: false, device, ui: crate::ui::Session::after(cfg.ui_granted, cfg.ui_offer.as_ref()) };
     if preference {
         run.trace.push(json!({"intent": "preference", "agreed": agreed}));
     }
@@ -1567,6 +1729,8 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
     // The offer still waiting when the user writes about it instead of answering (set below for a follow-up).
     let mut pending: Option<Value> = None;
     let due = earlier.and_then(|c| crate::media::next_due(c, text));
+    // The reply to "Do you use Discord in a web browser?" (`web_ask`).
+    let web = earlier.and_then(|c| web_due(c, text));
     let in_app = earlier.and_then(|c| crate::media::in_app_due(c, text));
     // "What is Comet?": an app the user asks about, not a fault (`appinfo::asked`).
     let info = crate::appinfo::asked(text).filter(|_| !FAULT.is_match(text));
@@ -1586,6 +1750,21 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
         }
         // A clarification of the same problem: no new intake, no checks from scratch; the fix model continues.
         None => match earlier {
+            // No to the look the rules offered instead of steps: those steps, no model (it said it had looked).
+            _ if cfg.ui_granted == Some(false) && crate::ui::declined_look(cfg.ui_offer.as_ref(), &mut out) => {
+                if let Some(cat) = earlier.and_then(|c| c.category()) {
+                    out.category = cat.into();
+                }
+                run.trace.push(json!({"ui_answer": false, "steps": "the rules' own"}));
+                Ok(())
+            }
+            // Yes to the one change a ui question named: the GUI makes exactly it from the recorded way there, no model.
+            _ if cfg.ui_granted == Some(true) && m.ui_on() && run.ui.confirmed_change(m, cfg.ui_offer.as_ref(), &mut out, &mut run.trace) => {
+                if let Some(cat) = earlier.and_then(|c| c.category()) {
+                    out.category = cat.into();
+                }
+                Ok(())
+            }
             // The answer to "May Autoheal take control…?": the fix model goes on with the same task, no new checks.
             _ if cfg.ui_granted.is_some() => {
                 if let Some(cat) = earlier.and_then(|c| c.category()) {
@@ -1603,12 +1782,16 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 run.trace.push(json!({"intent": "about the offer"}));
                 Ok(())
             }
-            // "I deleted a folder called Taxes": file recovery's question, no model, nothing checked.
+            // "I deleted a folder called Taxes": searched for at once (read-only), the finds shown with the question
+            // which one to restore; no name: asked for. No model.
             _ if category.is_none() && let Some(name) = deleted_file(text) => {
-                let prompt = recover_prompt(&name);
-                (out.category, out.status, out.summary) = ("recover".into(), "needs_user".into(), prompt.clone());
-                out.needs_user = Some(json!({"kind": "confirm_recover", "prompt": prompt, "query": name}));
                 run.trace.push(json!({"intent": "recover"}));
+                if name.is_empty() {
+                    crate::recover::ask_name(&mut out);
+                } else {
+                    let t = crate::recover::search(m, &name, &mut out);
+                    run.trace.push(t);
+                }
                 Ok(())
             }
             // "Should I update?": the update rule answers, no model; what it can't read goes to the fix model.
@@ -1617,6 +1800,18 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                     out.escalated = true;
                     run.trace.push(json!({"escalate": "check_updates could not read this computer's update status: look with read-only commands, and never say it is up to date."}));
                 }
+                Ok(())
+            }
+            Some(c) if web.is_some() => {
+                out.category = c.category().unwrap_or("camera").into();
+                let w = web.as_ref().expect("checked");
+                let t = web_answer(m, w, text, &mut out);
+                // Safari's website setting: Autoheal looks into it with the user's yes rather than steps (issue #24).
+                let page = if w["device"] == "mic" { "microphone" } else { "camera" };
+                if t["safari_steps"] == true && cfg.ui_tool && m.ui_on() && crate::ui::look_offer(&mut out, m.os(), "safari", page) {
+                    run.trace.push(json!({"offer": "ui", "app": "safari", "page": page}));
+                }
+                run.trace.push(json!({"follow_up": "web app", "answer": t}));
                 Ok(())
             }
             Some(c) if went.is_some() => {
@@ -1644,6 +1839,14 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 let (app, dev) = in_app.as_ref().expect("checked");
                 out.category = c.category().unwrap_or("audio").into();
                 crate::media::in_app_answer(app, dev, &mut out);
+                // The app is a web app in a browser (`web_answer` kept which): its own settings on its site, looked
+                // into with the user's yes rather than steps (issue #24).
+                let browser = c.applied().find_map(|a| (a["args"]["app"] == app.as_str()).then(|| a["args"]["browser"].as_str().and_then(crate::ui::browser_app)).flatten());
+                if let (Some(b), Some(host)) = (browser, web_sites(app).and_then(|s| s.first())) {
+                    if cfg.ui_tool && m.ui_on() && crate::ui::look_offer(&mut out, m.os(), b, &format!("site:{host}")) {
+                        run.trace.push(json!({"offer": "ui", "app": b, "site": host}));
+                    }
+                }
                 run.trace.push(json!({"follow_up": "fix did not help", "next_step": "in the app"}));
                 Ok(())
             }
@@ -1678,7 +1881,9 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
     // The intake model named no language (or did not run): the user's words, then earlier ones, then the app's language.
     if out.language.is_empty() {
         let before: Vec<&str> = earlier.iter().flat_map(|c| c.turns.iter().map(|t| t.user.as_str())).collect();
-        let (l, from) = match guess_language(text).or_else(|| guess_language(&before.join("\n"))) {
+        // An answer to "May Autoheal…?" is a click ("Yes, go ahead."), no sign of the user's language: earlier words first.
+        let said = if cfg.ui_granted.is_some() { None } else { guess_language(text) };
+        let (l, from) = match said.or_else(|| guess_language(&before.join("\n"))).or_else(|| guess_language(text)) {
             Some(l) => (l, "cue words"),
             None => (cfg.locale, "app language"),
         };
@@ -1702,8 +1907,11 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
             stop(&mut out, &e, true);
         }
     }
-    // Closing only system parts or Autoheal: close_app's one-line refusal, never steps around it.
-    if out.needs_user.is_none() && out.status != "fixed" && let Some(line) = crate::repair::close_refusal(text, &run.trace) {
+    // Closing only system parts or Autoheal: close_app's one-line refusal, never steps around it, nor the model's own
+    // "are you sure you want Autoheal to close it?" (ask_user) about what close_app refused (gate 79fad18).
+    let asked_itself = out.needs_user.as_ref().is_some_and(|n| n["kind"] == "confirm_data_loss");
+    if (out.needs_user.is_none() || asked_itself) && out.status != "fixed" && let Some(line) = crate::repair::close_refusal(text, &run.trace) {
+        out.needs_user = None;
         (out.summary, out.details, out.steps_for_user, out.tips, out.os_limit, out.steps_reason) = (line, String::new(), vec![], vec![], false, None);
         run.trace.push(json!({"guard": true, "close": "refusal only"}));
     }
@@ -1827,20 +2035,41 @@ fn bluetooth_off(r: &Value) -> bool {
     r["root_cause"] == "bluetooth.off" || r["findings"].as_array().is_some_and(|f| f.iter().any(|x| x["id"] == "bluetooth.off" && x["ok"] == false))
 }
 
+/// The checks found that the OS doesn't let an app use the microphone or camera (`audio.app_denied` /
+/// `camera.app_denied`, the result's root cause): `app_media_access`'s arguments for the first such app.
+fn denied_app(r: &Value) -> Option<Value> {
+    let id = r["root_cause"].as_str().filter(|id| matches!(*id, "audio.app_denied" | "camera.app_denied"))?;
+    let f = r["findings"].as_array()?.iter().find(|x| x["id"] == id && x["ok"] == false)?;
+    let app = f["evidence"]["apps"].as_str()?.split(',').next()?.trim();
+    (!app.is_empty()).then(|| json!({"app": app, "device": if id == "camera.app_denied" { "camera" } else { "mic" }}))
+}
+
 /// A check's result (`rules`, the rules alone) whose steps Ask Autoheal does itself on this machine, by rule: the GUI
-/// shows "Let Autoheal do it" on it (`assist`). `ui`: the ui A/B group and a GUI that can operate apps. Only Bluetooth
-/// switched off on a Mac so far (`bluetooth_rule`); elsewhere the rules switch it on themselves.
+/// shows "Let Autoheal do it" on it (`assist`). `ui`: the ui A/B group and a GUI that can operate apps. Bluetooth
+/// switched off on a Mac (`bluetooth_rule`; elsewhere the rules switch it on themselves), and an app the OS doesn't let
+/// use the microphone or camera (`app_media_access`, on every OS that has the rule).
 pub fn can_assist(os: Os, ui: bool, rules: &Value) -> bool {
-    os == Os::MacOs && ui && rules["status"] == "needs_user" && bluetooth_off(rules)
+    rules["status"] == "needs_user" && ((os == Os::MacOs && ui && bluetooth_off(rules)) || denied_app(rules).is_some())
 }
 
 /// "Let Autoheal do it" on `rules` (`can_assist`): Autoheal's one-line offer for it, by rule, no model; None when this
-/// machine can't after all.
-pub fn assist(m: &dyn Machine, rules: &Value) -> Option<Outcome> {
+/// machine can't after all (the app's permission turned out fine, or the app isn't there).
+pub fn assist(m: &mut dyn Machine, rules: &Value) -> Option<Outcome> {
     if !can_assist(m.os(), m.ui_on(), rules) {
         return None;
     }
     let mut out = Outcome { summary: rules["summary"].as_str().unwrap_or("").into(), rules: rules.clone(), ..Default::default() };
+    if let Some(args) = denied_app(rules) {
+        // The tool's own ask-first question (`media::ask`); its yes goes to `answer_action`.
+        let r = m.call("app_media_access", &args);
+        out.trace.push(json!({"tool": "app_media_access", "args": args, "result": short(&r)}));
+        let n = r["needs_user"].as_object().filter(|n| n.get("kind").and_then(Value::as_str) == Some(ACTION_OFFER))?;
+        out.category = rules["category"].as_str().unwrap_or("").into();
+        out.root_cause = rules["root_cause"].as_str().map(String::from);
+        (out.status, out.summary) = ("needs_user".into(), n["prompt"].as_str().unwrap_or("").into());
+        out.needs_user = Some(Value::Object(n.clone()));
+        return Some(out);
+    }
     crate::ui::bluetooth_offer(&mut out);
     out.trace.push(json!({"guard": true, "offer": "bluetooth on through System Settings, from the checks' result"}));
     Some(out)
@@ -1912,6 +2141,22 @@ pub fn limit_message(limit: u64, resets: &str) -> String {
     format!("You've used this month's {limit} questions. They reset on {resets}.")
 }
 
+/// The rules asked their own yes/no question (empty the Trash? fix these 2?) about what the user's words cover: it
+/// becomes the answer, whatever the intake model did instead (escalated it, or gave no decision). False: not so.
+fn rules_question(run: &mut Run, text: &str, out: &mut Outcome, why: &str) -> bool {
+    if run.preference || uncovered(text, &out.category).is_some() || out.rules["status"] != "needs_user" || !out.rules["needs_user"]["kind"].as_str().is_some_and(|k| k.starts_with("confirm_")) {
+        return false;
+    }
+    run.trace.push(json!({"guard": true, "intake": "the rules' own question, not escalated", "reason": why}));
+    out.status = "needs_user".into();
+    out.summary = out.rules["summary"].as_str().unwrap_or("").into();
+    out.root_cause = out.rules["root_cause"].as_str().map(String::from);
+    out.steps_for_user = serde_json::from_value(out.rules["steps_for_user"].clone()).unwrap_or_default();
+    out.os_limit = out.rules["os_limit"] == true;
+    out.needs_user = Some(out.rules["needs_user"].clone());
+    true
+}
+
 /// `text`: the user's own words (`user` adds the button they pressed, whose name must not count as a subject);
 /// `opening`: the first message the model gets (`user`, after the conversation so far on a follow-up).
 fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &str, out: &mut Outcome) -> Result<(), String> {
@@ -1929,6 +2174,12 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
         let cs = calls(&msg);
         if cs.is_empty() {
             if nudged {
+                // No decision after the rules asked their own question: that question is the answer (gate 6e4d620
+                // slow-old-laptop-windows: GLM wrote text twice, the stop dropped the health sweep's question and the
+                // update offer took its place).
+                if !first && rules_question(run, text, out, "no decision") {
+                    return Ok(());
+                }
                 return Err("intake model gave no decision".into());
             }
             nudged = true;
@@ -1941,8 +2192,10 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
                     let cat = args["category"].as_str().filter(|c| CATEGORIES.contains(c)).unwrap_or("internet");
                     if let Some(l) = language_of(&args["language"]).filter(|_| out.language.is_empty()) {
                         // "other" for plain Italian or English words (seen from GLM flash in the evals): the cue words win.
+                        // So do they when they clearly say another language than English and the intake says otherwise
+                        // (gate 1e03d9b: GLM gave "en" for "macos erlaubt discord die Kamera nicht", 1 run in 3).
                         let (l, from) = match guess_language(text) {
-                            Some(g) if l == OTHER => (g, "cue words"),
+                            Some(g) if l == OTHER || (g != l && g != "en") => (g, "cue words"),
                             _ => (l, "intake"),
                         };
                         out.language = l.into();
@@ -1969,6 +2222,13 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
                         run.trace.push(json!({"escalate": why, "guard": true}));
                         return Ok(());
                     }
+                    // A call app and its microphone or camera: that app (is it installed? its permission) is checked
+                    // first (`media::first`), whatever the device checks found; their own question or fix stays theirs.
+                    if out.rules["status"] != "fixed" && out.rules["needs_user"].is_null() && run.device.is_some_and(|d| !caps::media_candidates(text, d).is_empty()) {
+                        out.escalated = true;
+                        run.trace.push(json!({"escalate": "The user names a call app and its microphone or camera: that app is checked first.", "guard": true}));
+                        return Ok(());
+                    }
                     // The internet rules only check the whole connection: their fix doesn't show that one app the user named works.
                     if out.category == "internet" && out.rules["status"] == "fixed"
                         && let Some(app) = named_app(user)
@@ -1992,18 +2252,7 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
                 }
                 // The rules ask their own yes/no question (empty the Trash?): that question is the answer, whatever the
                 // model decided (seen: GLM flash escalating it, then the fix model asking it again in its own words).
-                "escalate" if !first && !run.preference && uncovered(text, &out.category).is_none() && out.rules["status"] == "needs_user"
-                    && out.rules["needs_user"]["kind"].as_str().is_some_and(|k| k.starts_with("confirm_")) =>
-                {
-                    run.trace.push(json!({"guard": true, "intake": "the rules' own question, not escalated", "reason": args["reason"]}));
-                    out.status = "needs_user".into();
-                    out.summary = out.rules["summary"].as_str().unwrap_or("").into();
-                    out.root_cause = out.rules["root_cause"].as_str().map(String::from);
-                    out.steps_for_user = serde_json::from_value(out.rules["steps_for_user"].clone()).unwrap_or_default();
-                    out.os_limit = out.rules["os_limit"] == true;
-                    out.needs_user = Some(out.rules["needs_user"].clone());
-                    return Ok(());
-                }
+                "escalate" if !first && rules_question(run, text, out, args["reason"].as_str().unwrap_or("")) => return Ok(()),
                 "escalate" if !first => {
                     if let Some(c) = args["category"].as_str().filter(|c| CATEGORIES.contains(c)) {
                         out.category = c.into();
@@ -2021,7 +2270,14 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
 /// `user`: the user's request (for the judge); `opening`: it after the conversation so far (`follow_up`).
 fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up: bool, out: &mut Outcome) -> Result<(), String> {
     let cfg = run.cfg.clone();
-    let tools = fix_tools(m, cfg.tier, cfg.ui_tool && run.ui.granted != Some(false));
+    let mut tools = fix_tools(m, cfg.tier, cfg.ui_tool && run.ui.granted != Some(false));
+    // The deeper look (a browser after the user's yes, or "still not working" with ui on): the typed site permission
+    // tool already had its turn (gate chrome-meet-camera-windows@it: Haiku went back to it and gave steps); what the
+    // page shows is changed with ui, asked first.
+    let deeper_now = cfg.still_broken || (cfg.earlier.is_some() && convo::reply(user) == Some(convo::Reply::Fails));
+    if crate::ui::browser_look(cfg.ui_granted, cfg.ui_offer.as_ref()) || (deeper_now && tools.iter().any(|t| t["function"]["name"] == "ui")) {
+        tools.retain(|t| t["function"]["name"] != "allow_site_media");
+    }
     let can: Vec<String> = tools.iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect();
     let why = run.trace.iter().rev().find_map(|t| t["escalate"].as_str()).map(|r| format!("\nWhy this was handed to you: {r}")).unwrap_or_default();
     let checked = if out.rules.is_null() { String::new() } else { format!("\n{}", inherited(&out.rules, cfg.still_broken)) };
@@ -2045,6 +2301,12 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     let said: Vec<&str> = cfg.earlier.iter().flat_map(|c| c.turns.iter().map(|t| t.user.as_str())).chain([user]).collect();
     if let Some((t, asks)) = crate::media::first(m, &said.join("\n"), run.device, cfg.earlier.as_ref(), &can).filter(|_| !run.preference) {
         context.push_str(&format!("\nAutoheal already checked the app's permission (app_media_access): {}", t["result"]));
+        // Not installed: said so, never a cause or an offer for it; a web app's browser is asked about (issue #23).
+        if t["result"]["missing"] == true {
+            web_ask(m.os(), &t["args"], t["result"]["summary"].as_str().unwrap_or(""), out);
+            run.trace.push(t);
+            return Ok(());
+        }
         run.trace.push(t);
         if let Some(n) = asks {
             (out.status, out.summary) = ("needs_user".into(), n["prompt"].as_str().unwrap_or("").into());
@@ -2068,7 +2330,23 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     if can.iter().any(|n| n == "ui") {
         system.push_str(UI_RULES);
     }
+    // The deeper look: the user says what the checks offered didn't help (or answers a ui question of it).
+    let deeper = cfg.still_broken || cfg.ui_granted.is_some() || (cfg.earlier.is_some() && convo::reply(user) == Some(convo::Reply::Fails));
+    run.ui.checked = !out.rules.is_null() || deeper;
+    run.ui.said = said.join("\n");
+    let looks = deeper && can.iter().any(|n| n == "ui");
     match (cfg.ui_granted, &cfg.ui_offer) {
+        (Some(true), Some(o)) if o["pending"].is_object() => context.push_str(&(format!(
+            "\nThe user said yes to this change: {}. Call ui with op open ({}, as before: the window is as you left it), then do exactly that act again (it goes through now), check the result it returns, then finish.",
+            crate::ui::change_prompt(&o["pending"], &crate::ui::browser_label(o["app"].as_str().unwrap_or(""))),
+            json!({"app": o["app"], "page": o["page"]})
+        ) + run.ui.note.as_deref().unwrap_or(""))),
+        (Some(false), Some(o)) if o["pending"].is_object() => context.push_str("\nThe user said no to that change: leave it as it is and finish with what you found and the plain steps for them."),
+        (Some(true), Some(o)) if ["safari", "chrome", "edge", "firefox"].contains(&o["app"].as_str().unwrap_or("")) => context.push_str(&format!(
+            "\nThe user said yes to Autoheal looking into {} for this task: call ui with op open now ({}). Find the cause by reading: the website's permission in the browser's settings, and when that is fine, the web app's own settings (op open with site, the website the user named: e.g. its User Settings > Voice & Video, which camera or microphone it uses). Change what is wrong with ui act yourself: each change asks the user by itself, so never give steps for a setting you can reach. The page you read is the truth: when it shows a block that a typed tool missed (another browser profile), change it there with ui, not with the typed tool. Then finish with what you found.",
+            crate::ui::browser_label(o["app"].as_str().unwrap_or("")),
+            o
+        )),
         (Some(true), o) => context.push_str(&format!(
             "\nThe user said yes to Autoheal operating {} for this task: call ui with op open now ({}), make the change, check the result it returns, then finish.",
             o.as_ref().and_then(|o| o["app"].as_str()).unwrap_or("Settings"),
@@ -2091,9 +2369,10 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     let mut msgs = vec![json!({"role": "system", "content": system}), json!({"role": "user", "content": context})];
     let mut asked: HashMap<String, usize> = HashMap::new();
     let mut rejects = 0;
+    let mut nudged_look = false;
     let mut idle = 0;
     // Evidence that already answers the user: the next turn is the answer, not more digging.
-    let mut settled: Option<String> = site_settled(&out.rules).then(|| NO_SITE_BLOCK.to_string());
+    let mut settled: Option<String> = (site_settled(&out.rules) && !looks).then(|| NO_SITE_BLOCK.to_string());
     // The last `browser_media_permissions` result, for the offer.
     let mut perms: Option<Value> = None;
     loop {
@@ -2176,6 +2455,15 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 reply(&mut msgs, &id, &res);
                 continue;
             }
+            // The browser look gives steps without having changed anything while ui still works: the setting it names is
+            // within reach (gate discord-web-camera-safari: "the cause is in Discord itself" + steps), once.
+            if name == "finish" && !nudged_look && crate::ui::browser_look(cfg.ui_granted, cfg.ui_offer.as_ref()) && run.ui.idle() && args["steps_for_user"].as_array().is_some_and(|s| !s.is_empty()) {
+                nudged_look = true;
+                let res = json!({"error": "Don't hand the user steps for a setting you can reach: open the website they named with ui (op open, site) or the browser's settings, find that setting and change it with ui act (Autoheal asks the user first). Steps only for what ui refused."});
+                run.trace.push(json!({"tool": name, "args": args, "result": res}));
+                reply(&mut msgs, &id, &res);
+                continue;
+            }
             let res = match name.as_str() {
                 "finish" => match final_answer(&args, rejects < 2, out, &can, Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace) }) {
                     Ok(cap) => {
@@ -2246,10 +2534,15 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 // Settings, operated through the GUI; its first call only asks (the run ends with that question).
                 "ui" => {
                     let os = m.os();
+                    run.ui.cost = run.cost;
                     let r = run.ui.call(os, &args, &mut |req| m.ui(req));
+                    // The call as made: an open without the app gets the one it went to.
+                    if let Some(a) = run.ui.resolved.take().filter(|_| args["op"] == "open") {
+                        args["app"] = json!(a);
+                    }
                     if let Some(n) = r["needs_user"].as_object().filter(|n| n.get("kind").and_then(Value::as_str) == Some(crate::ui::UI_OFFER)) {
                         out.status = "needs_user".into();
-                        out.summary = crate::ui::QUESTION.into();
+                        out.summary = n.get("prompt").and_then(Value::as_str).unwrap_or(crate::ui::QUESTION).into();
                         out.needs_user = Some(Value::Object(n.clone()));
                         run.trace.push(json!({"tool": name, "args": args, "result": r}));
                         return Ok(());
@@ -2268,6 +2561,12 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 _ if !run.may_change() && !READ_ONLY.contains(&name.as_str()) && !ASKS_FIRST.contains(&name.as_str()) => json!({"status": "refused", "reason": NOT_ASKED}),
                 _ => {
                     let r = m.call(&name, &args);
+                    // The model looked for a deleted file: the finds and the question which one, by the rules.
+                    if name == "find_deleted" {
+                        crate::recover::answer(args["query"].as_str().unwrap_or(""), &r, out);
+                        run.trace.push(json!({"tool": name, "args": args, "result": {"found": r["results"].as_array().map_or(0, Vec::len), "error": r["error"]}}));
+                        return Ok(());
+                    }
                     if name == "check_updates" {
                         run.trace.push(json!({"updates": r["id"]}));
                     }
@@ -2302,13 +2601,15 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                     if name == "browser_media_permissions" {
                         perms = Some(r.clone());
                     }
-                    if let Some(why) = conclusive(&name, &r) {
+                    if let Some(why) = conclusive(&name, &r).filter(|w| !(looks && *w == NO_SITE_BLOCK)) {
                         settled = Some(why.into());
                     }
                     r
                 }
             };
-            run.trace.push(json!({"tool": name, "args": args, "result": short(&res)}));
+            // A web page's text goes to the model only: the trace (shared chats' telemetry) keeps what was done.
+            let kept = if name == "ui" && run.ui.browser().is_some() { crate::ui::without_page(&res) } else { short(&res) };
+            run.trace.push(json!({"tool": name, "args": args, "result": kept}));
             reply(&mut msgs, &id, &res);
         }
     }
@@ -2391,10 +2692,15 @@ fn final_answer(args: &Value, strict: bool, out: &mut Outcome, can: &[String], c
             caps::Offer::Direct => format!("call {} to fix it", c.call().0),
         };
         Some(format!("Autoheal can do this itself with {} ({}). Don't give the user steps for it, and never say Autoheal or the system can't or isn't allowed to: offer it as a yes/no question instead: {how}. Steps only for what no tool can do.", c.call().0, c.does))
+    } else if crate::claims::only_you(&text) {
+        Some("Never say only the user can do it: say plainly that Autoheal can't do it yet, then the steps.".into())
     } else if !cx.updates_ok && crate::claims::claims_up_to_date(&text) {
         Some("Never say the computer is up to date or needs no update without checking: call check_updates, then answer from its result.".into())
     } else if let Some(names) = unnamed {
         Some(format!("Several devices are set up ({names}): name the one each sentence is about, never just \"the printer\"."))
+    } else if !["", "en", OTHER].contains(&out.language.as_str()) && guess_language(&summary) == Some("en") {
+        // Gate discord-web-camera-macos-ui@it: Haiku wrote its last line in English after reading Safari's labels.
+        Some(format!("The user writes in {}: write summary and steps_for_user in {0}, not English.", autoheal_core::i18n::language(&out.language)))
     } else if steps.is_empty() && matches!(status, "failed" | "needs_user" | "not_your_fault") && !(status == "needs_user" && asks(&summary)) {
         Some("The user still has the problem: add 2-3 plain steps_for_user they can take.".into())
     } else {
@@ -2609,6 +2915,15 @@ pub fn answer_action(m: &mut dyn Machine, offer: Option<&Value>, category: &str)
     }
     if out.status == "fixed" && n > 1 && r["verified"] == true {
         out.summary = format!("{} works again.", app);
+    }
+    // A permission fix that failed: the switch itself (Privacy & Security, the privacy settings), never the generic
+    // restart and report steps (issue #23); one that reset but couldn't restart the app keeps its own step.
+    if out.status == "failed" && key == "app_media_access" {
+        if r["verified"] != false {
+            let (a, d) = (args["app"].as_str().unwrap_or("").to_string(), args["device"].as_str().unwrap_or("").to_string());
+            crate::media::next_step_answer(m, &a, &d, &mut out);
+        }
+        return out;
     }
     if out.status == "failed" {
         if r["verified"] == false && next_offer(m, key, &args, &app, n, &mut out) {
@@ -2903,6 +3218,75 @@ fn powershell(run: &mut Run, m: &mut dyn Machine, user: &str, args: &Value, aske
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    /// Issue #23: "macos erlaubt discord die Kamera nicht" with Discord not installed: said so and asked about the
+    /// browser; any reply but a no goes to the browser's own permissions: Safari gets its exact steps, Chrome the
+    /// site's Allow, a browser macOS denies its permission fix; never an offer for the missing app.
+    #[test]
+    fn a_missing_app_goes_to_the_browser() {
+        let perms = |found: Value, blocked: Value, macos: Value, open: Value| json!({"camera": {"browsers_found": found, "blocked": blocked, "policy_blocks": [], "open": open, "macos_permission_of_call_apps": macos}});
+        let sim = |os: &str, perms: Value| {
+            let s: crate::sim::Scenario = serde_json::from_value(json!({"id": "t", "os": os, "rules": {}, "tools": {"browser_media_permissions": perms}, "exec": [
+                {"match": "^@list$", "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n"},
+                {"match": "^@bundle /Applications/Safari\\.app$", "output": "com.apple.Safari\n"},
+                {"match": "^@tcc Camera com.apple.Safari$", "output": "denied"}]})).unwrap();
+            crate::sim::Sim::new(s, None)
+        };
+        let mut out = Outcome::default();
+        web_ask(Os::MacOs, &json!({"app": "Discord", "device": "camera"}), "Discord isn't installed on this Mac.", &mut out);
+        assert_eq!((out.status.as_str(), out.summary.as_str(), out.needs_user.is_none()), ("needs_user", "Discord isn't installed on this Mac. Do you use it in a web browser?", true));
+        let mut c = Convo::default();
+        c.push(crate::convo::Turn::new("macos erlaubt discord die Kamera nicht", &serde_json::to_value(&out).unwrap()));
+        for t in ["Ja, in Safari", "Funktioniert immer noch nicht", "im Browser"] {
+            assert!(web_due(&c, t).is_some(), "{t}");
+        }
+        for t in ["nein", "No.", "нет"] {
+            assert!(web_due(&c, t).is_none(), "{t}");
+        }
+        let w = web_due(&c, "Funktioniert immer noch nicht").unwrap();
+        // Safari only, nothing blocked: its exact steps, the lock line, nothing changed.
+        let mut m = sim("macos", perms(json!(["Safari"]), json!([]), json!([]), json!([])));
+        let mut o = Outcome::default();
+        web_answer(&mut m, &w, "Funktioniert immer noch nicht", &mut o);
+        assert_eq!((o.status.as_str(), o.summary.as_str(), o.os_limit, o.needs_user.is_none()), ("needs_user", "Allow the camera for discord.com in Safari's settings:", true, true));
+        assert_eq!(o.steps_for_user[1], "Click Camera and choose Allow next to discord.com.");
+        // "Hat nicht geholfen" after those steps: what is left is in Discord, by the rules.
+        let mut c2 = c.clone();
+        c2.push(crate::convo::Turn::new("Funktioniert immer noch nicht", &serde_json::to_value(&o).unwrap()));
+        assert_eq!(crate::media::in_app_due(&c2, "Hat nicht geholfen"), Some(("Discord".into(), "camera".into())));
+        // macOS denies Safari the camera: Safari's own permission fix, asked first.
+        let mut m = sim("macos", perms(json!(["Safari", "Google Chrome"]), json!([]), json!([{"name": "Safari", "allowed": false, "call": true}]), json!([])));
+        let mut o = Outcome::default();
+        web_answer(&mut m, &w, "ja", &mut o);
+        let n = o.needs_user.clone().expect("asks");
+        assert_eq!((n["offer"]["tool"].as_str(), n["offer"]["args"]["app"].as_str()), (Some("app_media_access"), Some("Safari")), "{n}");
+        // Chrome named (Windows): the site's Allow, asked first.
+        let mut m = sim("windows", perms(json!(["Google Chrome", "Microsoft Edge"]), json!([{"browser": "Google Chrome", "blocked_sites": ["Discord"]}]), Value::Null, json!(["Google Chrome"])));
+        let mut o = Outcome { category: "camera".into(), ..Default::default() };
+        web_answer(&mut m, &w, "ja, Chrome", &mut o);
+        let n = o.needs_user.clone().expect("asks");
+        assert_eq!((n["kind"].as_str(), n["offer"]["browser"].as_str(), n["offer"]["origins"].clone()), (Some(ALLOW_OFFER), Some("Google Chrome"), json!(["discord.com"])));
+        // Two browsers, none named, open or blocking: which one, once; then the assistant.
+        let mut m = sim("windows", perms(json!(["Google Chrome", "Microsoft Edge"]), json!([]), Value::Null, json!([])));
+        let mut o = Outcome::default();
+        web_answer(&mut m, &w, "ja", &mut o);
+        assert_eq!(o.summary, "Which web browser do you use for Discord?");
+        let again = o.applied.last().unwrap()["args"].clone();
+        let mut o = Outcome::default();
+        web_answer(&mut m, &again, "weiß nicht", &mut o);
+        assert!(o.escalated && o.needs_user.is_none());
+        // An app with no web version: only that it isn't installed.
+        let mut out = Outcome::default();
+        web_ask(Os::MacOs, &json!({"app": "Signal", "device": "mic"}), "Signal isn't installed on this Mac.", &mut out);
+        assert_eq!((out.status.as_str(), out.summary.as_str(), out.applied.len()), ("failed", "Signal isn't installed on this Mac.", 0));
+    }
+
+    /// Issue #17: German replies address the user with Sie, in the fix and the app-info prompts.
+    #[test]
+    fn german_is_formal() {
+        assert!(language_rule("de").contains("formally with Sie") && fix_prompt(1, None, Os::MacOs, "de").contains("never with du"));
+        assert!(!language_rule("it").contains("Sie") && address("en").is_empty());
+    }
 
     /// Scripted provider: chat replies in order; decisions always safe.
     struct Script(RefCell<Vec<Value>>, RefCell<Vec<Value>>);
@@ -3239,6 +3623,8 @@ mod tests {
         let bodies = p.1.borrow();
         let models: Vec<&str> = bodies.iter().filter_map(|b| b["model"].as_str()).collect();
         assert_eq!(models, [GLM, GLM, HAIKU], "intake stays, the fix model is Haiku");
+        let fallbacks: Vec<&str> = bodies.iter().filter_map(|b| b[crate::provider::FALLBACK].as_str()).collect();
+        assert_eq!(fallbacks, [HAIKU, HAIKU, GLM], "a stalled call's last attempt goes to the other configured model");
         assert_eq!(o.language, "it");
         assert!(o.trace.iter().any(|t| t["language"] == "it" && t["from"] == "intake"), "{:?}", o.trace);
         let fix = bodies[2]["messages"][0]["content"].as_str().unwrap();
@@ -3277,6 +3663,10 @@ mod tests {
             ("Audio?", Some("fr"), "en", "other", "intake"),
             ("Edge non apre nessun sito, ma Chrome funziona", Some("other"), "en", "it", "cue words"),
             ("the browser couldn't open pages, and the printer also stopped printing", Some("other"), "en", "en", "cue words"),
+            // The intake naming English for plainly German or Italian words (gate 1e03d9b): the words win.
+            ("macos erlaubt discord die Kamera nicht", Some("en"), "de", "de", "cue words"),
+            ("Nessuno mi vede su Google Meet. Uso Chrome.", Some("en"), "it", "it", "cue words"),
+            ("Nobody can see me in Google Meet. I use Chrome.", Some("other"), "en", "en", "cue words"),
         ] {
             let p = routed(named, 0.001);
             let o = run(&p, &mut Fake::default(), &Config { locale: autoheal_core::i18n::locale(ui), ..Config::default() }, said, None);
@@ -3310,6 +3700,21 @@ mod tests {
         let o = run(&p, &mut Fake::default(), &Config { max_cost: 0.004, ..Config::default() }, "non sento niente", None);
         assert!(o.stopped.as_deref().is_some_and(|s| s.contains("cost limit")), "{o:?}");
         assert!((o.cost - 0.005).abs() < 1e-9 && p.1.borrow().len() == 3, "no turn after the cap: {}", o.cost);
+    }
+
+    /// Gate discord-web-camera-macos-ui@it: an English last line for an Italian user goes back once to be rewritten; the
+    /// user's own language passes, and a non-strict (last) turn keeps it.
+    #[test]
+    fn an_answer_in_english_for_another_language_is_rewritten() {
+        let fixed = |s: &str| json!({"status": "fixed", "root_cause": "x", "summary": s});
+        let mut it = Outcome { category: "camera".into(), language: "it".into(), ..Outcome::default() };
+        let e = final_answer(&fixed("In Safari, discord.com was set to ask for the camera every time, so it was blocked during calls."), true, &mut it, &[], Judging::default()).err().expect("sent back");
+        assert!(e["error"].as_str().unwrap().contains("Italian"), "{e}");
+        assert!(final_answer(&fixed("Ho impostato Safari in modo che discord.com possa usare la fotocamera."), true, &mut it, &[], Judging::default()).is_ok());
+        let mut de = Outcome { category: "camera".into(), language: "de".into(), ..Outcome::default() };
+        assert!(final_answer(&fixed("In Discord war \"OBS Virtual Camera\" als Kamera gewählt, die kein Bild liefert."), true, &mut de, &[], Judging::default()).is_ok(), "German with an English device name");
+        let mut en = Outcome { category: "camera".into(), language: "en".into(), ..Outcome::default() };
+        assert!(final_answer(&fixed("Safari now allows the camera for discord.com."), true, &mut en, &[], Judging::default()).is_ok());
     }
 
     /// Seen in the Italian sim eval with an English app: Haiku's Italian answer ended with the English follow-up question.
@@ -3427,6 +3832,10 @@ mod tests {
             ("wie kann ich gelöschte Dateien wiederherstellen", ""),
             ("как восстановить удалённые файлы", ""),
             ("I deleted a file called C:\\Users\\x", ""),
+            ("I lost my budget spreadsheet, can you get it back?", ""),
+            ("Ho perso il mio foglio di calcolo del budget, puoi recuperarlo?", ""),
+            ("Ich habe meine Budget-Tabelle verloren, kannst du sie zurückholen?", ""),
+            ("Я потерял таблицу с бюджетом, можешь её вернуть?", ""),
         ] {
             assert_eq!(deleted_file(text).as_deref(), Some(want), "{text}");
         }
@@ -3442,25 +3851,34 @@ mod tests {
             "Deleted files are taking space",
             "удали временные файлы",
             "lösche die temporären Dateien",
+            "I lost my wifi connection, can you get it back?",
+            "I lost the sound, can you restore it?",
+            "ho perso la connessione, puoi ripristinarla?",
+            "ich habe die WLAN-Verbindung verloren, kannst du sie wiederherstellen?",
+            "я потерял интернет, можешь вернуть?",
         ] {
             assert_eq!(deleted_file(text), None, "{text}");
         }
     }
 
     #[test]
-    fn a_deleted_folder_gets_the_recovery_question_with_no_model() {
-        for (text, prompt) in [
-            ("Ieri ho cancellato una cartella chiamata Taxes", "Cerco \"Taxes\" tra i file eliminati e le copie precedenti?"),
-            ("I deleted a folder called Taxes yesterday", "Look for “Taxes” among deleted files and earlier copies?"),
-        ] {
+    fn a_deleted_folder_is_looked_for_and_offered_with_no_model() {
+        let taxes = json!({"results": [{"id": "0123456789abcdef", "kind": "folder", "name": "Taxes", "from": "/Users/a/Documents", "source": "trash", "when": "2026-12-03T10:00:00Z", "size": 9, "files": 3}]});
+        for text in ["Ieri ho cancellato una cartella chiamata Taxes", "I deleted a folder called Taxes yesterday"] {
             let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
-            let mut m = clock_wrong();
+            let mut m = Fake { tool: Some(taxes.clone()), ..clock_wrong() };
             let o = run(&p, &mut m, &Config::default(), text, None);
             assert!(m.rules_ran.is_empty() && p.1.borrow().is_empty(), "{text}: no checks, no model");
-            assert_eq!((o.category.as_str(), o.status.as_str(), o.summary.as_str()), ("recover", "needs_user", prompt), "{text}");
             let n = o.needs_user.unwrap();
-            assert_eq!((n["kind"].as_str(), n["prompt"].as_str(), n["query"].as_str()), (Some("confirm_recover"), Some(prompt), Some("Taxes")), "{text}");
+            assert_eq!((o.category.as_str(), o.status.as_str(), n["kind"].as_str()), ("recover", "needs_user", Some(ACTION_OFFER)), "{text}");
+            assert!(o.summary.contains("“Taxes”") && n["finds"][0]["files"] == 3, "{text}: {}", o.summary);
+            assert_eq!(n["offer"], json!({"tool": "restore_deleted", "args": {"id": "0123456789abcdef"}}));
         }
+        // No name: asked for, nothing searched.
+        let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+        let mut m = clock_wrong();
+        let o = run(&p, &mut m, &Config::default(), "I accidentally deleted a file", None);
+        assert_eq!((o.status.as_str(), o.needs_user.unwrap()["kind"].as_str()), ("needs_user", Some(crate::recover::NAME)));
     }
 
     #[test]
@@ -3497,6 +3915,10 @@ mod tests {
         let p = Script(RefCell::new(vec![call("finish", refusal.clone()), call("finish", refusal.clone()), call("finish", refusal)]), RefCell::new(vec![]));
         let o = run(&p, &mut clock_wrong(), &Config::default(), "close gnome-shell", None);
         assert_eq!((o.summary.as_str(), o.steps_for_user.len()), ("Autoheal never closes gnome-shell: it is part of the system.", 0), "{o:?}");
+        // Gate 79fad18, close-explorer-windows: after close_app refused, the model asked "are you sure...?" itself.
+        let p = Script(RefCell::new(vec![call("close_app", json!({"names": ["gnome-shell"]})), call("ask_user", json!({"sentence": "gnome-shell draws your desktop: are you sure you want Autoheal to close it?"}))]), RefCell::new(vec![]));
+        let o = run(&p, &mut clock_wrong(), &Config::default(), "close gnome-shell", None);
+        assert_eq!((o.summary.as_str(), o.needs_user.is_none()), ("Autoheal never closes gnome-shell: it is part of the system.", true), "{o:?}");
         // A refusal of something else keeps the model's own steps, never asking how they went.
         let refusal = json!({"status": "needs_user", "summary": "Autoheal can't open settings yet.", "steps_for_user": ["Press Windows+I."], "steps_reason": "no_tool"});
         let p = Script(RefCell::new(vec![call("finish", refusal.clone()), call("finish", refusal.clone()), call("finish", refusal)]), RefCell::new(vec![]));
@@ -5349,7 +5771,7 @@ mod tests {
         let offer = run(&p, &mut m, &cfg, "should I update my computer?", None);
         then(&mut cfg, "should I update my computer?", &offer);
         assert!(about_offer(cfg.earlier.as_ref(), "Which?").is_none(), "no names were read");
-        for t in ["Welche?", "dimmi quali sono", "zeig mir die Liste", "can you list them?", "покажи список"] {
+        for t in ["Welche?", "dimmi quali sono", "zeig mir die Liste", "can you list them?", "покажи список", "расскажи подробнее, что это", "tell me more about them first", "dimmi di più", "erzählen Sie mir mehr"] {
             assert!(about_offer(Some(&c_mac()), t).is_some(), "{t}");
         }
 
@@ -5392,7 +5814,7 @@ mod tests {
         let (_, o) = ask("devo aggiornare?", "mi spieghi di cosa si tratta?", "Sono correzioni di sicurezza.");
         assert_eq!(o.summary, format!("Sono correzioni di sicurezza. {q}"));
         assert!(o.summary.chars().count() <= autoheal_core::SHORT_LINE * 135 / 100);
-        let (_, o) = ask("should I update", "tell me more about them first", "They fix security holes.");
+        let (_, o) = ask("should I update", "are they important?", "They fix security holes.");
         // In English the question alone fills the line: the explanation goes to the details.
         assert_eq!(o.summary, "Waiting to install: Safari 18.2 and macOS 15.3. Open Software Update to install them? A few seconds, needs the internet.");
         assert!(o.details.starts_with("They fix security holes."), "{o:?}");
@@ -5484,9 +5906,15 @@ mod tests {
         let intake = || Script(RefCell::new(vec![call("run_rules", json!({"category": "slow"})), call("finish", json!({"status": "needs_user", "summary": "x"}))]), RefCell::new(vec![]));
         let swept = json!({"category": "slow", "status": "needs_user", "summary": sweep, "needs_user": {"kind": autoheal_core::health::KIND, "prompt": sweep},
             "findings": [{"id": "health.two_antivirus", "ok": false}, {"id": "health.startup_apps", "ok": false}], "actions": []});
-        let o = run(&intake(), &mut sim(swept), &Config::default(), "my laptop is old and slow", None);
+        let o = run(&intake(), &mut sim(swept.clone()), &Config::default(), "my laptop is old and slow", None);
         assert_eq!((o.summary.as_str(), o.needs_user.as_ref().unwrap()["kind"].as_str()), (sweep, Some(autoheal_core::health::KIND)));
         assert!(o.details.contains("45 days"), "the update line is in the details: {}", o.details);
+        // The intake model writes text twice instead of a decision (gate 6e4d620): the sweep's question still wins.
+        let words = json!({"choices": [{"message": {"role": "assistant", "content": "Your laptop can be faster."}}], "usage": {"cost": 0.001}});
+        let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "slow"})), words.clone(), words]), RefCell::new(vec![]));
+        let o = run(&p, &mut sim(swept.clone()), &Config::default(), "my laptop is old and slow, can you speed it up?", None);
+        assert_eq!((o.summary.as_str(), o.needs_user.as_ref().unwrap()["kind"].as_str(), o.stopped.as_deref()), (sweep, Some(autoheal_core::health::KIND), None), "{o:?}");
+        assert!(o.details.contains("45 days") && !o.escalated, "{}", o.details);
         let fine = json!({"category": "slow", "status": "healthy", "summary": "Nothing is slowing this computer down", "findings": [{"id": "slow.cpu", "ok": true}], "actions": []});
         let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "slow"})), call("finish", json!({"status": "healthy", "summary": "x"}))]), RefCell::new(vec![]));
         let o = run(&p, &mut sim(fine), &Config::default(), "is my PC ok?", None);
@@ -5515,11 +5943,11 @@ mod tests {
         let mut m = bt_mac(true);
         let off = m.run_rules("bluetooth", false);
         assert!(can_assist(Os::MacOs, true, &off));
-        let o = assist(&m, &off).expect("the offer");
+        let o = assist(&mut m, &off).expect("the offer");
         assert_eq!((o.needs_user.unwrap()["offer"].clone(), o.summary.as_str(), o.category.as_str()), (json!({"bluetooth": "on"}), crate::ui::BT_QUESTION, "bluetooth"));
         assert!(o.details.contains("switched off"), "what the checks found stays in the details: {}", o.details);
         // No ui group or GUI, another OS, another cause, or Bluetooth on: nothing.
-        assert!(!can_assist(Os::MacOs, false, &off) && assist(&bt_mac(false), &off).is_none());
+        assert!(!can_assist(Os::MacOs, false, &off) && assist(&mut bt_mac(false), &off).is_none());
         for os in [Os::Windows, Os::Linux] {
             assert!(!can_assist(os, true, &off), "{os:?}: the rules switch it on themselves");
         }
@@ -5529,6 +5957,31 @@ mod tests {
         assert!(!can_assist(Os::MacOs, true, &on));
         let fixed = json!({"status": "fixed", "root_cause": "bluetooth.off", "findings": []});
         assert!(!can_assist(Os::MacOs, true, &fixed));
+    }
+
+    /// "Fix" on a flagged "macOS doesn't let Signal use the microphone" (issue #22): the check's result gets "Let
+    /// Autoheal do it", and that asks app_media_access's own question for the first app it names; its yes is the
+    /// usual `answer_action`. Without the ui group too: the tool needs no GUI.
+    #[test]
+    fn a_denied_app_gets_its_app_media_access_offer() {
+        let denied = json!({"category": "audio", "status": "needs_user", "root_cause": "audio.app_denied", "summary": "macOS doesn't let Signal, Zoom use the microphone.",
+            "findings": [{"id": "audio.app_denied", "ok": false, "evidence": {"apps": "Signal, Zoom"}}], "actions": []});
+        let s: crate::sim::Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": denied, "exec": [
+            {"match": "^@list$", "output": " 304 /Applications/Signal.app/Contents/MacOS/Signal\n"},
+            {"match": "^@bundle /Applications/Signal\\.app$", "output": "org.whispersystems.signal-desktop\n"},
+            {"match": "^@tcc Microphone ", "output": "denied"}]})).unwrap();
+        let mut m = crate::sim::Sim::new(s, None);
+        assert!(can_assist(Os::MacOs, false, &denied) && can_assist(Os::Windows, false, &denied));
+        let o = assist(&mut m, &denied).expect("the offer");
+        let n = o.needs_user.clone().unwrap();
+        assert_eq!((n["kind"].as_str(), &n["offer"]["tool"], &n["offer"]["args"]), (Some(ACTION_OFFER), &json!("app_media_access"), &json!({"app": "Signal", "device": "mic"})));
+        assert_eq!((o.status.as_str(), o.category.as_str(), o.summary.as_str()), ("needs_user", "audio", n["prompt"].as_str().unwrap()));
+        let cam = json!({"status": "needs_user", "root_cause": "camera.app_denied", "findings": [{"id": "camera.app_denied", "ok": false, "evidence": {"apps": "Zoom"}}]});
+        assert_eq!(denied_app(&cam), Some(json!({"app": "Zoom", "device": "camera"})));
+        // Another cause shown, or no app named: no offer.
+        let other = json!({"status": "needs_user", "root_cause": "audio.mic_muted", "findings": [{"id": "audio.app_denied", "ok": false, "evidence": {"apps": "Signal"}}]});
+        let none = json!({"status": "needs_user", "root_cause": "audio.app_denied", "findings": [{"id": "audio.app_denied", "ok": false, "evidence": {"apps": ""}}]});
+        assert!(!can_assist(Os::MacOs, true, &other) && !can_assist(Os::MacOs, true, &none));
     }
 
     /// A question typed instead of Yes/No after the Bluetooth offer ("Wie lange dauert das?", gate

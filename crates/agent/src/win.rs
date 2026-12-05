@@ -135,6 +135,8 @@ impl WinMachine<'_> {
         let dev = if a.get(1).map(String::as_str) == Some("webcam") { Device::Camera } else { Device::Mic };
         match a[0].as_str() {
             "@consent" => ps_json(&crate::media::consent_script(dev)).map(|v| v.to_string()),
+            // Whether the app is installed at all (`appinfo::win_script`, read-only).
+            "@app-info" if a.len() == 2 => ps_json(&crate::appinfo::win_script(&a[1])).map(|v| v.to_string()),
             "@switches" => {
                 let r = match dev {
                     Device::Mic => self.category_fix(audio::PROBES, audio::FIXES, "microphone_privacy", "allow_microphone"),
@@ -402,6 +404,14 @@ impl Machine for WinMachine<'_> {
         };
         self.say(&step);
         match name {
+            "find_deleted" | "restore_deleted" => {
+                let progress = &mut self.progress;
+                crate::recover::os_call(name, args, &mut self.journal, &mut self.actions, &mut |s, n| {
+                    if let Some(p) = progress.as_mut() {
+                        p(s, n);
+                    }
+                })
+            }
             "run_probes" => {
                 let want: Vec<String> = serde_json::from_value(args["names"].clone()).unwrap_or_default();
                 let all = self.walk();

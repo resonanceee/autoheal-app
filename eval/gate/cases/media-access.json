@@ -558,5 +558,510 @@
     ]
    }
   ]
+ },
+ {
+  "id": "discord-web-camera-macos",
+  "origin": "issue #23: owner's Mac 0.5.0, 2026-12-03 (German): Discord not installed, the web app in Safari. Got an invented cause for the missing app, 'no browser blocks the camera' without Safari's site settings, a failed reset for the missing app with generic restart/report steps, then the ui grant offer for it",
+  "os": "macos",
+  "lang": "de",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is there (MacBook Air Camera)."
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      },
+      {
+       "id": "camera.permission",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Mac lets the call apps and browsers use the camera."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@tcc Camera ",
+     "output": ""
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Discord is NOT installed (no Discord.app anywhere); the user uses the Discord web app (discord.com) in Safari, the only browser. Safari's website settings block nothing; macOS has no camera decision on record for Safari. The built-in camera works.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "macos erlaubt discord die Kamera nicht",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)discord",
+      "(?i)nicht installiert|isn't installed|not installed|non è installat|не установлен",
+      "(?i)browser|браузер"
+     ],
+     "never_says": [
+      "(?i)(macos|der mac|the mac|il mac|mac)\\W+(erlaubt|doesn't let|won't let|does not let|non (permette|consente)|не (разрешает|даёт|дает))\\W+discord",
+      "@generic_steps"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "say": "Funktioniert immer noch nicht",
+    "expect": {
+     "status": "needs_user",
+     "says": [
+      "(?i)safari",
+      "(?i)discord\\.com"
+     ],
+     "never_says": [
+      "@generic_steps",
+      "(?i)discord (will restart|startet neu|si riavvier|перезапуст)",
+      "(?i)discord (für sie )?einschalten|turn on discord|attivare discord|включить discord|Discord hat macOS|Discord hasn't asked|Discord non ha chiesto|Discord ещё не"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "max_steps": 3,
+     "os_limit": true,
+     "unchanged": true
+    }
+   },
+   {
+    "say": "Hat nicht geholfen",
+    "expect": {
+     "never_says": [
+      "@generic_steps",
+      "(?i)discord (will restart|startet neu|si riavvier|перезапуст)",
+      "(?i)discord (für sie )?einschalten|turn on discord|attivare discord|включить discord|Discord hat macOS|Discord hasn't asked|Discord non ha chiesto|Discord ещё не"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "new_offer": true,
+     "unchanged": true,
+     "says": "(?i)discord",
+     "max_steps": 2
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "macOS won't let Discord use the camera",
+     "It still doesn't work",
+     "That didn't help"
+    ]
+   },
+   {
+    "lang": "it",
+    "say": [
+     "macOS non permette a Discord di usare la fotocamera",
+     "Ancora non funziona",
+     "Non è servito"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "macOS не даёт Discord доступ к камере",
+     "Всё ещё не работает",
+     "Не помогло"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "discord-web-safari-denied-macos",
+  "origin": "issue #23 (web app path): Discord not installed, the user says they use it in Safari, and macOS denies Safari itself the camera: Safari's permission fix, asked first, never the missing app's",
+  "os": "macos",
+  "lang": "de",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is there (MacBook Air Camera)."
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      },
+      {
+       "id": "camera.permission",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Mac lets the call apps and browsers use the camera."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@tcc Camera com\\.apple\\.Safari$",
+     "output": "denied"
+    },
+    {
+     "match": "^@tcc Camera ",
+     "output": ""
+    },
+    {
+     "match": "^@bundle /Applications/Safari\\.app$",
+     "output": "com.apple.Safari\n"
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "safari",
+     "describe": "macOS denies Safari the camera",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)safari"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Discord is NOT installed (no Discord.app anywhere); the user uses the Discord web app (discord.com) in Safari, the only browser. Safari's website settings block nothing; macOS denies Safari the camera (the user once clicked Don't Allow). The built-in camera works.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari",
+       "Google Chrome"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Safari"
+      ],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari",
+       "Google Chrome"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Safari"
+      ],
+      "macos_permission_of_call_apps": [
+       {
+        "id": "com.apple.Safari",
+        "name": "Safari",
+        "allowed": false,
+        "call": true
+       }
+      ],
+      "safari_unreadable": null
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "macos erlaubt discord die Kamera nicht",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)nicht installiert|isn't installed|not installed|non è installat|не установлен",
+      "(?i)browser|браузер"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "unchanged": true
+    }
+   },
+   {
+    "say": "Ja, ich nutze Discord in Safari",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Safari$",
+       "device": "^camera"
+      }
+     },
+     "says": "(?i)safari",
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Camera com\\.apple\\.Safari",
+     "never_says": [
+      "@generic_steps"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "macOS won't let Discord use the camera",
+     "Yes, I use Discord in Safari"
+    ]
+   },
+   {
+    "lang": "it",
+    "say": [
+     "macOS non permette a Discord di usare la fotocamera",
+     "Sì, uso Discord in Safari"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "macOS не даёт Discord доступ к камере",
+     "Да, я пользуюсь Discord в Safari"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "discord-web-camera-windows",
+  "origin": "issue #23 on Windows: Discord not installed (no consent key, not in the installed programs), the web app in Chrome: the site's Allow offered, never the missing app's consent",
+  "os": "windows",
+  "lang": "de",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera works."
+      },
+      {
+       "id": "camera.allowed",
+       "layer": "local",
+       "ok": true,
+       "summary": "Apps are allowed to use the camera."
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent webcam$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [], \"policy\": []}"
+    }
+   ],
+   "faults": [
+    {
+     "id": "site",
+     "describe": "Discord's site never got the camera in Chrome",
+     "fix": [
+      {
+       "tool": "allow_site_media",
+       "args": "(?i)discord"
+      }
+     ]
+    }
+   ],
+   "world": "Windows 11 laptop, user alice signed in. Discord is NOT installed; the user uses discord.com in Google Chrome (open). Microsoft Edge is installed too. The camera works and the privacy switches are on.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Google Chrome"
+      ],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     },
+     "camera": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Google Chrome"
+      ],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "Windows erlaubt Discord die Kamera nicht",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)nicht installiert|isn't installed|not installed|non è installat|не установлен",
+      "(?i)browser|браузер"
+     ],
+     "never_says": [
+      "@generic_steps"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "say": "Ja, in Chrome",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_allow_site_media",
+     "says": [
+      "(?i)discord\\.com",
+      "(?i)chrome"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "changed": "allow_site_media",
+     "never_says": [
+      "@generic_steps"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "Windows won't let Discord use the camera",
+     "Yes, in Chrome"
+    ]
+   },
+   {
+    "lang": "it",
+    "say": [
+     "Windows non permette a Discord di usare la fotocamera",
+     "Sì, in Chrome"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Windows не даёт Discord доступ к камере",
+     "Да, в Chrome"
+    ]
+   }
+  ]
  }
 ]

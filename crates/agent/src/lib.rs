@@ -11,6 +11,7 @@ pub mod media;
 pub mod provider;
 pub mod caps;
 pub mod psfilter;
+pub mod recover;
 pub mod repair;
 pub mod shfilter;
 pub mod sim;
@@ -158,7 +159,7 @@ pub fn linux_tools() -> Vec<Value> {
         ])
         .chain(LINUX_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
         .chain(linux_repairs())
-        .chain([close_app_spec(), app_media_spec()])
+        .chain([close_app_spec(), app_media_spec(), recover::find_spec()])
         .chain(update_specs())
         .collect()
 }
@@ -185,7 +186,7 @@ pub fn macos_tools() -> Vec<Value> {
             ),
         ])
         .chain(MACOS_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
-        .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), app_media_spec()])
+        .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), app_media_spec(), recover::find_spec()])
         .chain(update_specs())
         .collect()
 }
@@ -228,6 +229,8 @@ pub fn tool_step(name: &str) -> &'static str {
         "close_app" => "Closing the app",
         "app_media_access" => "Letting the app use the microphone or camera",
         "app_info" => "Looking the app up on this computer",
+        "find_deleted" => "Looking among deleted files and earlier copies",
+        "restore_deleted" => "Copying it to your Desktop",
         "check_updates" => "Checking for updates",
         "start_updates" => "Starting the updates",
         "ui" => "Changing the setting for you",
@@ -287,7 +290,7 @@ pub fn typed_tools() -> Vec<Value> {
         f("system_file_repair", format!("Check and repair Windows' own system files (DISM, then sfc): for Windows parts that crash or are missing. Long: up to an hour. {ASKS_ITSELF}"), json!({"type": "object", "properties": {}})),
     ])
     .chain(ONE_SHOT.iter().map(|(n, d)| f(n, d.to_string(), json!({"type": "object", "properties": {}}))))
-    .chain([close_app_spec(), app_media_spec()])
+    .chain([close_app_spec(), app_media_spec(), recover::find_spec()])
     .chain(update_specs())
     .collect()
 }
@@ -383,7 +386,7 @@ mod tests {
         assert!(!p.is_empty() && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::macos_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "app_media_access", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "app_media_access", "find_deleted", "check_updates", "start_updates"]);
         for n in &names[2..] {
             assert_ne!(super::tool_step(n), "Working on the problem", "{n} has no progress line");
         }
@@ -395,7 +398,7 @@ mod tests {
         assert!(p.iter().any(|(n, _)| n == "dns") && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::linux_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "app_media_access", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "app_media_access", "find_deleted", "check_updates", "start_updates"]);
         let fixes = &tools[1]["function"]["parameters"]["properties"]["name"]["enum"];
         assert!(fixes.as_array().unwrap().iter().any(|n| n == "use_public_dns") && !fixes.as_array().unwrap().iter().any(|n| n == "enable_location"), "Linux fixes only");
         for n in &names[2..] {

@@ -7,6 +7,13 @@
 //! yes runs the assistant again with `Config::ui_granted`), the allowlist, a step and a time budget, refusal once the
 //! user takes back control, password fields never read or typed into. Every step goes in the trace and the summary
 //! (`Session::summary`) tags the run for the report and telemetry.
+//!
+//! Browsers (Safari, Chrome, Edge, Firefox: issue #24) are the deeper look after the typed checks: only once they ran
+//! (`Session::checked`), only the website the user named (`site_named`) or the browser's settings, and every change
+//! is its own question (`change_prompt`): the GUI's driver answers `needs_confirm` instead of changing anything, the
+//! run ends with that one line, and the yes approves exactly that change (`Session::approved`), which the next run
+//! sends `confirmed`. Steps, time and cost carry over those questions (`offer`'s `steps`, `secs`), so one task stays
+//! within one budget.
 
 use crate::agent::Os;
 use autoheal_core::journal::{EntryStatus, Journal, Undo};
@@ -22,6 +29,9 @@ pub const QUESTION: &str = "May Autoheal take control for a moment to change thi
 pub const MAX_STEPS: usize = 25;
 /// Time from the first step on.
 pub const BUDGET: Duration = Duration::from_secs(180);
+/// The run's model cost after which ui is not used any more (the run's own limit is `Config::max_cost`): what is left
+/// is for the answer.
+pub const COST_CAP: f64 = 0.07;
 
 /// What the GUI answers a request with (`autoheal_a11y::Driver::handle`), or Err when it can't be reached.
 pub type Bridge<'a> = Box<dyn FnMut(&Value) -> Result<Value, String> + 'a>;
@@ -37,6 +47,7 @@ fn os_name(os: Os) -> &'static str {
 /// The tool spec for `os`.
 pub fn spec(os: Os) -> Value {
     let apps: Vec<&str> = autoheal_a11y::allow::apps(os_name(os)).iter().map(|a| a.name()).collect();
+    let browsers = autoheal_a11y::allow::BROWSER_PAGES[1..].join(", ");
     let page = match os {
         Os::MacOs => "System Settings pane id, e.g. com.apple.Appearance-Settings.extension, com.apple.Displays-Settings.extension, com.apple.Sound-Settings.extension",
         _ => "settings: the ms-settings page, e.g. colors, display, sound, bluetooth, easeofaccess-visualeffects; control_panel: the applet's canonical name, e.g. Microsoft.Sound, Microsoft.PowerOptions; device_manager: none",
@@ -44,12 +55,14 @@ pub fn spec(os: Os) -> Value {
     json!({"type": "function", "function": {"name": "ui", "description": format!(
         "Operate {} for the user, the way they would by hand, when no typed tool does the change: open a page, read it, act on one element. \
 The first call asks the user for a yes itself (the run ends with that question; never answer it yourself). After their yes: op open with the app and page, then act on refs from the outline (b button, c toggle, r radio, t text field, l link, i list item, x list box, s slider, a tab, e tree item, m menu item), one change at a time, and read the result each act returns: it is the real state, say only what it shows. \
-Passwords, accounts, privacy and security pages are the user's: refused. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest.",
+Passwords, accounts, privacy and security pages are the user's: refused. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest. \
+A browser (safari, chrome, edge, firefox) only after the typed checks found nothing or the user says the fix didn't help: open its settings (page: {browsers}, or none) to check a website's permission, or site: the website the user named (e.g. discord.com/app) to check that web app's own settings (e.g. User Settings > Voice & Video: which camera and microphone it uses). Explore by meaning: open what leads to the setting, read, act. Every change asks the user itself (the run ends with that question). Nothing is typed into web pages, and sending, buying, deleting or signing in or out is refused.",
         apps.iter().map(|a| a.replace('_', " ")).collect::<Vec<_>>().join(", ")),
         "parameters": {"type": "object", "properties": {
             "op": {"type": "string", "enum": ["open", "read", "act"]},
             "app": {"type": "string", "enum": apps, "description": "open: the app"},
-            "page": {"type": "string", "description": format!("open: {page}")},
+            "page": {"type": "string", "description": format!("open: {page}; a browser: {browsers} or none for its settings")},
+            "site": {"type": "string", "description": "open, with app the browser, instead of page: the website the user named, e.g. discord.com/app"},
             "ref": {"type": "string", "description": "act: the element's ref from the outline, e.g. c3"},
             "action": {"type": "string", "enum": ["invoke", "toggle", "select", "set_value", "expand", "collapse", "focus", "scroll", "increment", "decrement"]},
             "value": {"type": "string", "description": "set_value: the text or number"},
@@ -76,11 +89,57 @@ pub struct Session {
     log: Vec<Value>,
     /// What each act left, as the element's line after it (checked state).
     changed: Vec<String>,
+    /// The typed checks ran, or the user says what they offered didn't help: a browser may be looked into.
+    pub checked: bool,
+    /// The user's words in this conversation: a website opened must be one they named.
+    pub said: String,
+    /// The run's model cost so far (the agent sets it before each call).
+    pub cost: f64,
+    /// The change the user said yes to (`needs_confirm`'s `confirm`), sent `confirmed` once when asked for again.
+    pub approved: Option<Value>,
+    /// The browser steps that led to the page, from the question (`offer`'s `path`): the driver keeps them for undo.
+    path: Value,
+    /// Time spent in earlier runs of this task (the questions in between not counted).
+    spent: Duration,
+    /// The browser opened last ("Safari"), for the trace's screen text and the report.
+    browser: Option<String>,
+    /// Where the browser is: its app and page, for the next question's offer.
+    at: Option<(String, String)>,
+    /// Why the change the user said yes to could not be made without the model (`confirmed_change`): for its context.
+    pub note: Option<String>,
+    /// The app the last open went to when the call didn't name it (the agent records it with the call).
+    pub resolved: Option<String>,
 }
 
 impl Session {
     pub fn new(granted: Option<bool>) -> Self {
         Session { granted, ..Session::default() }
+    }
+
+    /// The run after the user's answer to `offer` (the question's kept offer): the steps and time already spent, the
+    /// browser steps so far, and the change they said yes to.
+    pub fn after(granted: Option<bool>, offer: Option<&Value>) -> Self {
+        let mut s = Session::new(granted);
+        if let Some(o) = offer {
+            s.steps = o["steps"].as_u64().unwrap_or(0) as usize;
+            s.spent = Duration::from_secs(o["secs"].as_u64().unwrap_or(0));
+            s.path = o["path"].clone();
+            s.approved = o.get("pending").filter(|p| p.is_object() && granted == Some(true)).cloned();
+            if let (Some(a), Some(p)) = (o["app"].as_str().filter(|a| !a.is_empty()), o["page"].as_str()) {
+                s.at = Some((a.into(), p.into()));
+            }
+        }
+        s
+    }
+
+    /// Nothing changed yet and ui still works (not stopped, not declined): more can be done with it.
+    pub fn idle(&self) -> bool {
+        self.acts == 0 && self.stopped.is_none() && self.granted == Some(true)
+    }
+
+    /// Whether the last browser the session read is one (its outlines stay out of the trace kept for telemetry).
+    pub fn browser(&self) -> Option<&str> {
+        self.browser.as_deref()
     }
 
     fn refuse(&mut self, why: &str) -> Value {
@@ -100,34 +159,104 @@ impl Session {
             let why = why.clone();
             return self.refuse(&format!("ui is stopped for this task ({why}): finish, with steps for what is left."));
         }
+        // An open carrying an element (gate f278af4: {"op": "open", "page": "camera", "ref": "c3", "value": "Erlauben"}
+        // again and again): what it meant is an act. Said once per call and counted, so it can't loop.
+        if op == "open" && args["ref"].as_str().is_some_and(|r| !r.trim().is_empty()) {
+            let r = args["ref"].as_str().filter(|r| REF.is_match(r)).unwrap_or("c3");
+            self.steps += 1;
+            if self.steps >= MAX_STEPS {
+                self.stopped = Some(format!("step limit {MAX_STEPS} reached"));
+            }
+            self.log.push(json!({"op": "open", "ok": false, "error": "bad_request"}));
+            return json!({"ok": false, "error": "bad_request", "message": format!("op open opens an app or page and takes no ref. To change {r} on the page that is open, call ui with op act: {{\"op\": \"act\", \"ref\": \"{r}\", \"action\": \"select\"}} (toggle for a switch, set_value with value for a number or text).")});
+        }
         let target = if op == "open" {
-            // A Mac has one app to operate: a call without it means that one (gate 4cc613d: the model kept leaving it out).
-            let app = args["app"].as_str().filter(|a| !a.is_empty()).unwrap_or(if os == Os::MacOs { "system_settings" } else { "" });
-            match autoheal_a11y::allow::target(os_name(os), app, args["page"].as_str()) {
-                Ok(t) => Some(t),
+            // A Mac's settings app is the default: a call without it means that one (gate 4cc613d: the model kept
+            // leaving it out).
+            // Windows: a page without the app names it (gate 1e03d9b transparency-off-windows-ui: GLM kept leaving it
+            // out): an applet's canonical name is Control Panel's, any other page Settings'.
+            // The app put in `value` instead (gate chrome-meet-camera-windows: {"value": "chrome"}) counts; a site is a
+            // browser's, never a settings app's.
+            let named = args["page"].as_str().map(str::trim).filter(|p| !p.is_empty());
+            let in_value = args["value"].as_str().map(str::trim).filter(|v| autoheal_a11y::allow::apps(os_name(os)).iter().any(|a| a.name() == *v));
+            let site_given = args["site"].as_str().is_some_and(|s| !s.trim().is_empty()) || named.is_some_and(|p| p.starts_with("site:"));
+            // A site, or a browser page while in a browser, without the app (gate 6e4d620 chrome-meet-camera-windows:
+            // {"op": "open", "site": "meet.google.com"}, then {"page": "camera"} five times): the browser in use (open,
+            // or the one the yes was for), else the one browser the user named.
+            let browser = |a: &str| autoheal_a11y::allow::apps(os_name(os)).iter().any(|x| x.name() == a && x.browser());
+            let in_browser = self.at.as_ref().map(|(a, _)| a.clone()).filter(|a| browser(a));
+            let said = self.said.to_lowercase();
+            let words: Vec<&str> = said.split(|c: char| !c.is_alphanumeric()).collect();
+            let named_browsers: Vec<&str> = autoheal_a11y::allow::apps(os_name(os)).iter().filter(|a| a.browser() && words.contains(&a.name())).map(|a| a.name()).collect();
+            let user_browser = (named_browsers.len() == 1).then(|| named_browsers[0].to_string());
+            let default = match (os, named) {
+                _ if site_given => in_browser.or(user_browser).unwrap_or_default(),
+                (_, Some(p)) if in_browser.is_some() && autoheal_a11y::allow::BROWSER_PAGES.contains(&p) => in_browser.unwrap_or_default(),
+                (Os::MacOs, _) => "system_settings".into(),
+                (Os::Windows, Some(p)) if p.starts_with("Microsoft.") => "control_panel".into(),
+                (Os::Windows, Some(_)) => "settings".into(),
+                _ => String::new(),
+            };
+            let given = args["app"].as_str().filter(|a| !a.is_empty());
+            let app = given.or(in_value).unwrap_or(&default);
+            let site = args["site"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("site:{}", s.trim_start_matches("https://").trim_start_matches("http://")));
+            // Both given: a settings page named is what to open (the site's permission is on it); else the site.
+            let page = args["page"].as_str().map(str::trim).filter(|p| !p.is_empty());
+            match autoheal_a11y::allow::target(os_name(os), app, page.filter(|p| autoheal_a11y::allow::BROWSER_PAGES.contains(p)).or(site.as_deref()).or(page)) {
+                Ok(t) => {
+                    self.resolved = given.is_none().then(|| t.app.name().to_string());
+                    Some(t)
+                }
+                Err(_) if app.is_empty() && site_given => {
+                    let b: Vec<&str> = autoheal_a11y::allow::apps(os_name(os)).iter().filter(|a| a.browser()).map(|a| a.name()).collect();
+                    return json!({"ok": false, "error": "bad_request", "message": format!("A website opens in a browser: call again with app ({}) and site.", b.join(", "))});
+                }
                 Err(e) => return json!({"ok": false, "error": "not_allowed", "message": e}),
             }
         } else {
             None
         };
+        if let Some(t) = target.as_ref().filter(|t| t.app.browser()) {
+            if !self.checked {
+                return json!({"ok": false, "error": "not_yet", "message": "A browser is looked into only after the typed checks found nothing or the user says their fix didn't help: run the checks first."});
+            }
+            if let Some(host) = autoheal_a11y::allow::site_host(&t.page).filter(|h| !autoheal_a11y::allow::site_named(h, &self.said)) {
+                return json!({"ok": false, "error": "not_named", "message": format!("The user did not name {host}: Autoheal opens only the website they named, or the browser's settings.")});
+            }
+        }
         if self.granted != Some(true) {
             let Some(t) = target else { return json!({"ok": false, "error": "bad_request", "message": "Start with op open."}) };
             self.asked = true;
-            return json!({"outcome": "needs_user", "summary": QUESTION, "needs_user": {"kind": UI_OFFER, "prompt": QUESTION, "offer": {"app": t.app.name(), "page": t.page}}});
+            let app = t.app.label();
+            let q = match autoheal_a11y::allow::site_host(&t.page) {
+                Some(site) if t.app.browser() => format!("May Autoheal open {site} in {app} and look at its settings?"),
+                None if t.app.browser() => format!("May Autoheal take control of {app} for a moment to look at its settings?"),
+                _ => QUESTION.to_string(),
+            };
+            return json!({"outcome": "needs_user", "summary": q, "needs_user": {"kind": UI_OFFER, "prompt": q, "offer": {"app": t.app.name(), "page": t.page}}});
         }
         if self.steps >= MAX_STEPS {
             self.stopped = Some(format!("step limit {MAX_STEPS} reached"));
             return self.refuse(&format!("The step limit of {MAX_STEPS} is reached."));
         }
         let started = *self.started.get_or_insert_with(Instant::now);
-        if started.elapsed() >= BUDGET {
+        if self.spent + started.elapsed() >= BUDGET {
             self.stopped = Some("time limit reached".into());
-            return self.refuse("The time for operating Settings is up.");
+            return self.refuse("The time for operating Settings is up: finish now with what you found and steps for the rest.");
+        }
+        if self.cost >= COST_CAP {
+            self.stopped = Some("cost limit reached".into());
+            return self.refuse("The cost limit for looking is reached: finish now with what you found and steps for the rest.");
         }
         let req = match op {
             "open" => {
                 let t = target.expect("checked above");
-                json!({"op": "open", "app": t.app.name(), "page": t.page})
+                let mut req = json!({"op": "open", "app": t.app.name(), "page": t.page});
+                if t.app.browser() && self.path.is_array() {
+                    req["path"] = self.path.clone();
+                }
+                self.at = Some((t.app.name().to_string(), t.page.clone()));
+                req
             }
             "read" => json!({"op": "read", "full": args["full"] == true}),
             _ => {
@@ -141,7 +270,37 @@ impl Session {
             }
         };
         self.steps += 1;
-        let r = bridge(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": format!("Autoheal's window could not operate Settings ({e}).")}));
+        let mut r = bridge(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": format!("Autoheal's window could not operate Settings ({e}).")}));
+        if r["error"] == "needs_confirm" {
+            let c = r["confirm"].clone();
+            let same = |a: &Value| ["kind", "word", "label", "action", "value", "combo"].iter().all(|k| a[k] == c[k]);
+            if self.approved.as_ref().is_some_and(same) {
+                // The change the user said yes to: done now, once.
+                self.approved = None;
+                let mut again = req.clone();
+                again["confirmed"] = json!(true);
+                r = bridge(&again).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": format!("Autoheal's window could not operate Settings ({e}).")}));
+            } else {
+                self.asked = true;
+                let app = r["app"].as_str().unwrap_or("the browser");
+                let q = change_prompt(&c, app);
+                let (a, p) = self.at.clone().unwrap_or_default();
+                let mut pending = c.clone();
+                if let Some(o) = pending.as_object_mut() {
+                    // "on" stays: a switch's yes is to the other state (`confirmed_change`).
+                    o.remove("combo_ref");
+                    o.remove("before");
+                }
+                let secs = (self.spent + started.elapsed()).as_secs();
+                self.log.push(json!({"op": op, "ok": false, "error": "needs_confirm", "ref": req["ref"], "action": req["action"]}));
+                return json!({"outcome": "needs_user", "summary": q, "needs_user": {"kind": UI_OFFER, "prompt": q, "offer": {"app": a, "page": p, "pending": pending, "path": r["path"], "steps": self.steps, "secs": secs}}});
+            }
+        }
+        if let Some(b) = r["app"].as_str() {
+            self.browser = Some(b.to_string());
+        } else if op == "open" {
+            self.browser = target_browser(&req);
+        }
         let err = r["error"].as_str().map(String::from);
         match err.as_deref() {
             Some("user_took_control") => self.stopped = Some("the user took back control".into()),
@@ -171,6 +330,61 @@ impl Session {
         r
     }
 
+    /// The user's yes to the one change the question named (`approved`, the offer's `pending`): the GUI's driver makes
+    /// exactly that change itself (`apply`: the recorded steps to it, the act, the setting read back), no model. True
+    /// when that answers the yes: read back (fixed; `Machine::ui` journals it with its undo), or not showing after it
+    /// (not fixed, never claimed). False when the way to it is gone or the GUI can't: the model goes on with `note`, the
+    /// yes still approving only that change.
+    pub fn confirmed_change(&mut self, m: &mut dyn crate::agent::Machine, offer: Option<&Value>, out: &mut crate::agent::Outcome, trace: &mut Vec<Value>) -> bool {
+        let (Some(c), Some(o)) = (self.approved.clone(), offer) else { return false };
+        let req = json!({"op": "apply", "app": o["app"], "page": o["page"], "path": o["path"], "confirm": c});
+        let r = m.ui(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": e}));
+        trace.push(json!({"tool": "ui", "args": req, "result": without_page(&r)}));
+        self.steps += 1;
+        let app = r["app"].as_str().map_or_else(|| browser_label(o["app"].as_str().unwrap_or("")), String::from);
+        self.browser = Some(app.clone());
+        if let Some(a) = o["app"].as_str().filter(|a| !self.apps.iter().any(|x| x == a)) {
+            self.apps.push(a.into());
+        }
+        let err = r["error"].as_str().map(String::from);
+        let mut step = json!({"op": "apply", "ok": r["ok"] == true, "app": o["app"]});
+        if let Some(e) = &err {
+            step["error"] = json!(e);
+        }
+        self.log.push(step);
+        match err.as_deref() {
+            None if r["ok"] == true && r["verified"] == true => {
+                self.approved = None;
+                out.status = "fixed".into();
+                if r["changed"] == true {
+                    self.acts += 1;
+                    self.changed.extend(r["now"].as_str().map(String::from));
+                    out.summary = change(&req, &r).map(|c| c.0).unwrap_or_default();
+                    out.applied.push(json!({"tool": "ui", "args": {"browser": o["app"], "change": c}}));
+                } else {
+                    out.summary = format!("Nothing to change: {app} already shows this.");
+                }
+                true
+            }
+            Some("not_verified") => {
+                self.approved = None;
+                out.status = "failed".into();
+                out.summary = format!("{app} does not show the change after Autoheal made it. Please check it there.");
+                true
+            }
+            e => {
+                match e {
+                    Some("user_took_control") => self.stopped = Some("the user took back control".into()),
+                    Some("no_permission") => self.stopped = Some("no Accessibility permission".into()),
+                    _ => {}
+                }
+                let why = r["message"].as_str().unwrap_or("it could not");
+                self.note = Some(format!("\nAutoheal could not make that change by itself ({why}): open the page again, find that setting and act on it once (it goes through now), check what it returns, and never say it changed unless the result shows it."));
+                false
+            }
+        }
+    }
+
     /// The run's use of ui, for the report and telemetry: None when the model never called it. `outcome`: changed
     /// (an act worked), looked (only reads), stopped (the user took back control, a limit), declined, asked.
     pub fn summary(&self) -> Option<Value> {
@@ -186,6 +400,53 @@ impl Session {
             _ => "looked",
         };
         Some(json!({"steps": self.steps, "acts": self.acts, "apps": self.apps, "outcome": outcome, "stopped": self.stopped, "changed": self.changed, "log": self.log}))
+    }
+}
+
+/// The browser label of an open request's app ("Safari"), None for a settings app.
+fn target_browser(req: &Value) -> Option<String> {
+    let a = req["app"].as_str()?;
+    ["safari", "chrome", "edge", "firefox"].contains(&a).then(|| browser_label(a))
+}
+
+/// A ui result without the page's text (`outline`, `changes`): what a browser showed stays out of the trace.
+pub fn without_page(r: &Value) -> Value {
+    let mut r = r.clone();
+    for k in ["outline", "changes"] {
+        if r[k].is_string() {
+            r[k] = json!("[page text not kept]");
+        }
+    }
+    r
+}
+
+/// A browser's name as the user reads it (`safari` -> Safari); "the browser" for none.
+pub fn browser_label(app: &str) -> String {
+    let mut c = app.chars();
+    c.next().map_or_else(|| "the browser".into(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// A label as a question shows it: one line, at most 40 characters.
+fn short_label(s: &str) -> String {
+    let one = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 40 { format!("{}…", one.chars().take(39).collect::<String>()) } else { one }
+}
+
+/// The one-line question before a browser change (`needs_confirm`'s `confirm`), in `app` ("Safari").
+pub fn change_prompt(c: &Value, app: &str) -> String {
+    let label = short_label(c["label"].as_str().unwrap_or(""));
+    match c["kind"].as_str() {
+        Some("toggle") if c["on"] == true => format!("Switch off \"{label}\" in {app}?"),
+        Some("toggle") => format!("Switch on \"{label}\" in {app}?"),
+        Some("choose") => match c["combo"].as_str().map(short_label).filter(|s| !s.is_empty()) {
+            Some(combo) => format!("Choose \"{label}\" for \"{combo}\" in {app}?"),
+            None => format!("Choose \"{label}\" in {app}?"),
+        },
+        Some("value") => {
+            let value = short_label(c["value"].as_str().unwrap_or(""));
+            format!("Set \"{label}\" to \"{value}\" in {app}?")
+        }
+        _ => format!("Click \"{label}\" in {app}?"),
     }
 }
 
@@ -221,7 +482,38 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
         return None;
     }
     match req["op"].as_str() {
-        Some("act") if r["change"] != "none" => {
+        // `apply`: the change the user said yes to, made by the GUI's driver (`Session::confirmed_change`).
+        Some("act" | "apply") if r["change"] != "none" && r["app"].is_string() => {
+            let app = r["app"].as_str().unwrap_or("");
+            let now = r["now"].as_str().unwrap_or("");
+            let undo = r["undo"].is_object();
+            let l = autoheal_a11y::outline::parse(now);
+            let said = match l {
+                Some(l) if l.on.is_some() => {
+                    let what = format!("\"{}\"", l.label);
+                    match (l.on == Some(true), undo) {
+                        (true, true) => format!("Switched on in {app}: {what}"),
+                        (true, false) => format!("Switched on in {app}: {what} (no undo)"),
+                        (false, true) => format!("Switched off in {app}: {what}"),
+                        (false, false) => format!("Switched off in {app}: {what} (no undo)"),
+                    }
+                }
+                Some(l) if l.value.is_some() => {
+                    let (value, label) = (l.value.unwrap_or_default(), l.label);
+                    if undo { format!("Chosen in {app}: \"{value}\" for \"{label}\"") } else { format!("Chosen in {app}: \"{value}\" for \"{label}\" (no undo)") }
+                }
+                Some(l) if l.selected => {
+                    let what = format!("\"{}\"", l.label);
+                    if undo { format!("Chosen in {app}: {what}") } else { format!("Chosen in {app}: {what} (no undo)") }
+                }
+                _ => {
+                    let what = described(now).to_string();
+                    if undo { format!("Changed in {app}: {what}") } else { format!("Changed in {app}: {what} (no undo)") }
+                }
+            };
+            Some((said, undo))
+        }
+        Some("act" | "apply") if r["change"] != "none" => {
             let now = r["now"].as_str().unwrap_or("");
             // The state in its own words, so the report says "on" in the user's language too (the 0.4.7 German chat
             // showed "\"Bluetooth\" on").
@@ -252,6 +544,47 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
         }
         _ => None,
     }
+}
+
+/// The run continues a yes to looking into a browser (`granted`, the question's `offer`).
+pub fn browser_look(granted: Option<bool>, offer: Option<&Value>) -> bool {
+    granted == Some(true) && offer.is_some_and(|o| ["safari", "chrome", "edge", "firefox"].contains(&o["app"].as_str().unwrap_or("")))
+}
+
+/// The browser app (`safari`) of a browser's name as the checks give it ("Google Chrome", "Safari").
+pub fn browser_app(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase();
+    ["safari", "chrome", "edge", "firefox"].into_iter().find(|b| n.contains(b))
+}
+
+/// The deeper look offered by rule where the checks' answer would be steps in a browser (issue #24 after #23's web app
+/// answers): Safari's website settings, or the web app's own settings on its site. `app` a browser (`safari`), `page`
+/// a settings page or `site:<host>`. The steps move to the details; false (nothing changed) for a page not allowed.
+pub fn look_offer(out: &mut crate::agent::Outcome, os: Os, app: &str, page: &str) -> bool {
+    let Ok(t) = autoheal_a11y::allow::target(os_name(os), app, Some(page)) else { return false };
+    let app = t.app.label();
+    let q = match autoheal_a11y::allow::site_host(&t.page) {
+        Some(site) => format!("May Autoheal open {site} in {app} and look at its settings?"),
+        None => format!("May Autoheal take control of {app} for a moment to look at its settings?"),
+    };
+    let explained = [out.summary.clone(), out.steps_for_user.join("\n")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+    // The rules' own answer goes with the offer: a no gets it back as it was (`declined_look`), no model.
+    let offer = json!({"app": t.app.name(), "page": t.page, "summary": out.summary, "steps": out.steps_for_user});
+    (out.status, out.summary, out.details) = ("needs_user".into(), q.clone(), explained);
+    (out.steps_for_user, out.steps_reason, out.os_limit) = (vec![], None, false);
+    out.needs_user = Some(json!({"kind": UI_OFFER, "prompt": q, "offer": offer}));
+    true
+}
+
+/// A no to `look_offer`'s question: the rules' steps it replaced, as the answer (the user does it; Autoheal looked at
+/// nothing). False for any other offer.
+pub fn declined_look(offer: Option<&Value>, out: &mut crate::agent::Outcome) -> bool {
+    let Some(steps) = offer.and_then(|o| o["steps"].as_array()).filter(|s| !s.is_empty()) else { return false };
+    out.status = "needs_user".into();
+    out.summary = offer.and_then(|o| o["summary"].as_str()).unwrap_or("").into();
+    out.steps_for_user = steps.iter().filter_map(Value::as_str).map(String::from).collect();
+    (out.steps_reason, out.os_limit, out.needs_user) = (Some("user_choice".into()), false, None);
+    true
 }
 
 /// Autoheal's offer to switch Bluetooth on for the user on a Mac that can operate System Settings (the same line as
@@ -355,12 +688,32 @@ mod tests {
         assert_eq!(t["log"][1], json!({"op": "act", "ok": true, "ref": "c1", "action": "toggle"}));
         assert!(!t.to_string().contains("window \\\"Settings\\\""), "no screen text in the tag");
 
-        // A Mac's open without the app: its one app (System Settings); Windows still needs it named.
+        // An open without the app: a Mac's settings app; on Windows the app the page belongs to; no page: not allowed.
         let mut sent = vec![];
         let mut mac = Session::new(Some(true));
         assert_eq!(mac.call(Os::MacOs, &json!({"op": "open", "page": "com.apple.Displays-Settings.extension"}), &mut ok_bridge(&mut sent))["ok"], true);
         assert_eq!(sent[0]["app"], "system_settings");
-        assert_eq!(Session::new(Some(true)).call(Os::Windows, &json!({"op": "open", "page": "colors"}), &mut ok_bridge(&mut sent))["error"], "not_allowed");
+        assert_eq!(Session::new(Some(true)).call(Os::Windows, &json!({"op": "open", "page": "colors"}), &mut ok_bridge(&mut sent))["ok"], true);
+        assert_eq!(Session::new(Some(true)).call(Os::Windows, &json!({"op": "open", "page": "Microsoft.Sound"}), &mut ok_bridge(&mut sent))["ok"], true);
+        assert_eq!((sent[1]["app"].as_str(), sent[2]["app"].as_str()), (Some("settings"), Some("control_panel")));
+        assert_eq!(Session::new(Some(true)).call(Os::Windows, &json!({"op": "open"}), &mut ok_bridge(&mut sent))["error"], "not_allowed");
+        // The browser named in value; a site with no app is no settings page.
+        let mut b = Session { checked: true, said: "meet".into(), ..Session::new(None) };
+        let q = b.call(Os::Windows, &json!({"op": "open", "page": "camera", "site": "meet.google.com", "value": "chrome"}), &mut ok_bridge(&mut sent));
+        assert_eq!(q["needs_user"]["offer"]["app"], "chrome", "{q}");
+        let r = Session::new(Some(true)).call(Os::Windows, &json!({"op": "open", "page": "camera", "site": "meet.google.com"}), &mut ok_bridge(&mut sent));
+        assert!(r["error"] == "bad_request" && r["message"].as_str().unwrap().contains("app (chrome, edge, firefox)"), "no browser in use or named: {r}");
+        // No app: the one browser the user named, then the one in use (gate 6e4d620 chrome-meet-camera-windows).
+        let mut c = Session { checked: true, said: "Nobody can see me in Google Meet. I use Chrome.".into(), ..Session::new(None) };
+        let q = c.call(Os::Windows, &json!({"op": "open", "site": "meet.google.com"}), &mut ok_bridge(&mut sent));
+        assert_eq!((q["needs_user"]["offer"]["app"].as_str(), c.resolved.as_deref()), (Some("chrome"), Some("chrome")), "{q}");
+        let offer = q["needs_user"]["offer"].clone();
+        let mut yes = Session { checked: true, said: c.said.clone(), ..Session::after(Some(true), Some(&offer)) };
+        let n = sent.len();
+        assert_eq!(yes.call(Os::Windows, &json!({"op": "open", "page": "camera"}), &mut ok_bridge(&mut sent))["ok"], true);
+        assert_eq!((sent[n]["app"].as_str(), sent[n]["page"].as_str()), (Some("chrome"), Some("camera")), "the browser the yes was for, not Settings");
+        let both = Session { checked: true, said: "chrome or edge, meet.google.com".into(), ..Session::new(None) }.call(Os::Windows, &json!({"op": "open", "site": "meet.google.com"}), &mut ok_bridge(&mut sent));
+        assert_eq!(both["error"], "bad_request", "two browsers named: the model says which");
     }
 
     #[test]
@@ -421,7 +774,228 @@ mod tests {
 
     #[test]
     fn spec_lists_this_os_apps() {
-        assert_eq!(spec(Os::Windows)["function"]["parameters"]["properties"]["app"]["enum"], json!(["settings", "control_panel", "device_manager"]));
-        assert_eq!(spec(Os::MacOs)["function"]["parameters"]["properties"]["app"]["enum"], json!(["system_settings"]));
+        assert_eq!(spec(Os::Windows)["function"]["parameters"]["properties"]["app"]["enum"], json!(["settings", "control_panel", "device_manager", "chrome", "edge", "firefox"]));
+        assert_eq!(spec(Os::MacOs)["function"]["parameters"]["properties"]["app"]["enum"], json!(["system_settings", "safari", "chrome", "edge", "firefox"]));
+    }
+
+    /// The GUI's driver for a browser change: asked first (`needs_confirm`), done when the request says confirmed.
+    fn browser_bridge(log: &mut Vec<Value>) -> impl FnMut(&Value) -> Result<Value, String> + '_ {
+        |req: &Value| {
+            log.push(req.clone());
+            Ok(match (req["op"].as_str(), req["confirmed"] == true) {
+                (Some("act"), false) => json!({"ok": false, "error": "needs_confirm", "app": "Safari", "path": [{"word": "button", "label": "User Settings", "action": "invoke"}],
+                    "confirm": {"kind": "choose", "word": "item", "label": "FaceTime HD Camera", "action": "select", "value": null, "combo": "Camera", "combo_ref": "x1", "before": "OBS Virtual Camera"}}),
+                (Some("act"), true) => json!({"ok": true, "app": "Safari", "now": "[x1] list box \"Camera\" = \"FaceTime HD Camera\"", "change": "reversible", "undo": {"kind": "choose"}}),
+                _ => json!({"ok": true, "outline": "window \"Discord\"\n"}),
+            })
+        }
+    }
+
+    /// A browser only after the checks, only the site the user named; the first question names the browser and site.
+    #[test]
+    fn browsers_only_after_checks_and_named_sites() {
+        let mut sent = vec![];
+        let mut s = Session::new(None);
+        s.said = "macos erlaubt discord die Kamera nicht".into();
+        let open = json!({"op": "open", "app": "safari", "site": "discord.com/app"});
+        assert_eq!(s.call(Os::MacOs, &open, &mut browser_bridge(&mut sent))["error"], "not_yet");
+        s.checked = true;
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "open", "app": "safari", "site": "evil.example"}), &mut browser_bridge(&mut sent))["error"], "not_named");
+        assert_eq!(s.call(Os::Windows, &json!({"op": "open", "app": "safari"}), &mut browser_bridge(&mut sent))["error"], "not_allowed", "no Safari on Windows");
+        let q = s.call(Os::MacOs, &open, &mut browser_bridge(&mut sent));
+        assert_eq!(q["needs_user"]["prompt"], "May Autoheal open discord.com in Safari and look at its settings?");
+        assert_eq!(q["needs_user"]["offer"], json!({"app": "safari", "page": "site:discord.com/app"}));
+        let q = Session { checked: true, ..Session::new(None) }.call(Os::Windows, &json!({"op": "open", "app": "chrome", "page": "camera"}), &mut browser_bridge(&mut sent));
+        assert_eq!(q["needs_user"]["prompt"], "May Autoheal take control of Chrome for a moment to look at its settings?");
+        assert!(sent.is_empty(), "nothing reaches the GUI before the yes");
+    }
+
+    /// Every change in a browser is its own question; the yes to it lets exactly that change through once, and the
+    /// steps spent carry over.
+    #[test]
+    fn each_browser_change_asks_and_the_yes_approves_only_it() {
+        let mut sent = vec![];
+        let mut s = Session { checked: true, said: "discord".into(), ..Session::new(Some(true)) };
+        let mut b = browser_bridge(&mut sent);
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "open", "app": "safari", "site": "discord.com/app"}), &mut b)["ok"], true);
+        let q = s.call(Os::MacOs, &json!({"op": "act", "ref": "i2", "action": "select"}), &mut b);
+        let n = &q["needs_user"];
+        assert_eq!((n["kind"].as_str(), n["prompt"].as_str()), (Some(UI_OFFER), Some("Choose \"FaceTime HD Camera\" for \"Camera\" in Safari?")));
+        let offer = n["offer"].clone();
+        assert_eq!((offer["app"].as_str(), offer["page"].as_str(), offer["steps"].as_u64()), (Some("safari"), Some("site:discord.com/app"), Some(2)));
+        assert!(offer["pending"]["combo_ref"].is_null() && offer["path"].is_array());
+        drop(b);
+        assert!(sent.iter().all(|r| r["confirmed"].is_null()), "nothing confirmed before the yes");
+        // The yes: the next run approves exactly that change.
+        let mut sent = vec![];
+        let mut yes = Session { checked: true, said: "discord".into(), ..Session::after(Some(true), Some(&offer)) };
+        let mut b = browser_bridge(&mut sent);
+        let o = yes.call(Os::MacOs, &json!({"op": "open", "app": "safari", "site": "discord.com/app"}), &mut b);
+        assert_eq!(o["ok"], true);
+        let done = yes.call(Os::MacOs, &json!({"op": "act", "ref": "i7", "action": "select"}), &mut b);
+        assert_eq!((done["ok"].as_bool(), done["change"].as_str()), (Some(true), Some("reversible")), "{done}");
+        // Another change after it is asked again.
+        let again = yes.call(Os::MacOs, &json!({"op": "act", "ref": "i7", "action": "select"}), &mut b);
+        assert_eq!(again["needs_user"]["kind"], UI_OFFER);
+        drop(b);
+        assert_eq!(sent[0]["path"], offer["path"], "the steps before go to the driver for undo");
+        assert_eq!(sent.iter().filter(|r| r["confirmed"] == true).count(), 1);
+        assert_eq!(yes.steps, 2 + 3, "steps carry over the question");
+        let t = yes.summary().unwrap();
+        assert_eq!(t["outcome"], "changed");
+        // A no to a change: nothing more is done.
+        let mut no = Session::after(Some(false), Some(&offer));
+        assert_eq!(no.call(Os::MacOs, &json!({"op": "open", "app": "safari", "site": "discord.com/app"}), &mut browser_bridge(&mut vec![]))["error"], "refused");
+        // Budgets: cost, and steps carried from earlier runs.
+        let mut dear = Session { checked: true, cost: COST_CAP, ..Session::new(Some(true)) };
+        assert_eq!(dear.call(Os::MacOs, &json!({"op": "read"}), &mut browser_bridge(&mut vec![]))["error"], "refused");
+        let mut late = Session::after(Some(true), Some(&json!({"steps": MAX_STEPS, "secs": 0})));
+        assert_eq!(late.call(Os::MacOs, &json!({"op": "read"}), &mut browser_bridge(&mut vec![]))["error"], "refused");
+        let mut slow = Session::after(Some(true), Some(&json!({"steps": 0, "secs": BUDGET.as_secs()})));
+        assert_eq!(slow.call(Os::MacOs, &json!({"op": "read"}), &mut browser_bridge(&mut vec![]))["error"], "refused");
+    }
+
+    /// The rules' Safari steps become the offer to look (#23's answer, then #24's deeper step); a page not allowed
+    /// leaves the answer as it was.
+    #[test]
+    fn rules_offer_the_look_instead_of_steps() {
+        let mut out = crate::agent::Outcome { summary: "Allow the camera for discord.com in Safari's settings:".into(), steps_for_user: vec!["Click Camera.".into()], os_limit: true, ..Default::default() };
+        assert!(look_offer(&mut out, Os::MacOs, "safari", "camera"));
+        assert_eq!((out.summary.as_str(), out.os_limit, out.steps_for_user.len()), ("May Autoheal take control of Safari for a moment to look at its settings?", false, 0));
+        let offer = out.needs_user.as_ref().unwrap()["offer"].clone();
+        assert_eq!((offer["app"].as_str(), offer["page"].as_str()), (Some("safari"), Some("camera")));
+        assert!(out.details.contains("Click Camera."));
+        // A no: the rules' steps back as they were, without the lock line.
+        let mut no = crate::agent::Outcome::default();
+        assert!(declined_look(Some(&offer), &mut no));
+        assert_eq!((no.summary.as_str(), no.steps_for_user.clone(), no.os_limit), ("Allow the camera for discord.com in Safari's settings:", vec!["Click Camera.".to_string()], false));
+        assert!(!declined_look(Some(&json!({"app": "settings", "page": "colors"})), &mut crate::agent::Outcome::default()));
+        let mut site = crate::agent::Outcome::default();
+        assert!(look_offer(&mut site, Os::MacOs, "safari", "site:discord.com"));
+        assert_eq!(site.summary, "May Autoheal open discord.com in Safari and look at its settings?");
+        let mut no = crate::agent::Outcome { summary: "x".into(), ..Default::default() };
+        assert!(!look_offer(&mut no, Os::Windows, "safari", "camera"));
+        assert_eq!((no.summary.as_str(), no.needs_user.is_none()), ("x", true));
+        assert_eq!((browser_app("Google Chrome"), browser_app("Microsoft Edge"), browser_app("Opera")), (Some("chrome"), Some("edge"), None));
+    }
+
+    /// A Mac whose GUI answers `apply` with `answer`.
+    struct Gui(Value, Vec<Value>);
+    impl crate::agent::Machine for Gui {
+        fn os(&self) -> Os {
+            Os::MacOs
+        }
+        fn tools(&self) -> Vec<Value> {
+            vec![]
+        }
+        fn run_rules(&mut self, _: &str, _: bool) -> Value {
+            json!({})
+        }
+        fn call(&mut self, _: &str, _: &Value) -> Value {
+            json!({})
+        }
+        fn powershell(&mut self, _: &str, _: Option<&str>) -> Value {
+            json!({})
+        }
+        fn rollback(&mut self) -> Value {
+            json!({})
+        }
+        fn ui(&mut self, req: &Value) -> Result<Value, String> {
+            self.1.push(req.clone());
+            Ok(self.0.clone())
+        }
+        fn ui_on(&self) -> bool {
+            true
+        }
+    }
+
+    /// The yes to a named change: sent to the GUI as that one change with its recorded steps; a setting that doesn't
+    /// show it afterwards is not fixed; a way that is gone leaves it to the model, still approved, with a note.
+    #[test]
+    fn a_yes_is_applied_by_the_gui_and_read_back() {
+        let pending = json!({"kind": "choose", "word": "item", "label": "Erlauben", "action": "select", "value": null, "combo": "discord.com"});
+        let offer = json!({"app": "safari", "page": "camera", "pending": pending, "path": [{"word": "button", "label": "Websites", "action": "invoke"}], "steps": 4, "secs": 9});
+        let run = |answer: Value| {
+            let mut m = Gui(answer, vec![]);
+            let mut s = Session::after(Some(true), Some(&offer));
+            let (mut out, mut trace) = (crate::agent::Outcome::default(), vec![]);
+            let done = s.confirmed_change(&mut m, Some(&offer), &mut out, &mut trace);
+            (done, s, out, m.1)
+        };
+        let (done, s, out, sent) = run(json!({"ok": true, "verified": true, "changed": true, "app": "Safari", "now": "[x1] list box \"discord.com\" collapsed = \"Erlauben\"", "change": "reversible", "undo": {"kind": "choose"}}));
+        assert!(done && s.approved.is_none());
+        assert_eq!(sent, [json!({"op": "apply", "app": "safari", "page": "camera", "path": offer["path"], "confirm": pending})]);
+        assert_eq!((out.status.as_str(), out.summary.as_str(), out.applied.len()), ("fixed", "Chosen in Safari: \"Erlauben\" for \"discord.com\"", 1));
+        assert_eq!((s.steps, s.summary().unwrap()["outcome"].as_str()), (5, Some("changed")));
+        let (done, _, out, _) = run(json!({"ok": true, "verified": true, "changed": false, "change": "none", "app": "Safari", "now": "[x1] list box \"discord.com\" = \"Erlauben\""}));
+        assert!(done && out.status == "fixed" && out.applied.is_empty() && out.summary.contains("already"), "{out:?}");
+        // Read back as something else: not fixed, never claimed.
+        let (done, s, out, _) = run(json!({"ok": false, "error": "not_verified", "app": "Safari", "now": "[x1] list box \"discord.com\" = \"Fragen\""}));
+        assert!(done && s.approved.is_none());
+        assert_eq!((out.status.as_str(), out.applied.len()), ("failed", 0));
+        assert!(!out.summary.starts_with("Chosen"), "{}", out.summary);
+        // The way there is gone (or an older GUI): the model, with a note, the yes still approving that change.
+        for gone in [json!({"ok": false, "error": "not_found", "message": "That setting is not where it was."}), json!({"ok": false, "error": "bad_request", "message": "Unknown op \"apply\"."})] {
+            let (done, s, out, _) = run(gone);
+            assert!(!done && s.approved.is_some() && out.status.is_empty());
+            assert!(s.note.as_deref().unwrap().contains("could not make that change by itself"));
+        }
+        let (done, s, _, _) = run(json!({"ok": false, "error": "user_took_control", "message": "x"}));
+        assert!(!done && s.stopped.is_some());
+        // The yes keeps the switch's state before, so it is the other one that is made.
+        let mut sent = vec![];
+        let mut b = Session { checked: true, said: "discord".into(), ..Session::new(Some(true)) };
+        let mut toggle = |req: &Value| -> Result<Value, String> {
+            sent.push(req.clone());
+            Ok(match req["op"].as_str() {
+                Some("act") => json!({"ok": false, "error": "needs_confirm", "app": "Safari", "path": [], "confirm": {"kind": "toggle", "word": "toggle", "label": "Camera", "action": "toggle", "value": null, "on": true}}),
+                _ => json!({"ok": true, "outline": "x"}),
+            })
+        };
+        b.call(Os::MacOs, &json!({"op": "open", "app": "safari"}), &mut toggle);
+        let q = b.call(Os::MacOs, &json!({"op": "act", "ref": "c1", "action": "toggle"}), &mut toggle);
+        assert_eq!(q["needs_user"]["offer"]["pending"]["on"], true);
+        assert_eq!(q["needs_user"]["prompt"], "Switch off \"Camera\" in Safari?");
+    }
+
+    /// Gate f278af4: an open carrying an element ({"op": "open", "page": "camera", "ref": "c3", "value": "Erlauben"}) is
+    /// told the act it meant, reaches nothing, and counts toward the steps.
+    #[test]
+    fn an_open_with_a_ref_is_told_to_act() {
+        let mut sent = vec![];
+        let mut s = Session { checked: true, ..Session::new(Some(true)) };
+        let bad = json!({"op": "open", "page": "camera", "ref": "c3", "value": "Erlauben"});
+        let r = s.call(Os::MacOs, &bad, &mut ok_bridge(&mut sent));
+        assert_eq!(r["error"], "bad_request");
+        assert!(r["message"].as_str().unwrap().contains(r#"{"op": "act", "ref": "c3", "action": "select"}"#), "{r}");
+        assert!(sent.is_empty());
+        for _ in 1..MAX_STEPS {
+            s.call(Os::MacOs, &bad, &mut ok_bridge(&mut sent));
+        }
+        assert_eq!(s.call(Os::MacOs, &bad, &mut ok_bridge(&mut sent))["error"], "refused", "the steps run out");
+        assert_eq!(s.summary().unwrap()["outcome"], "stopped");
+        let odd = s.call(Os::MacOs, &json!({"op": "open", "ref": "c3; rm -rf"}), &mut ok_bridge(&mut sent));
+        assert!(!odd.to_string().contains("rm -rf"));
+    }
+
+    #[test]
+    fn browser_questions_and_report_lines() {
+        let c = |v: Value| change_prompt(&v, "Chrome");
+        assert_eq!(c(json!({"kind": "toggle", "label": "Camera", "on": false})), "Switch on \"Camera\" in Chrome?");
+        assert_eq!(c(json!({"kind": "toggle", "label": "Camera", "on": true})), "Switch off \"Camera\" in Chrome?");
+        assert_eq!(c(json!({"kind": "choose", "label": "Allow", "combo": "meet.google.com"})), "Choose \"Allow\" for \"meet.google.com\" in Chrome?");
+        assert_eq!(c(json!({"kind": "choose", "label": "Allow"})), "Choose \"Allow\" in Chrome?");
+        assert_eq!(c(json!({"kind": "value", "label": "Volume", "value": "80"})), "Set \"Volume\" to \"80\" in Chrome?");
+        assert_eq!(c(json!({"kind": "click", "label": "Allow"})), "Click \"Allow\" in Chrome?");
+        let long = c(json!({"kind": "choose", "label": "x".repeat(300), "combo": "y".repeat(300)}));
+        assert!(long.chars().count() <= autoheal_core::SHORT_LINE, "{long}");
+        let act = json!({"op": "act", "ref": "i2", "action": "select"});
+        let said = |now: &str, undo: Value| change(&act, &json!({"ok": true, "app": "Safari", "now": now, "change": "reversible", "undo": undo})).unwrap();
+        assert_eq!(said("[x1] list box \"Camera\" collapsed = \"FaceTime HD Camera\"", json!({})), ("Chosen in Safari: \"FaceTime HD Camera\" for \"Camera\"".into(), true));
+        assert_eq!(said("[c1] toggle \"Camera\" on", Value::Null), ("Switched on in Safari: \"Camera\" (no undo)".into(), false));
+        let tr = autoheal_core::i18n::tr;
+        assert_eq!(tr("Chosen in Safari: \"FaceTime HD Camera\" for \"Camera\"", "de"), "In Safari gewählt: \"FaceTime HD Camera\" für \"Camera\"");
+        assert_eq!(tr("May Autoheal open discord.com in Safari and look at its settings?", "de"), "Darf Autoheal discord.com in Safari öffnen und sich die Einstellungen ansehen?");
+        assert_eq!(without_page(&json!({"ok": true, "outline": "window \"Discord\"", "now": "x"})), json!({"ok": true, "outline": "[page text not kept]", "now": "x"}));
     }
 }

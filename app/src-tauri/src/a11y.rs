@@ -48,7 +48,7 @@ fn handle_now(req: &Value) -> Value {
     let mut g = RUN.lock().unwrap_or_else(|e| e.into_inner());
     let run = g.get_or_insert_with(|| Run { driver: autoheal_a11y::Driver::new(autoheal_a11y::platform(), OS), watching: None });
     // Opening a window or changing something is taking control: say so, and watch for the user taking it back.
-    if run.watching.is_none() && matches!(req["op"].as_str(), Some("open" | "act" | "undo" | "grant" | "bluetooth_on")) && run.driver.p.trusted() {
+    if run.watching.is_none() && matches!(req["op"].as_str(), Some("open" | "act" | "undo" | "apply" | "grant" | "bluetooth_on")) && run.driver.p.trusted() {
         let alive = Arc::new(AtomicBool::new(true));
         let (a, stop) = (alive.clone(), run.driver.stop.clone());
         let _ = std::thread::Builder::new().name("a11y-watch".into()).spawn(move || watch(&a, &stop));

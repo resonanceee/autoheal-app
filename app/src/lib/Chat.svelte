@@ -15,9 +15,11 @@
   import Tips from "./Tips.svelte";
   import Changes from "./Changes.svelte";
   import Logo from "./Logo.svelte";
+  import Preview from "./Preview.svelte";
+  import { metaText } from "./found";
 
   let {
-    turns, queued, online, why, note, busy, onredeem, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails,
+    turns, queued, online, why, note, busy, onredeem, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover,
   }: {
     turns: Turn[];
     /** Messages sent while a run was going; the page sends them one by one, in order, as runs end. */
@@ -48,6 +50,8 @@
     onlist: () => void;
     /** That run's History entry (its long explanation and checks); missing: no link (website demo). */
     ondetails?: (run: Run) => void;
+    /** The recovery screen searching `query`: every find, not only the few the chat shows. */
+    onrecover?: (query: string) => void;
   } = $props();
 
   let text = $state("");
@@ -227,6 +231,28 @@
               {/if}
               {#if r.status === "needs_user" && r.needs_user && !run.calm}
                 {@const need = r.needs_user}
+                {#if need.finds?.length}
+                  <!-- File recovery: each find with its preview (the latest answer only); several: Restore on the one wanted. -->
+                  <ul class="finds">
+                    {#each need.finds as f (f.id)}
+                      <li>
+                        <span class="tile" aria-hidden="true"><Icon name={f.kind === "folder" ? "folder" : "file"} /></span>
+                        <span class="what">
+                          <b id="find-{f.id}">{f.name}</b>
+                          <small>{f.from}</small>
+                          <small>{metaText(f)}</small>
+                          {#if isLast}<Preview {f} />{/if}
+                        </span>
+                        {#if need.kind === "choose_found" && isLast}
+                          <button class="chip" aria-describedby="find-{f.id}" onclick={() => onreply(run, need.kind, f.id)}>{t.recover.restore}</button>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  {#if (need.more ?? 0) > 0 && isLast && onrecover}
+                    <div class="chips"><button class="chip" onclick={() => onrecover(need.query ?? "")}>{t.recover.showAll(need.finds.length + (need.more ?? 0))}</button></div>
+                  {/if}
+                {/if}
                 <p class="question">{need.prompt}</p>
                 {#if need.options?.length && isLast}
                   <div class="chips" role="group" aria-label={need.prompt}>
@@ -380,6 +406,12 @@
   .limit { display: flex; gap: 8px; }
   .limit :global(.ic) { width: 16px; height: 16px; margin-top: 3px; }
   .question { font-weight: 600; }
+  .finds { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .finds li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--hair); background: var(--cardm); }
+  .finds .tile { width: 32px; height: 32px; border-radius: 8px; flex: none; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); }
+  .finds .what { flex: 1; display: grid; min-width: 0; }
+  .finds b { font-weight: 600; overflow-wrap: anywhere; }
+  .finds small { color: var(--w-sub); font-size: 13.5px; overflow-wrap: anywhere; }
   /* Quiet: the way to the long explanation, never a main action. */
   .to-details { justify-self: start; background: none; border: 0; padding: 2px 0; color: var(--w-sub); font-size: 14px; font-weight: 600; text-decoration: underline; }
   .to-details:hover { color: var(--w-fg); }

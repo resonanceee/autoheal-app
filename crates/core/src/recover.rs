@@ -1,11 +1,15 @@
 //! "Recover a deleted file" (Windows service `win/recover.rs`, macOS and Linux `recover_unix.rs`): the parts that are
 //! plain data or plain file copying, unit-tested on any OS. Search is read-only; a restore copies one file or folder the search (or "what's missing")
-//! found. Results are kept per caller for a few minutes and the client only ever sees opaque ids (`Store`).
+//! found. Results are kept per caller for a few minutes and the client only ever sees opaque ids (`Store`). A preview
+//! (`preview_basic`) only reads.
 
 use serde::Serialize;
+use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Where a copy was found.
@@ -605,9 +609,170 @@ impl Store {
     }
 }
 
+/// Every caller's results, shared by the recovery screen (the service's `recover_*`) and Ask Autoheal (the agent's
+/// `find_deleted` / `restore_deleted`): an id from either restores and previews through both.
+static FOUND: LazyLock<Mutex<Store>> = LazyLock::new(Default::default);
+
+pub fn found() -> MutexGuard<'static, Store> {
+    FOUND.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A preview reads at most this much of an image or a PDF (shown whole by the app's web view).
+pub const PREVIEW_MAX: u64 = 8 << 20;
+/// A folder's preview names this many of its items.
+const ITEMS: usize = 6;
+
+fn ext(name: &str) -> String {
+    Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Images the app's web view shows itself on every OS (WebView2, WKWebView, WebKitGTK).
+pub fn image_mime(name: &str) -> Option<&'static str> {
+    Some(match ext(name).as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => return None,
+    })
+}
+
+/// Plain text by its extension: its first lines are the preview.
+pub fn is_text(name: &str) -> bool {
+    const TEXT: &[&str] = &["txt", "md", "csv", "tsv", "log", "json", "xml", "ini", "cfg", "conf", "yaml", "yml", "toml", "srt", "html", "htm", "css", "js", "ts", "py", "rs", "c", "h", "cpp", "java", "sh", "bat", "ps1", "sql", "tex"];
+    TEXT.contains(&ext(name).as_str())
+}
+
+pub fn is_pdf(name: &str) -> bool {
+    ext(name) == "pdf"
+}
+
+/// The first lines of a text (UTF-8, or UTF-16 with its byte order mark), at most 12 lines and 1200 characters.
+/// None: not text (a NUL in UTF-8).
+pub fn text_head(b: &[u8]) -> Option<String> {
+    let wide = |r: &[u8], be: bool| String::from_utf16_lossy(&r.chunks_exact(2).map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) }).collect::<Vec<_>>());
+    let s = if let Some(r) = b.strip_prefix(&[0xFF, 0xFE]) {
+        wide(r, false)
+    } else if let Some(r) = b.strip_prefix(&[0xFE, 0xFF]) {
+        wide(r, true)
+    } else {
+        let r = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b);
+        if r.contains(&0) {
+            return None;
+        }
+        String::from_utf8_lossy(r).into_owned()
+    };
+    let head: String = s.lines().take(12).collect::<Vec<_>>().join("\n").chars().take(1200).collect();
+    Some(head.trim_end().to_string())
+}
+
+/// A folder's first items (folders first, then by name; File History versions of a file as one) and how many more.
+pub fn folder_items(dir: &Path, fh: bool) -> Value {
+    let mut items: Vec<(bool, String)> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten().take(5000) {
+        let Ok(m) = e.metadata() else { continue };
+        if is_link(&m) {
+            continue;
+        }
+        let raw = e.file_name().to_string_lossy().to_string();
+        let name = match (fh && !m.is_dir()).then(|| file_history_version(&raw)).flatten() {
+            Some((n, _)) => n,
+            None => raw,
+        };
+        if seen.insert(name.to_lowercase()) {
+            items.push((m.is_dir(), name));
+        }
+    }
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    let more = items.len().saturating_sub(ITEMS);
+    json!({"kind": "folder", "items": items.iter().take(ITEMS).map(|(d, n)| json!({"name": n, "folder": d})).collect::<Vec<_>>(), "more": more})
+}
+
+/// At most `max` bytes of a file, opened only for reading. None: not a file, or unreadable.
+fn head(p: &Path, max: u64) -> Option<Vec<u8>> {
+    let f = std::fs::File::open(p).ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut b = vec![];
+    f.take(max).read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
+/// What the app shows of a find before it is restored, read-only (the copy is only opened for reading): a folder's
+/// items, an image, a text's first lines, and with `pdf` a PDF whole for a web view that shows PDFs (WebView2).
+/// `{"kind": "none"}`: the app shows the name, size, date and place only. `fh`: a File History folder.
+pub fn preview_basic(hit: &Hit, fh: bool, pdf: bool) -> Value {
+    if hit.kind == Kind::Folder {
+        return folder_items(&hit.path, fh);
+    }
+    let small = std::fs::metadata(&hit.path).is_ok_and(|m| m.len() <= PREVIEW_MAX);
+    if let Some(mime) = image_mime(&hit.name).filter(|_| small)
+        && let Some(b) = head(&hit.path, PREVIEW_MAX)
+    {
+        return json!({"kind": "image", "mime": mime, "data": base64(&b)});
+    }
+    if is_text(&hit.name)
+        && let Some(t) = head(&hit.path, 16 << 10).and_then(|b| text_head(&b))
+    {
+        return json!({"kind": "text", "text": t});
+    }
+    if pdf && small && is_pdf(&hit.name)
+        && let Some(b) = head(&hit.path, PREVIEW_MAX)
+    {
+        return json!({"kind": "pdf", "data": base64(&b)});
+    }
+    json!({"kind": "none"})
+}
+
+/// Standard base64 (RFC 4648, padded): a preview's bytes in JSON.
+pub fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previews_read_only_what_they_show() {
+        assert_eq!((base64(b"Man"), base64(b"Ma"), base64(b"M"), base64(b"")), ("TWFu".into(), "TWE=".into(), "TQ==".into(), String::new()));
+        assert_eq!(text_head(b"\xEF\xBB\xBFone\ntwo\r\n").as_deref(), Some("one\ntwo"));
+        assert_eq!(text_head(&[0xFF, 0xFE, b'h', 0, b'i', 0]).as_deref(), Some("hi"));
+        assert_eq!(text_head(b"PK\x03\x04\0\0"), None, "binary");
+        assert_eq!(text_head(&"x\n".repeat(40).into_bytes()).unwrap().lines().count(), 12);
+        assert!(image_mime("Photo.JPG") == Some("image/jpeg") && image_mime("a.heic").is_none() && is_text("notes.TXT") && !is_text("a.docx") && is_pdf("x.PDF"));
+
+        let root = std::env::temp_dir().join(format!("autoheal-preview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Taxes/2025")).unwrap();
+        for (f, b) in [("Taxes/b.txt", "first\nsecond"), ("Taxes/A.pdf", "%PDF"), ("Taxes/c (2026_11_01 10_00_00 UTC).txt", "1"), ("Taxes/c (2026_11_20 10_00_00 UTC).txt", "2"), ("Taxes/x.png", "PNG")] {
+            std::fs::write(root.join(f), b).unwrap();
+        }
+        let modified = std::fs::metadata(root.join("Taxes/b.txt")).unwrap().modified().unwrap();
+        let hit = |name: &str, kind| Hit { name: name.into(), kind, path: root.join("Taxes").join(name), ..Default::default() };
+        let v = preview_basic(&Hit { path: root.join("Taxes"), ..hit("Taxes", Kind::Folder) }, true, false);
+        let names: Vec<_> = v["items"].as_array().unwrap().iter().map(|i| (i["name"].as_str().unwrap().to_string(), i["folder"] == true)).collect();
+        assert_eq!(names, [("2025".into(), true), ("A.pdf".into(), false), ("b.txt".into(), false), ("c.txt".into(), false), ("x.png".into(), false)]);
+        assert_eq!(v["more"], 0);
+        assert_eq!(preview_basic(&hit("b.txt", Kind::File), false, false), json!({"kind": "text", "text": "first\nsecond"}));
+        assert_eq!(preview_basic(&hit("x.png", Kind::File), false, false), json!({"kind": "image", "mime": "image/png", "data": "UE5H"}));
+        assert_eq!(preview_basic(&hit("A.pdf", Kind::File), false, false)["kind"], "none");
+        assert_eq!(preview_basic(&hit("A.pdf", Kind::File), false, true), json!({"kind": "pdf", "data": "JVBERg=="}));
+        assert_eq!(preview_basic(&hit("gone.txt", Kind::File), false, false)["kind"], "none");
+        assert_eq!(std::fs::metadata(root.join("Taxes/b.txt")).unwrap().modified().unwrap(), modified, "only read");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     fn i2(path: &str, size: u64, ft: u64) -> Vec<u8> {
         let w: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();

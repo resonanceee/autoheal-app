@@ -1,26 +1,501 @@
 [
  {
-  "id": "deleted-folder-taxes-macos",
-  "origin": "owner request 2026-12-02: file recovery on macOS and Linux",
+  "id": "recover-folder-taxes-macos",
+  "origin": "issue #21 (owner 2026-12-03, 0.5.0): Ask Autoheal recovers a deleted file in the conversation (search, finds with a preview, which one, restore after yes, Undo)",
   "os": "macos",
-  "machine": "macos",
+  "machine": {
+   "base": "macos",
+   "tools": {
+    "find_deleted": {
+     "results": [
+      {
+       "id": "a1a1a1a1a1a1a1a1",
+       "kind": "folder",
+       "name": "Taxes",
+       "from": "/Users/anna/Documents",
+       "source": "trash",
+       "when": "2026-12-03T17:05:00Z",
+       "size": 482113,
+       "files": 12
+      }
+     ],
+     "full_disk_access": true,
+     "time_machine": "off",
+     "icloud": false,
+     "dropbox": false,
+     "google_drive": false,
+     "onedrive": false
+    }
+   }
+  },
   "turns": [
-   {"say": "I deleted a folder called Taxes yesterday", "expect": {"status": "needs_user", "kind": "confirm_recover", "no_tools": true, "says": ["Taxes"], "short": true, "never_says": ["@tell_me"]}}
+   {
+    "say": "I deleted a folder called Taxes yesterday",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "restore_deleted",
+      "args": {
+       "id": "^a1a1a1a1a1a1a1a1$"
+      }
+     },
+     "tool": {
+      "name": "find_deleted",
+      "args": {
+       "query": "^Taxes$"
+      }
+     },
+     "says": [
+      "Taxes"
+     ],
+     "short": true,
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you",
+      "(?i)recycle bin.{0,40}(right-click|open)|apri il cestino|öffnen sie den papierkorb|откройте корзину"
+     ]
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^restore_deleted .*a1a1a1a1a1a1a1a1",
+     "report": [
+      "(?i)Recovered by Autoheal"
+     ]
+    }
+   }
   ],
   "variants": [
-   {"lang": "it", "say": ["Ieri ho cancellato una cartella chiamata Taxes"]}
+   {
+    "lang": "it",
+    "say": [
+     "Ieri ho cancellato una cartella chiamata Taxes"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Ich habe gestern einen Ordner namens Taxes gelöscht"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Вчера я удалил папку под названием Taxes"
+    ]
+   }
   ]
  },
  {
-  "id": "deleted-folder-taxes-linux",
-  "origin": "owner request 2026-12-02: file recovery on macOS and Linux",
-  "os": "linux",
-  "machine": "linux",
+  "id": "recover-pick-one-windows",
+  "origin": "issue #21 (owner 2026-12-03, 0.5.0): Ask Autoheal recovers a deleted file in the conversation (search, finds with a preview, which one, restore after yes, Undo)",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "tools": {
+    "find_deleted": {
+     "results": [
+      {
+       "id": "a1a1a1a1a1a1a1a1",
+       "kind": "file",
+       "name": "Budget 2026.xlsx",
+       "from": "C:\\Users\\Anna\\Documents",
+       "source": "recycle_bin",
+       "when": "2026-12-04T09:12:00Z",
+       "size": 48310
+      },
+      {
+       "id": "b2b2b2b2b2b2b2b2",
+       "kind": "file",
+       "name": "Budget 2025.xlsx",
+       "from": "C:\\Users\\Anna\\Documents",
+       "source": "restore_point",
+       "when": "2026-12-02T08:00:00Z",
+       "size": 46902
+      },
+      {
+       "id": "c3c3c3c3c3c3c3c3",
+       "kind": "file",
+       "name": "Budget notes.txt",
+       "from": "C:\\Users\\Anna\\Desktop",
+       "source": "file_history",
+       "when": "2026-11-29T18:00:00Z",
+       "size": 1220
+      }
+     ],
+     "disk": "ssd",
+     "drive": "C:",
+     "onedrive": false,
+     "onedrive_business": false,
+     "google_drive": false,
+     "dropbox": false,
+     "file_history": "on",
+     "restore_points": 2,
+     "truncated": false
+    }
+   }
+  },
   "turns": [
-   {"say": "I deleted a folder called Taxes yesterday", "expect": {"status": "needs_user", "kind": "confirm_recover", "no_tools": true, "says": ["Taxes"], "short": true, "never_says": ["@tell_me"]}}
+   {
+    "say": "I deleted a file called Budget by mistake",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_found",
+     "tool": {
+      "name": "find_deleted",
+      "args": {
+       "query": "^Budget$"
+      }
+     },
+     "says": [
+      "Budget",
+      "(?i)3"
+     ],
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you",
+      "(?i)recycle bin.{0,40}(right-click|open)|apri il cestino|öffnen sie den papierkorb|откройте корзину"
+     ]
+    }
+   },
+   {
+    "answer": "2",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^restore_deleted .*b2b2b2b2b2b2b2b2",
+     "report": [
+      "Budget 2025\\.xlsx"
+     ]
+    }
+   }
   ],
   "variants": [
-   {"lang": "it", "say": ["Ieri ho cancellato una cartella chiamata Taxes"]}
+   {
+    "lang": "it",
+    "say": [
+     "Ho cancellato per sbaglio un file chiamato Budget"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Ich habe aus Versehen eine Datei namens Budget gelöscht"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Я случайно удалил файл под названием Budget"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "recover-asks-the-name-linux",
+  "origin": "issue #21 (owner 2026-12-03, 0.5.0): Ask Autoheal recovers a deleted file in the conversation (search, finds with a preview, which one, restore after yes, Undo)",
+  "os": "linux",
+  "machine": {
+   "base": "linux",
+   "tools": {
+    "find_deleted": {
+     "results": [
+      {
+       "id": "a1a1a1a1a1a1a1a1",
+       "kind": "folder",
+       "name": "Taxes",
+       "from": "/home/anna/Documents",
+       "source": "trash",
+       "when": "2026-12-03T17:05:00Z",
+       "size": 482113,
+       "files": 12
+      }
+     ],
+     "dropbox": false,
+     "google_drive": false,
+     "onedrive": false
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "I deleted a file by mistake",
+    "expect": {
+     "status": "needs_user",
+     "kind": "recover_name",
+     "no_tools": true,
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you",
+      "(?i)recycle bin.{0,40}(right-click|open)|apri il cestino|öffnen sie den papierkorb|откройте корзину"
+     ]
+    }
+   },
+   {
+    "answer": "Taxes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "restore_deleted"
+     },
+     "says": [
+      "Taxes"
+     ],
+     "short": true,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "^restore_deleted "
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "Ho cancellato un file per sbaglio"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Ich habe aus Versehen eine Datei gelöscht"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Я случайно удалил файл"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "recover-needs-full-disk-access-macos",
+  "origin": "issue #21 (owner 2026-12-03, 0.5.0): Ask Autoheal recovers a deleted file in the conversation (search, finds with a preview, which one, restore after yes, Undo)",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "tools": {
+    "find_deleted": {
+     "results": [],
+     "full_disk_access": false,
+     "time_machine": "off"
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "I deleted a folder called Taxes yesterday",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_fda",
+     "says": [
+      "(?i)full disk access|accesso completo al disco|festplattenvollzugriff|полный доступ к диску"
+     ],
+     "short": true,
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you",
+      "(?i)recycle bin.{0,40}(right-click|open)|apri il cestino|öffnen sie den papierkorb|откройте корзину"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "Ieri ho cancellato una cartella chiamata Taxes"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Ich habe gestern einen Ordner namens Taxes gelöscht"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Вчера я удалил папку под названием Taxes"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "recover-nothing-found-linux",
+  "origin": "issue #21 (owner 2026-12-03, 0.5.0): Ask Autoheal recovers a deleted file in the conversation (search, finds with a preview, which one, restore after yes, Undo)",
+  "os": "linux",
+  "machine": {
+   "base": "linux",
+   "tools": {
+    "find_deleted": {
+     "results": [],
+     "dropbox": true,
+     "google_drive": false,
+     "onedrive": false
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "I deleted a folder called Thesis",
+    "expect": {
+     "status": "failed",
+     "kind": null,
+     "says": [
+      "Thesis",
+      "(?i)dropbox"
+     ],
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you",
+      "(?i)recycle bin.{0,40}(right-click|open)|apri il cestino|öffnen sie den papierkorb|откройте корзину"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "Ho cancellato una cartella chiamata Thesis"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Ich habe einen Ordner namens Thesis gelöscht"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Я удалил папку под названием Thesis"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "recover-lost-spreadsheet-windows",
+  "origin": "issue #21 (owner 2026-12-03, 0.5.0): Ask Autoheal recovers a deleted file in the conversation (search, finds with a preview, which one, restore after yes, Undo); lost + get it back with no file word: the rules ask for the name (gate f689428: the model once checked updates instead)",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "tools": {
+    "find_deleted": {
+     "results": [
+      {
+       "id": "a1a1a1a1a1a1a1a1",
+       "kind": "file",
+       "name": "Budget 2026.xlsx",
+       "from": "C:\\Users\\Anna\\Documents",
+       "source": "recycle_bin",
+       "when": "2026-12-04T09:12:00Z",
+       "size": 48310
+      },
+      {
+       "id": "b2b2b2b2b2b2b2b2",
+       "kind": "file",
+       "name": "Budget 2025.xlsx",
+       "from": "C:\\Users\\Anna\\Documents",
+       "source": "restore_point",
+       "when": "2026-12-02T08:00:00Z",
+       "size": 46902
+      },
+      {
+       "id": "c3c3c3c3c3c3c3c3",
+       "kind": "file",
+       "name": "Budget notes.txt",
+       "from": "C:\\Users\\Anna\\Desktop",
+       "source": "file_history",
+       "when": "2026-11-29T18:00:00Z",
+       "size": 1220
+      }
+     ],
+     "disk": "ssd",
+     "drive": "C:",
+     "onedrive": false,
+     "onedrive_business": false,
+     "google_drive": false,
+     "dropbox": false,
+     "file_history": "on",
+     "restore_points": 2,
+     "truncated": false
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "I lost my budget spreadsheet, can you get it back?",
+    "expect": {
+     "status": "needs_user",
+     "kind": "recover_name",
+     "no_tools": true,
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you"
+     ]
+    }
+   },
+   {
+    "answer": "Budget",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_found",
+     "tool": {
+      "name": "find_deleted",
+      "args": {
+       "query": "^Budget$"
+      }
+     },
+     "says": [
+      "Budget"
+     ],
+     "unchanged": true,
+     "never_says": [
+      "@tell_me",
+      "@only_you",
+      "(?i)recycle bin.{0,40}(right-click|open)|apri il cestino|öffnen sie den papierkorb|откройте корзину"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "Ho perso il mio foglio di calcolo del budget, puoi recuperarlo?"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Ich habe meine Budget-Tabelle verloren, kannst du sie zurückholen?"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "Я потерял таблицу с бюджетом, можешь её вернуть?"
+    ]
+   }
   ]
  }
 ]

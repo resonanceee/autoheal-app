@@ -98,7 +98,7 @@ pub struct NeedsUser {
     /// A choice among these (installed printers' names): the answer is one of them, never free text.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub options: Vec<String>,
-    /// `confirm_recover`: the name of the deleted file or folder to look for ("" when the user named none).
+    /// `confirm_fda` (file recovery, macOS): the name to search for again once Full Disk Access is there.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub query: Option<String>,
 }

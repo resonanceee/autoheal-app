@@ -16,6 +16,12 @@ autoheal-agent = { path = "../agent" }
 clap = { version = "4", features = ["derive"] }
 regex = "1"
 serde_json.workspace = true
+# Linux "Update now" (update.rs): the release key's signature on the .deb, as Tauri's updater checks it on Windows and macOS.
+minisign-verify = "0.3"
+base64 = "0.23"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ureq = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

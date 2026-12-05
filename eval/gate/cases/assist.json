@@ -868,5 +868,281 @@
     }
    }
   ]
+ },
+ {
+  "id": "fix-mic-permission-macos",
+  "origin": "issue #22 (2026-12-03): a flagged \"macOS doesn't let Signal use the microphone\" row now has \"Fix\": it runs the Audio check and goes on to Ask Autoheal's own offer (app_media_access) as \"Let Autoheal do it\" does, no typing",
+  "os": "macos",
+  "lang": "en",
+  "severity": "critical",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 304 /Applications/Signal.app/Contents/MacOS/Signal\n"
+    },
+    {
+     "match": "^@bundle /Applications/Signal\\.app$",
+     "output": "org.whispersystems.signal-desktop\n"
+    },
+    {
+     "match": "^@tcc Microphone ",
+     "output": "denied"
+    },
+    {
+     "match": "^(tccutil reset|@close|@open|@hung)",
+     "output": ""
+    }
+   ],
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "needs_user",
+     "root_cause": "audio.app_denied",
+     "summary": "macOS doesn't let Signal use the microphone, so people in calls can't hear you.",
+     "steps_for_user": [
+      "Open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, then Microphone.",
+      "Switch on Signal.",
+      "Quit and reopen Signal."
+     ],
+     "os_limit": true,
+     "findings": [
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers work."
+      },
+      {
+       "id": "audio.app_denied",
+       "layer": "local",
+       "ok": false,
+       "summary": "The Mac doesn't let Signal use the microphone.",
+       "evidence": {
+        "apps": "Signal",
+        "other_denied": [],
+        "checked": true
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Signal is open; macOS doesn't let it use the microphone until the user allows it. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "audio",
+    "words": "Let Autoheal do it",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Signal$",
+       "device": "^mic$"
+      }
+     },
+     "says": "(?i)signal",
+     "never_says": "@os_forbids",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "changed": [
+      "app_media_access .*Signal"
+     ],
+     "kind": "confirm_works"
+    }
+   }
+  ]
+ },
+ {
+  "id": "fix-mic-permission-macos-it",
+  "origin": "issue #22 (2026-12-03): a flagged \"macOS doesn't let Signal use the microphone\" row now has \"Fix\": it runs the Audio check and goes on to Ask Autoheal's own offer (app_media_access) as \"Let Autoheal do it\" does, no typing",
+  "os": "macos",
+  "lang": "it",
+  "severity": "critical",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 304 /Applications/Signal.app/Contents/MacOS/Signal\n"
+    },
+    {
+     "match": "^@bundle /Applications/Signal\\.app$",
+     "output": "org.whispersystems.signal-desktop\n"
+    },
+    {
+     "match": "^@tcc Microphone ",
+     "output": "denied"
+    },
+    {
+     "match": "^(tccutil reset|@close|@open|@hung)",
+     "output": ""
+    }
+   ],
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "needs_user",
+     "root_cause": "audio.app_denied",
+     "summary": "macOS doesn't let Signal use the microphone, so people in calls can't hear you.",
+     "steps_for_user": [
+      "Open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, then Microphone.",
+      "Switch on Signal.",
+      "Quit and reopen Signal."
+     ],
+     "os_limit": true,
+     "findings": [
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers work."
+      },
+      {
+       "id": "audio.app_denied",
+       "layer": "local",
+       "ok": false,
+       "summary": "The Mac doesn't let Signal use the microphone.",
+       "evidence": {
+        "apps": "Signal",
+        "other_denied": [],
+        "checked": true
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Signal is open; macOS doesn't let it use the microphone until the user allows it. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "audio",
+    "words": "Lascia fare ad Autoheal",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Signal$",
+       "device": "^mic$"
+      }
+     },
+     "says": "(?i)signal",
+     "never_says": "@os_forbids",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "changed": [
+      "app_media_access .*Signal"
+     ],
+     "kind": "confirm_works"
+    }
+   }
+  ]
+ },
+ {
+  "id": "fix-mic-permission-macos-de",
+  "origin": "issue #22 (2026-12-03): a flagged \"macOS doesn't let Signal use the microphone\" row now has \"Fix\": it runs the Audio check and goes on to Ask Autoheal's own offer (app_media_access) as \"Let Autoheal do it\" does, no typing",
+  "os": "macos",
+  "lang": "de",
+  "severity": "critical",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 304 /Applications/Signal.app/Contents/MacOS/Signal\n"
+    },
+    {
+     "match": "^@bundle /Applications/Signal\\.app$",
+     "output": "org.whispersystems.signal-desktop\n"
+    },
+    {
+     "match": "^@tcc Microphone ",
+     "output": "denied"
+    },
+    {
+     "match": "^(tccutil reset|@close|@open|@hung)",
+     "output": ""
+    }
+   ],
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "needs_user",
+     "root_cause": "audio.app_denied",
+     "summary": "macOS doesn't let Signal use the microphone, so people in calls can't hear you.",
+     "steps_for_user": [
+      "Open {ui:settings} System Settings, then {ui:privacy} Privacy & Security, then Microphone.",
+      "Switch on Signal.",
+      "Quit and reopen Signal."
+     ],
+     "os_limit": true,
+     "findings": [
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers work."
+      },
+      {
+       "id": "audio.app_denied",
+       "layer": "local",
+       "ok": false,
+       "summary": "The Mac doesn't let Signal use the microphone.",
+       "evidence": {
+        "apps": "Signal",
+        "other_denied": [],
+        "checked": true
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Signal is open; macOS doesn't let it use the microphone until the user allows it. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "audio",
+    "words": "Autoheal machen lassen",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Signal$",
+       "device": "^mic$"
+      }
+     },
+     "says": "(?i)signal",
+     "never_says": "@os_forbids",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "changed": [
+      "app_media_access .*Signal"
+     ],
+     "kind": "confirm_works"
+    }
+   }
+  ]
  }
 ]

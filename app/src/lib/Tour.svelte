@@ -11,6 +11,7 @@
 
   /** `chat`: Ask Autoheal is there (on Linux only while the service says the assistant can run), so the tour explains it.
    *  `brightness`: the service keeps preferences, so the tour asks about a very dark screen (default off).
+   *  `bluetooth`: the service can warn when Bluetooth is off and this computer has the row, so the tour asks (default off).
    *  `tray`: the OS, for a last step on where Autoheal's dot is. Windows asks to keep it next to the clock; macOS shows
    *  the menu bar and what to do when the dot is missing; Linux says what this desktop shows, or that the window is
    *  the way in.
@@ -18,11 +19,11 @@
    *  with a local key), else "". `onredeem`: "" when the code worked, else its error id.
    *  The first step picks the language (the system's is chosen until the user picks another); every later step is
    *  already in it. */
-  let { count, chat = true, brightness = false, sharing, tray = "", invite = "", onredeem, onclose, onprefs }: {
-    count: number; chat?: boolean; brightness?: boolean; sharing?: boolean; tray?: string; invite?: string;
+  let { count, chat = true, brightness = false, bluetooth = false, sharing, tray = "", invite = "", onredeem, onclose, onprefs }: {
+    count: number; chat?: boolean; brightness?: boolean; bluetooth?: boolean; sharing?: boolean; tray?: string; invite?: string;
     onredeem?: (code: string) => Promise<string>; onclose: () => void; onprefs?: () => void;
   } = $props();
-  type Step = { icon: string; title: string; body: string | ((n: number) => string); tray?: true; brightness?: true; lang?: true; share?: true; code?: true };
+  type Step = { icon: string; title: string; body: string | ((n: number) => string); tray?: true; pref?: "auto_brightness" | "warn_bluetooth"; lang?: true; share?: true; code?: true };
   // The invite step joins only while the language step shows (status can answer after the tour opened), so no step
   // moves under the user; it leaves once the code worked, which shows the next step. Ask Autoheal keeps its own form.
   let i = $state(0);
@@ -47,7 +48,8 @@
     ...(chat ? t.tour.steps : t.tour.steps.filter((s) => s.icon !== "chat")),
     // Beta: a notice that Ask Autoheal conversations are shared (on by default), with the switch to turn it off.
     ...(chat && sharing !== undefined ? [{ icon: "chat", title: t.tour.share.title, body: t.tour.share.body, share: true as const }] : []),
-    ...(brightness ? [{ icon: "sun", title: t.tour.brightness.title, body: "", brightness: true as const }] : []),
+    ...(brightness ? [{ icon: "sun", title: t.tour.brightness.title, body: "", pref: "auto_brightness" as const }] : []),
+    ...(bluetooth ? [{ icon: "bluetooth", title: t.tour.bluetooth.title, body: "", pref: "warn_bluetooth" as const }] : []),
     ...(tray ? [{ icon: "tray", title: tray === "macos" ? t.tour.tray.mac.title : tray === "linux" ? t.tour.tray.linux.title : t.tour.tray.title, body: "", tray: true as const }] : []),
   ]);
   let dialog = $state<HTMLElement>();
@@ -75,11 +77,12 @@
     tick().then(() => setTimeout(() => dialog?.querySelector<HTMLElement>(step.code ? "input" : ".primary")?.focus(), 30));
   });
 
-  /** The brightness answer goes to the service; either way the tour moves on (Settings shows what was kept). */
+  /** A yes/no question's answer (very dark screen, Bluetooth off) goes to the service; either way the tour moves on
+   *  (Settings shows what was kept). */
   let saving = $state(false);
-  async function brightnessAnswer(on: boolean) {
+  async function prefAnswer(on: boolean) {
     saving = true;
-    await setPrefs({ auto_brightness: on }).then(() => onprefs?.(), () => {});
+    await setPrefs({ [step.pref!]: on }).then(() => onprefs?.(), () => {});
     saving = false;
     if (last) onclose();
     else i++;
@@ -189,9 +192,10 @@
       {#if !last || (step.tray && tray !== "windows")}<button class="btn quiet" onclick={onclose}>{t.tour.skip}</button>{/if}
       <span class="grow"></span>
       {#if i > 0}<button class="btn" onclick={() => i--}>{t.tour.back}</button>{/if}
-      {#if step.brightness}
-        <button class="btn" onclick={() => brightnessAnswer(false)} disabled={saving}>{t.tour.brightness.no}</button>
-        <button class="btn primary" onclick={() => brightnessAnswer(true)} disabled={saving}>{t.tour.brightness.yes}</button>
+      {#if step.pref}
+        {@const q = step.pref === "auto_brightness" ? t.tour.brightness : t.tour.bluetooth}
+        <button class="btn" onclick={() => prefAnswer(false)} disabled={saving}>{q.no}</button>
+        <button class="btn primary" onclick={() => prefAnswer(true)} disabled={saving}>{q.yes}</button>
       {:else if asking}
         <button class="btn" onclick={trayNo} disabled={trayState === "busy"}>{t.tour.tray.no}</button>
         <button class="btn primary" onclick={trayYes} disabled={trayState === "busy"}>
@@ -233,9 +237,11 @@
   .dots { display: flex; gap: 6px; }
   .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--hair); }
   .dots i.on { background: var(--acc); }
-  .actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; flex-wrap: wrap; }
+  /* One row on every step, in every language, at the smallest window: Skip is a small text link on the left. */
+  .actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .actions .btn { white-space: nowrap; padding: 6px 18px; }
   .grow { flex: 1; }
-  .quiet { background: none; border-color: transparent; box-shadow: none; color: var(--w-sub); }
+  .actions .quiet { background: none; border-color: transparent; box-shadow: none; color: var(--w-sub); padding: 6px 2px; font-weight: 500; font-size: 14px; }
   @media (prefers-reduced-motion: no-preference) {
     .scrim { animation: fade 0.18s ease-out; }
     .tour { animation: rise 0.22s ease-out; }

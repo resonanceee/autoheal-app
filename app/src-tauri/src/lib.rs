@@ -4,6 +4,7 @@ mod pipe;
 mod report;
 mod stt;
 mod tray_promo;
+mod update;
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -134,6 +135,13 @@ async fn recover_restore(id: String, on_progress: Channel<Value>) -> Result<Valu
         let _ = on_progress.send(p);
     })
     .await
+}
+
+/// A preview of one find (`id` from `recover_search` / `recover_missing`, or the chat's finds), read-only: a folder's
+/// first items, an image, a text's first lines, a PDF (Windows), or `{"kind": "none"}`.
+#[tauri::command]
+async fn recover_preview(id: String) -> Result<Value, String> {
+    pipe::request("recover_preview", json!({ "id": id }), |_| {}).await
 }
 
 /// The restore points and File History (macOS: Time Machine; Linux: snapshots) that hold an earlier copy of `folder`
@@ -460,12 +468,15 @@ pub fn run_app() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        // Used from Rust only (update.rs): no updater permission for the page.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, redeem, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
             stt::stt_available, stt::stt_model, stt::stt_start, stt::stt_stop,
-            recover_search, recover_restore, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
+            recover_search, recover_restore, recover_preview, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,
             helper::helper_needed, helper::helper_install, helper::helper_uninstall, helper::helper_menu,
-            a11y::a11y_status, a11y::a11y_open_privacy, a11y::relaunch
+            a11y::a11y_status, a11y::a11y_open_privacy, a11y::relaunch,
+            update::version_info, update::update_now
         ])
         .on_window_event(|window, event| {
             // Closing hides to tray so background auto-fix toasts keep working. The page clears the chat (it counts

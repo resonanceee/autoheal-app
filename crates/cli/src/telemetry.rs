@@ -115,10 +115,19 @@ pub fn turn(owner: &str, conv: &str, p: &Value, v: Result<&Value, &String>) {
     let run = LAST_RUN.lock().unwrap_or_else(|e| e.into_inner()).take();
     let data = match v {
         Ok(v) => json!({"run_id": v["run_id"], "status": v["status"], "summary": v["summary"], "details": v["details"], "steps_for_user": v["steps_for_user"],
-            "steps_reason": v["steps_reason"], "needs_user": v["needs_user"], "actions": v["actions"], "findings": v["findings"], "run": run, "agent": v["agent"]}),
+            "steps_reason": v["steps_reason"], "needs_user": finds_counted(&v["needs_user"]), "actions": v["actions"], "findings": v["findings"], "run": run, "agent": v["agent"]}),
         Err(e) => json!({"status": "error", "error": e, "run": run}),
     };
     record(owner, conv, lang, "answer", data);
+}
+
+/// A file recovery question's finds (names and folders on this computer) only as how many there were.
+fn finds_counted(n: &Value) -> Value {
+    let mut n = n.clone();
+    if let Some(f) = n.get_mut("finds") {
+        *f = json!(f.as_array().map_or(0, Vec::len));
+    }
+    n
 }
 
 /// What the run did, for its answer event: the agent's trace, the models it could use, its cost.

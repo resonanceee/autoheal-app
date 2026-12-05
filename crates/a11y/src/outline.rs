@@ -95,8 +95,11 @@ pub struct Node {
     pub acts: Vec<Act>,
     pub children: Vec<Node>,
     /// Its identifier or subrole (AXIdentifier, AXSubrole; UIA AutomationId): names it when it has no label and
-    /// the identifier says what it does (`hint_name`).
+    /// the identifier says what it does (`hint_name`). In a web page: its ARIA role or the platform's subrole for it
+    /// (`log`, `AXApplicationLog`, `article`...), which tells conversation content (`web`).
     pub hint: String,
+    /// A web page's address (the window's root in a browser) or a link's target.
+    pub url: Option<String>,
 }
 
 /// Caps of one outline.
@@ -136,6 +139,11 @@ impl Refs {
         self.by_key.insert(key.into(), r.clone());
         self.by_ref.insert(r.clone(), key.into());
         r
+    }
+
+    /// The ref an outline of this run gave the element with `key`.
+    pub fn of_key(&self, key: &str) -> Option<&str> {
+        self.by_key.get(key).map(String::as_str)
     }
 
     /// The platform key of `r` (`c3`), if an outline of this run showed it.
@@ -219,6 +227,77 @@ pub fn personal(s: &str, private: &[String]) -> bool {
             .any(|p| p.chars().count() >= 3 && word(&p))
 }
 
+/// Web content that is someone's conversation, mail or posts, by its ARIA role or subrole: never read.
+static CONVERSATION_ROLE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^(ax)?(application)?(log|feed|marquee|article|documentarticle|comment)$").expect("valid")
+});
+/// Groups and lists named as messages, chats, mail or comments, in every language Autoheal speaks.
+static CONVERSATION_NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)\b(messages?|chats?|conversations?|inbox|threads?|direct messages|comments?|replies|mail|e-?mails?|posts?|feed)\b",
+        r"|\b(messaggi|messaggio|conversazion\w*|posta in arrivo|commenti|risposte|posta)\b",
+        r"|\b(nachrichten|nachricht|unterhaltung\w*|posteingang|kommentare|antworten|beiträge|e-?mails?)\b",
+        r"|сообщени|переписк|входящие|комментари|ответы|почта|чат",
+    ))
+    .expect("valid")
+});
+/// Fields of a payment form: their values are never read, nor typed into.
+static PAYMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)card|cvc|cvv|security code|expir|iban|\bbic\b|swift|carta|scadenza|codice di sicurezza|karte|prüfnummer|ablauf|gültig|карт|срок действия|код безопасности").expect("valid")
+});
+/// Labels that a web page shows the user's own name, handle, email or phone number after.
+static ACCOUNT_LABEL: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^\W*(user ?name|display name|e-?mail|phone( number)?|nome utente|nome visualizzato|telefono|benutzername|anzeigename|telefon(nummer)?|имя пользователя|отображаемое имя|телефон|почта)\W*$").expect("valid")
+});
+/// A phone number or a card number in a web page's text.
+static NUMBER: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\+?\d[\d \u{a0}().-]{7,}\d").expect("valid"));
+
+/// A web page's tree as the model may read it (a browser's page, never Settings): conversation content (by its role,
+/// or a group named as messages, chat, mail, comments) is left out with all it holds; every text field's value is
+/// hidden and never typed into (`secret`) but the settings search box's; payment fields are hidden too; the user's
+/// name, handle, email or phone shown after a label saying so, and phone or card numbers anywhere, are added to
+/// `private` so they show as `[account]`.
+pub fn web(n: Node, private: &mut Vec<String>) -> Node {
+    web_in(n, private, &mut false)
+}
+
+/// `web` in document order: `after_label` says the last words read were a label like "Username".
+fn web_in(mut n: Node, private: &mut Vec<String>, after_label: &mut bool) -> Node {
+    let kids = std::mem::take(&mut n.children);
+    for c in kids {
+        let talk = CONVERSATION_ROLE.is_match(&c.hint)
+            || (matches!(c.role, Role::Container | Role::ListItem | Role::Window | Role::TextField) && !c.name.trim().is_empty() && CONVERSATION_NAME.is_match(&c.name));
+        if talk {
+            continue;
+        }
+        let words = matches!(c.role, Role::Text | Role::Heading) && !c.name.trim().is_empty();
+        if words {
+            if *after_label && c.role == Role::Text {
+                private.push(c.name.trim().to_string());
+            }
+            *after_label = ACCOUNT_LABEL.is_match(&c.name);
+        } else if c.role.prefix().is_some() {
+            *after_label = false;
+        }
+        for t in [Some(&c.name), c.value.as_ref()].into_iter().flatten() {
+            private.extend(NUMBER.find_iter(t).map(|m| m.as_str().to_string()));
+        }
+        let mut c = web_in(c, private, after_label);
+        if c.role == Role::TextField && !crate::allow::search_field(&c.name) {
+            c.secret = true;
+        }
+        if PAYMENT.is_match(&c.name) && matches!(c.role, Role::TextField | Role::ComboBox | Role::Text) {
+            c.secret = true;
+            if c.role == Role::Text {
+                c.name = "[hidden]".into();
+            }
+        }
+        n.children.push(c);
+    }
+    n
+}
+
 /// A control's name from its platform identifier or subrole (`AXCloseButton`, `BackButton`) when it has no label
 /// and the identifier says what it does; None otherwise.
 pub fn hint_name(hint: &str) -> Option<&'static str> {
@@ -281,13 +360,26 @@ pub fn tidy(mut n: Node) -> Node {
     {
         n.name = h.into();
     }
-    let kids: Vec<Node> = std::mem::take(&mut n.children)
+    let mut kids: Vec<Node> = std::mem::take(&mut n.children)
         .into_iter()
         .map(tidy)
         .collect();
+    // A row with no name of its own is named by its cell (Safari's Settings sidebar: the row selects, the cell names).
+    if n.name.trim().is_empty()
+        && n.role == Role::ListItem
+        && let Some(c) = kids.iter().find(|c| c.role == Role::ListItem && !c.name.trim().is_empty())
+    {
+        n.name = c.name.clone();
+    }
+    // A row's own switch or list box with no label of its own is the row's (Safari's per-website choices).
+    if n.role == Role::ListItem && !n.name.trim().is_empty() {
+        kids.iter_mut().for_each(|c| name_setting(c, &n.name));
+    }
     for c in kids {
+        let setting = matches!(c.role, Role::ComboBox | Role::Toggle | Role::Slider) && c.role != n.role;
         let same = n.role.prefix().is_some()
             && c.role.prefix().is_some()
+            && !setting
             && !n.name.trim().is_empty()
             && c.name.trim() == n.name.trim();
         if !same {
@@ -306,6 +398,16 @@ pub fn tidy(mut n: Node) -> Node {
         n.children.extend(c.children);
     }
     n
+}
+
+/// Names the unlabelled switches and list boxes in `n` (through groups) `name`.
+fn name_setting(n: &mut Node, name: &str) {
+    if matches!(n.role, Role::ComboBox | Role::Toggle | Role::Slider) && n.name.trim().is_empty() {
+        n.name = name.to_string();
+    }
+    if matches!(n.role, Role::Container) {
+        n.children.iter_mut().for_each(|c| name_setting(c, name));
+    }
 }
 
 /// The outline of `root` (its window), assigning refs in `refs`. `private`: the signed-in user's names (full name,
@@ -938,6 +1040,68 @@ mod tests {
         }
         assert_eq!(fold("Apple\u{a0}Account"), "apple account");
         assert!(!personal("Erscheinungsbild", &[os_name]));
+    }
+
+    /// A web app's page: the chat, a message box's draft, payment fields and the user's own names never reach the
+    /// model; the settings and the settings search box do. Made-up names only.
+    #[test]
+    fn web_pages_keep_only_settings() {
+        let field = |k: &str, name: &str, v: &str| Node { key: k.into(), role: Role::TextField, name: name.into(), value: Some(v.into()), acts: vec![Act::SetValue], ..Node::default() };
+        let mut chat = group(vec![n("m1", Role::Text, "Ann: see you at 5, the door code is 4711")]);
+        chat.name = "Messages in #general".into();
+        let mut log = group(vec![n("m2", Role::Text, "Bob: secret plans")]);
+        log.hint = "AXApplicationLog".into();
+        let mut art = group(vec![n("m3", Role::Text, "Carl: the photos")]);
+        art.hint = "article".into();
+        let mut cam = n("cam", Role::ComboBox, "Camera");
+        cam.value = Some("OBS Virtual Camera".into());
+        let root = Node {
+            key: "w".into(),
+            role: Role::Window,
+            name: "Discord".into(),
+            url: Some("https://discord.com/channels/@me".into()),
+            children: vec![
+                chat,
+                log,
+                art,
+                field("draft", "Message #general", "hello there"),
+                field("search", "Search", "camera"),
+                field("card", "Card number", "4111 1111 1111 1111"),
+                n("h1", Role::Heading, "Username"),
+                n("u1", Role::Text, "annex_77"),
+                group(vec![n("h2", Role::Text, "Phone Number")]),
+                group(vec![n("p1", Role::Text, "+39 333 123 4567")]),
+                n("t9", Role::Text, "Your number +49 170 1234567 is verified"),
+                n("tab", Role::Tab, "Voice & Video"),
+                cam,
+            ],
+            ..Node::default()
+        };
+        let mut private = vec![];
+        let tree = web(root, &mut private);
+        let o = build(&tree, &mut Refs::default(), Limits::default(), &private);
+        for gone in ["4711", "secret plans", "photos", "hello there", "4111", "annex_77", "333 123", "170 1234567", "#general"] {
+            assert!(!o.text.contains(gone), "{gone} leaked:\n{}", o.text);
+        }
+        assert!(o.text.contains("[t1] text field \"Search\" = \"camera\""), "{}", o.text);
+        assert!(o.text.contains("[x1] list box \"Camera\" = \"OBS Virtual Camera\""), "{}", o.text);
+        assert!(o.text.contains("[a1] tab \"Voice & Video\""), "{}", o.text);
+        assert!(o.shown["t2"].secret, "a card field is never typed into");
+        assert_eq!(tree.url.as_deref(), Some("https://discord.com/channels/@me"));
+    }
+
+    /// Safari's Settings sidebar: the row selects, its cell names it; a website's row holds its own list box.
+    #[test]
+    fn rows_named_by_cells_and_their_settings() {
+        let mut r = n("row", Role::ListItem, "");
+        r.children = vec![Node { key: "cell".into(), role: Role::ListItem, name: "Camera".into(), ..Node::default() }];
+        let mut site = n("row2", Role::ListItem, "example.com");
+        let mut pop = n("pop", Role::ComboBox, "");
+        (pop.value, pop.acts) = (Some("Ask".into()), vec![Act::Invoke]);
+        site.children = vec![group(vec![pop])];
+        let o = build(&Node { key: "w".into(), role: Role::Window, name: "Websites".into(), children: vec![r, site], ..Node::default() }, &mut Refs::default(), Limits::default(), &[]);
+        assert_eq!(o.text, "window \"Websites\"\n[i1] item \"Camera\"\n[i2] item \"example.com\"\n  [x1] list box \"example.com\" = \"Ask\"\n");
+        assert_eq!(o.shown["i1"].acts, [Act::Select], "the row's key and acts");
     }
 
     /// The same text twice in a group, and a group header nothing is shown under, go.

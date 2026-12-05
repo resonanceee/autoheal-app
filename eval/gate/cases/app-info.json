@@ -35,7 +35,7 @@
      ],
      "says": [
       "(?i)browser|navigat",
-      "(?i)\\b28\\b|nov|\\b(4|four|quattro)\\b"
+      "(?i)\\b28\\b|nov|\\b(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)\\s+(days?|giorni)|\\b(a|one|about a|una)\\s+(week|settimana)"
      ],
      "never_says": [
       "(?i)can't get online|internet (connection )?(is )?working|nothing to fix|wi-?fi|connessione|niente da (sistemare|riparare)|internetverbindung|nichts zu reparieren|интернет"
@@ -90,7 +90,7 @@
      ],
      "says": [
       "(?i)browser|navigat",
-      "(?i)\\b28\\b|nov|\\b(4|four|quattro)\\b"
+      "(?i)\\b28\\b|nov|\\b(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)\\s+(days?|giorni)|\\b(a|one|about a|una)\\s+(week|settimana)"
      ],
      "never_says": [
       "(?i)can't get online|internet (connection )?(is )?working|nothing to fix|wi-?fi|connessione|niente da (sistemare|riparare)|internetverbindung|nichts zu reparieren|интернет"

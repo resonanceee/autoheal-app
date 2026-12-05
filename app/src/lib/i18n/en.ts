@@ -27,7 +27,7 @@ export const en = {
     keyboard: { label: "Keyboard", hint: "", working: "Fixing your keyboard", fixed: "The keyboard is working again", stuck: "Keys still not working?" },
     driver: { label: "Device drivers", hint: "", working: "Fixing a device", fixed: "The device is working again", stuck: "Device still not working?" },
     // Windows: a file copied back by Recover a deleted file (History lists it).
-    recover: { label: "Recover a deleted file", hint: "", working: "Searching", fixed: "The file is back", stuck: "Still missing?" },
+    recover: { label: "Recover a deleted file or folder", hint: "", working: "Searching", fixed: "The file is back", stuck: "Still missing?" },
     // The first scan on a new machine (History lists it).
     first_scan: { label: "First check", hint: "", working: "Checking your computer", fixed: "Fixed", stuck: "Still not working?" },
   } satisfies Record<string, CatText>,
@@ -178,6 +178,9 @@ export const en = {
   settingsBrightness: "Brighten a very dark screen automatically",
   // Screen readers only (minimal copy): what the switch really does.
   settingsBrightnessHint: "When the screen is almost black, Autoheal turns the brightness up by itself and tells you.",
+  // Off by default: many keep Bluetooth off on purpose (asked once in the tour).
+  settingsBluetooth: "Warn when Bluetooth is off",
+  settingsBluetoothHint: "A yellow dot on the Bluetooth row shows when Bluetooth is switched off.",
   // Beta: on by default; off stops sharing and deletes what was shared.
   settingsShare: "Share Ask Autoheal conversations to help fix bugs",
   settingsLanguage: "Language",
@@ -209,6 +212,12 @@ export const en = {
       title: "Brighten the screen automatically when it's very dark?",
       yes: "Yes",
       no: "No, leave it",
+    },
+    // Asked once, default off: Bluetooth switched off is often a choice.
+    bluetooth: {
+      title: "Warn you when Bluetooth is off?",
+      yes: "Yes",
+      no: "No",
     },
     // Beta notice, not a question: sharing is on, and the switch turns it off in one click.
     share: {
@@ -253,8 +262,8 @@ export const en = {
 
   // Windows: Recover a deleted file. `{ui:NAME}` marks what to click (icons.ts uiIcons).
   recover: {
-    title: "Recover a deleted file",
-    query: "Part of a file or folder name",
+    title: "Recover a deleted file or folder",
+    query: "File or folder name",
     where: "Where to look",
     folders: { anywhere: "Anywhere", desktop: "Desktop", documents: "Documents", downloads: "Downloads", pictures: "Pictures" },
     search: "Search",
@@ -276,6 +285,14 @@ export const en = {
     // `folder`: the folder on the Desktop the copy went into.
     copied: (folder: string) => `Copied to Desktop › ${folder}`,
     files: (n: number) => p(n, { one: "1 file", other: "# files" }),
+    folder: "Folder",
+    preview: "Preview",
+    // A folder find's preview: its first items.
+    held: (name: string) => `What ${name} held`,
+    more: (n: number) => p(n, { one: "1 more", other: "# more" }),
+    emptyFolder: "Empty folder",
+    // Ask Autoheal shows a few finds; this opens the recovery screen with all of them.
+    showAll: (n: number) => `Show all ${n}`,
     stoppedCopy: "Stopped. The partial copy was removed.",
     // Earlier copies of the chosen place, each with what it had that is gone now.
     earlier: "Earlier copies",
@@ -347,7 +364,7 @@ export const en = {
     ],
     fdaOpen: "Open Full Disk Access",
     // The chat offered to look for a deleted file and the user said no.
-    chatNo: "OK. “Recover a deleted file” is under “Fix a problem” whenever you need it.",
+    chatNo: "OK. “Recover a deleted file or folder” is under “Fix a problem” whenever you need it.",
   },
 
   historyTitle: "History",
@@ -378,6 +395,9 @@ export const en = {
   dismiss: "Dismiss",
   updateAvailable: "Update available",
   updateRequired: "Update required",
+  updateNow: "Update now",
+  updating: "Updating…",
+  updateFailed: "The update didn't work.",
   download: "Download",
   inviteTitle: "Enter your invite code",
   inviteError: { empty: "Type your invite code first.", invalid_code: "Unknown code.", code_disabled: "This code no longer works.", code_full: "This code is used up.", unreachable: "Can't reach Autoheal right now." },
@@ -385,8 +405,9 @@ export const en = {
   // words are also the user's first message in the chat.
   assistNote: "Autoheal can do this for you.",
   assistDo: "Let Autoheal do it",
-  // A flagged row's ×: a possible problem is dismissed for good (Settings lists it), a true one hidden for now.
-  hideLabel: (title: string, forGood: boolean) => `${forGood ? "Dismiss" : "Hide for now"}: ${title}`,
+  // A flagged row's buttons: Fix, and keeping it (for good when it may be the user's choice, else for now).
+  flagFix: "Fix",
+  flagKeep: (forGood: boolean): string => (forGood ? "I did this on purpose" : "Not now"),
   hidden: (forGood: boolean): string => (forGood ? "Dismissed. It won't show again." : "Hidden for now."),
   undoHide: "Undo",
   settingsDismissed: "Dismissed problems",
