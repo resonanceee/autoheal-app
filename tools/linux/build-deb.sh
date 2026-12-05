@@ -13,6 +13,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 deb=$root/tools/linux/deb
 target=${CARGO_TARGET_DIR:-$root/target}
 unset AUTOHEAL_BAKED_OPENROUTER_KEY
+# The service checks "Update now" packages against the release key (crates/cli/src/update.rs). A test build sets
+# AUTOHEAL_UPDATE_BASE (its own server) and AUTOHEAL_UPDATE_PUBKEY (its own key); never publish one.
+[ -s "$root/app/src-tauri/updater.pub" ] || [ -n "${AUTOHEAL_UPDATE_PUBKEY:-}" ] || { echo "app/src-tauri/updater.pub is empty: run tools/updater-key.sh" >&2; exit 1; }
 export AUTOHEAL_BUILD
 AUTOHEAL_BUILD="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo local)-$(date -u +%Y%m%d%H%M%S)"
 

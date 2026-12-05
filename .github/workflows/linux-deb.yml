@@ -47,8 +47,19 @@ jobs:
           dpkg-deb --ctrl-tarfile "$d" | tar -xO --wildcards '*postinst' '*prerm' '*postrm'
           dpkg-deb --fsys-tarfile "$d" | tar -xO --wildcards '*.desktop'
           sha256sum "$d"
+      # The update signature (tools/sign-update.sh; checked by the Linux service). Without the secrets: no .sig, and
+      # tools/latest-json.sh asks for one to be made on the release Mac.
+      - name: Sign for updates
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then echo "::warning::no TAURI_SIGNING_PRIVATE_KEY secret: the .deb is not signed for updates"; exit 0; fi
+          d=$(ls app/src-tauri/target/release/bundle/deb/*.deb)
+          v=$(dpkg-deb -f "$d" Version)
+          bash tools/sign-update.sh "$d" "$v"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: autoheal-deb-${{ matrix.arch }}
-          path: app/src-tauri/target/release/bundle/deb/*.deb
+          path: app/src-tauri/target/release/bundle/deb/*.deb*
           if-no-files-found: error

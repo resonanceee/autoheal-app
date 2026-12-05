@@ -209,6 +209,25 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                 agent::ACTION_OFFER => Some(agent::answer_action(&mut m, kept.filter(|_| yes), &q.category)),
                 agent::WORKS_OFFER => Some(agent::answer_works(&mut m, kept, yes, &q.category)),
                 agent::PRINTER_OFFER | agent::PRINTER_CHOICE => Some(agent::answer_printer_mode(&mut m, agent::printer_pick(&q.kind, kept, ans).as_ref())),
+                // File recovery: the name asked for is searched for, a find picked is restored; other words go on as a
+                // typed message (as the service does).
+                autoheal_agent::recover::NAME | autoheal_agent::recover::CHOICE => {
+                    let o = if q.kind == autoheal_agent::recover::NAME {
+                        autoheal_agent::recover::looks_like_name(ans).then(|| {
+                            let mut o = agent::Outcome::default();
+                            let t = autoheal_agent::recover::search(&mut m, ans.trim(), &mut o);
+                            o.trace.push(t);
+                            o
+                        })
+                    } else {
+                        autoheal_agent::recover::choice(&mut m, kept, ans)
+                    };
+                    Some(o.unwrap_or_else(|| {
+                        let mut cf = cfg.clone();
+                        cf.earlier = Some(c.clone());
+                        agent::run(&p, &mut m, &cf, ans, None)
+                    }))
+                }
                 // "Bluetooth is switched off. Switch it on?": the GUI switches it on, no model.
                 autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["bluetooth"].is_string()) => Some(autoheal_agent::ui::bluetooth_answer(&mut m, yes)),
                 // "Turn on Signal for you?": the GUI does that one switch, no model.
@@ -245,7 +264,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             // Autoheal's own offer for what they found (`agent::assist`), no model; `words`: the button as the GUI says it.
             asked = None;
             let r = m.run_rules(cat, true);
-            let Some(o) = agent::assist(&m, &r) else {
+            let Some(o) = agent::assist(&mut m, &r) else {
                 error = Some(format!("turn {}: no \"Let Autoheal do it\" on that result", i + 1));
                 break;
             };
@@ -281,7 +300,8 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
         c.push(turn);
         let turn_cost = o.as_ref().map_or(0.0, |o| o.cost) + m.shell_cost - shell_before;
         cost += turn_cost;
-        if let Some(n) = need.as_ref().filter(|n| v["status"] == "needs_user" && (n["kind"].as_str().is_some_and(|k| k.starts_with("confirm_")) || n["options"].as_array().is_some_and(|o| !o.is_empty()))) {
+        let answerable = |k: &str| k.starts_with("confirm_") || [autoheal_agent::recover::NAME, autoheal_agent::recover::CHOICE].contains(&k);
+        if let Some(n) = need.as_ref().filter(|n| v["status"] == "needs_user" && (n["kind"].as_str().is_some_and(answerable) || n["options"].as_array().is_some_and(|o| !o.is_empty()))) {
             asked = Some(Asked { kind: n["kind"].as_str().unwrap_or("").into(), prompt: n["prompt"].as_str().unwrap_or("").into(), offer: n["offer"].clone(), category: v["category"].as_str().unwrap_or("freeform").into(), text: text.clone() });
         }
         let tools: Vec<Value> = o.as_ref().map_or(vec![], |o| o.trace.iter().filter(|x| x["tool"].is_string()).map(|x| json!({"tool": x["tool"], "args": x["args"], "result": x["result"], "offer": x["offer"]})).collect());

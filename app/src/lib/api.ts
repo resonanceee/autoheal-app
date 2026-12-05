@@ -21,8 +21,10 @@ export interface Finding { id: string; layer: string; ok: boolean; summary: stri
 export interface Action { fix: string; status: "applied" | "failed" | "rolled_back" | "skipped"; journal_id?: string; summary: string }
 /** `options`: a choice (installed printers): the answer is one of them. A `confirm_*` kind (confirm_action: any fix
  *  Autoheal offers) is a yes/no offer whose `prompt` is the one line shown. */
-/** `query` (confirm_recover): the file name the chat heard ("" when none); the app opens Recover with it. */
-export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[]; query?: string }
+/** File recovery in the chat: `finds` (shown with a preview; `choose_found`: the answer is one's id, `confirm_action`:
+ *  the one find), `more` not shown (the recovery screen has them, searching `query`); `confirm_fda`: the query to search
+ *  once Full Disk Access is there. */
+export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[]; query?: string; finds?: Found[]; more?: number }
 export interface Result {
   run_id: string;
   category: Category;
@@ -120,8 +122,9 @@ export const forgetChats = (): Promise<void> => (useMock ? Promise.resolve() : i
 /** A possible problem the user dismissed for good (Settings lists it with "Show again"). */
 export interface Dismissed { category: Category; root_cause: string; title: string }
 /** Per-user preferences the service keeps. `auto_brightness`: background checks may point out a very dark screen
- *  (default off; then the service brightens it by itself for that user). `dismissed`: missing from a service that can't hide flags. */
-export interface Prefs { auto_brightness: boolean; dismissed?: Dismissed[]; share_chats?: boolean }
+ *  (default off; then the service brightens it by itself for that user). `dismissed`: missing from a service that can't hide flags.
+ *  `warn_bluetooth`: Bluetooth switched off is flagged (default off); missing from an older service. */
+export interface Prefs { auto_brightness: boolean; dismissed?: Dismissed[]; share_chats?: boolean; warn_bluetooth?: boolean }
 
 /** Beta: a click in Ask Autoheal only the app sees, for the shared conversation (the service drops it when sharing
  *  is off). Best effort, never awaited. */
@@ -256,6 +259,15 @@ export interface RecoverSearch {
   /** macOS: iCloud Drive is in use. */
   icloud?: boolean;
 }
+/** A find before it is restored, read-only: a folder's first items (`more`: how many else), an image, a text's first
+ *  lines, a PDF (base64, shown by a web view that can: WebView2); "none": only its name, size, date and place. */
+export type RecoverPreview =
+  | { kind: "folder"; items: { name: string; folder: boolean }[]; more: number }
+  | { kind: "image"; mime: string; data: string }
+  | { kind: "text"; text: string }
+  | { kind: "pdf"; data: string }
+  | { kind: "none" };
+export const recoverPreview = (id: string): Promise<RecoverPreview> => (useMock ? mock.recoverPreview(id) : invoke("recover_preview", { id }));
 /** Up to ~60 s; `cancel()` stops it (the promise then rejects). Errors are the service's translated text. */
 export const recoverSearch = (query: string, folder?: RecoverFolder): Promise<RecoverSearch> =>
   useMock ? mock.recoverSearch(query, folder) : invoke("recover_search", { query, folder });
@@ -309,14 +321,16 @@ export const DOWNLOAD = "https://autoheal.app/download/";
 export interface Release { version: string; min?: string; url: string }
 export async function latestRelease(os: string): Promise<Release | null> {
   if (!inTauri) return null;
-  const r = await fetch("https://autoheal.app/version.json", { credentials: "omit", referrerPolicy: "no-referrer" });
-  const v = (await r.json())?.[os];
-  if (!r.ok || typeof v?.version !== "string") return null;
+  const v = (await invoke<Record<string, any>>("version_info"))?.[os];
+  if (typeof v?.version !== "string") return null;
   // Only our own site is ever opened (capabilities/default.json allows https://autoheal.app/* too).
   const url = typeof v.url === "string" && v.url.startsWith("https://autoheal.app/") ? v.url : DOWNLOAD;
   return { version: v.version, min: typeof v.min === "string" ? v.min : undefined, url };
 }
-export const openDownload = (url: string): Promise<void> => (inTauri ? openUrl(url) : Promise.resolve(void window.open(url, "_blank", "noopener")));
+/** "Update now": installs the newest version, checked against the release key, and starts the app again (update.rs).
+ *  Settles only when it couldn't. */
+export const updateNow = (): Promise<void> => (inTauri ? invoke<void>("update_now") : Promise.reject("not in the app"));
+export const openDownload =(url: string): Promise<void> => (inTauri ? openUrl(url) : Promise.resolve(void window.open(url, "_blank", "noopener")));
 
 /** The user's language: lib.rs sends it with every request and the event subscription, so the service answers in it
  *  (results, progress, flags, notifications). The mock answers in English. */

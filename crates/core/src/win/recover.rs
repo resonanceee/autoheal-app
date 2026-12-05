@@ -451,10 +451,27 @@ impl r::AsUser for User {
 /// `sid`, journals the undo (delete that copy) and saves the run to the user's history. A folder is copied whole,
 /// with `progress` per file; `cancel` stops it and removes what was copied. Returns (the copy's path, run id).
 pub fn restore(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress) -> Result<(PathBuf, String), String> {
+    let run_id = crate::new_run_id();
+    let mut j = Journal::new(&run_id, Some(crate::data_dir().join("journal")));
+    let (path, jid) = restore_in(sid, hit, cancel, progress, &mut j)?;
+    save_run(sid, &run_id, jid, &hit.name);
+    Ok((path, run_id))
+}
+
+/// The copy itself, journaled in `j` (Ask Autoheal: its run's own journal, so that run's Undo removes the copy).
+/// Returns (the copy's path, journal id).
+pub fn restore_in(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress, j: &mut Journal) -> Result<(PathBuf, String), String> {
     if hit.kind == Kind::Folder {
-        return restore_folder(sid, hit, cancel, progress);
+        return restore_folder(sid, hit, cancel, progress, j);
     }
-    restore_file(sid, hit)
+    restore_file(sid, hit, j)
+}
+
+/// What the app shows of a find before it is restored, read-only (`recover::preview_basic`): a folder's items, an
+/// image, a text's first lines, a PDF for the app's web view (WebView2 shows PDFs). Windows' own preview handlers are
+/// not used: they would parse a file the user chose with the service's rights.
+pub fn preview(_sid: &str, hit: &Hit) -> Result<Value, String> {
+    Ok(r::preview_basic(hit, hit.source == Source::FileHistory, true))
 }
 
 /// Saves a restore to the user's history (History, Undo there).
@@ -485,7 +502,7 @@ fn save_run(sid: &str, run_id: &str, jid: String, name: &str) {
 /// and it inherits the Desktop's permissions. Journaled before the first file with the exact list it will make, so
 /// Undo removes that and nothing the user adds later. A stop or a failure removes the partial copy (the source is
 /// untouched, so trying again loses nothing; a half folder would look complete).
-fn restore_folder(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress) -> Result<(PathBuf, String), String> {
+fn restore_folder(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress, j: &mut Journal) -> Result<(PathBuf, String), String> {
     const STOPPED: &str = "Stopped. Autoheal removed the partial copy.";
     let user = User(session_token(sid).ok_or(SIGN_IN)?);
     let desk = desktop(&user.0).ok_or(SIGN_IN)?;
@@ -502,8 +519,6 @@ fn restore_folder(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::en
         return Err("Autoheal could not read that copy any more. Search again.".into());
     }
     let dest = r::new_dir(&user, &desk.join(FOLDER), &hit.name).map_err(|_| "Autoheal could not create the copy on your Desktop.")?;
-    let run_id = crate::new_run_id();
-    let mut j = Journal::new(&run_id, Some(crate::data_dir().join("journal")));
     let rel = |p: &Path| p.to_string_lossy().to_string();
     let undo = Undo::UserTree { user: sid.into(), path: rel(&dest), files: plan.files.iter().map(|f| rel(&f.0)).collect(), dirs: plan.dirs.iter().map(|d| rel(&d.0)).collect() };
     let jid = match j.record("recover_copy", undo) {
@@ -531,8 +546,7 @@ fn restore_folder(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::en
         });
     }
     j.mark(&jid, EntryStatus::Applied);
-    save_run(sid, &run_id, jid, &hit.name);
-    Ok((dest, run_id))
+    Ok((dest, jid))
 }
 
 /// Undo of a folder restore: deletes, as its user, exactly the files and folders that copy made (`path`: the copy,
@@ -550,7 +564,7 @@ pub fn undo_tree(user: &str, path: &str, files: &[String], dirs: &[String]) -> R
     Ok(())
 }
 
-fn restore_file(sid: &str, hit: &Hit) -> Result<(PathBuf, String), String> {
+fn restore_file(sid: &str, hit: &Hit, j: &mut Journal) -> Result<(PathBuf, String), String> {
     use std::io::Write;
     let token = session_token(sid).ok_or(SIGN_IN)?;
     let desk = desktop(&token).ok_or(SIGN_IN)?;
@@ -578,8 +592,6 @@ fn restore_file(sid: &str, hit: &Hit) -> Result<(PathBuf, String), String> {
     })?
     .map_err(|_| "Autoheal could not create the copy on your Desktop.")?;
     let (mut dst, path) = made;
-    let run_id = crate::new_run_id();
-    let mut j = Journal::new(&run_id, Some(crate::data_dir().join("journal")));
     let jid = match j.record("recover_copy", Undo::UserFile { user: sid.into(), path: path.to_string_lossy().to_string() }) {
         Ok(id) => id,
         Err(e) => {
@@ -599,8 +611,7 @@ fn restore_file(sid: &str, hit: &Hit) -> Result<(PathBuf, String), String> {
         let _ = dst.set_modified(t);
     }
     j.mark(&jid, EntryStatus::Applied);
-    save_run(sid, &run_id, jid, &hit.name);
-    Ok((path, run_id))
+    Ok((path, jid))
 }
 
 /// Undo of a restore: deletes that copy as its user (gone already: fine), and the folder when it is left empty.

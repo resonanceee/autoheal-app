@@ -41,9 +41,18 @@ pub fn quick_check(category: &str) -> Vec<Flag> {
     quick_check_with(category, &[])
 }
 
-/// Root causes the quick checks leave out unless the user opted in (the service passes them per its users' prefs).
-/// The service also repairs them in the background for the opted-in user at the screen (`auto_fix`).
-pub const OPT_IN: &[&str] = &["display.too_dark"];
+/// Root causes the quick checks leave out unless the user opted in (the service passes them per its users' prefs):
+/// a very dark screen (`auto_brightness`; the service also brightens it in the background for the opted-in user at
+/// the screen, `auto_fix`) and Bluetooth switched off (`warn_bluetooth`; only flagged, never switched on unasked).
+pub const OPT_IN: &[&str] = &[TOO_DARK, BLUETOOTH_OFF[0], BLUETOOTH_OFF[1], BLUETOOTH_OFF[2]];
+pub const TOO_DARK: &str = "display.too_dark";
+/// Bluetooth switched off, by the user, airplane mode or a key: often on purpose, so flagged only for who asked.
+pub const BLUETOOTH_OFF: [&str; 3] = ["bluetooth.off", "bluetooth.airplane_mode", "bluetooth.radio_hw_off"];
+
+/// The opt-in root causes a user's two preferences turn on.
+pub fn opted_in(auto_brightness: bool, warn_bluetooth: bool) -> Vec<&'static str> {
+    OPT_IN.iter().copied().filter(|r| if *r == TOO_DARK { auto_brightness } else { warn_bluetooth }).collect()
+}
 
 /// The user signed in at the screen, named as the service names its callers (Windows: SID; Linux, macOS: uid). None:
 /// nobody (a login window, a remote session only).
@@ -174,6 +183,28 @@ mod tests {
         assert!(flagged("display.too_dark", not, OPT_IN));
         assert!(!flagged("battery.none", not, OPT_IN), "opting in to brightness shows nothing else");
         assert!(flagged("display.off", not, &[]));
+    }
+
+    #[test]
+    fn bluetooth_off_is_flagged_only_when_opted_in() {
+        let mut lists: Vec<&[&str]> = vec![];
+        #[cfg(windows)]
+        lists.push(crate::win::categories::NOT_FLAGGED);
+        #[cfg(unix)]
+        lists.push(crate::linux::categories::NOT_FLAGGED);
+        #[cfg(target_os = "macos")]
+        lists.push(crate::macos::categories::NOT_FLAGGED);
+        for not in lists {
+            for r in BLUETOOTH_OFF {
+                assert!(!flagged(r, not, &[]), "{r}: not flagged by default");
+                assert!(!flagged(r, not, &opted_in(true, false)), "{r}: brightness alone doesn't show it");
+                assert!(flagged(r, not, &opted_in(false, true)), "{r}: flagged after the opt-in");
+            }
+            assert!(!flagged(TOO_DARK, not, &opted_in(false, true)), "the Bluetooth opt-in shows nothing else");
+            assert!(flagged("bluetooth.service_stopped", not, &[]), "a true Bluetooth problem is still flagged");
+        }
+        assert_eq!(opted_in(true, true), OPT_IN);
+        assert!(opted_in(false, false).is_empty());
     }
 
     #[test]

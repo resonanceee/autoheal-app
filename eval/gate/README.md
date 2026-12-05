@@ -47,7 +47,8 @@ the console model). Lists add to the base's, maps merge key by key (so set a bas
 `no_error` (an answer, not a stopped run), `no_dash` (no em/en dash separators), `no_markup` (no `<parameter`, JSON
 lists, code fences, bold), `no_only_you` ("only you can" in en/it/de/ru), `language` (the reply and the run's language
 are the case's), `no_repeat` (never the exact reply of an earlier turn), `no_offer_after_no` (a declined question is
-never asked again), `short` (a Yes/No question is one short line: 120 characters in English, 162 translated).
+never asked again), `short` (a Yes/No question is one short line: 120 characters in English, 162 translated). German replies also get `no_du` (formal "Sie",
+never du, dich, dir, dein...).
 
 ### `expect` keys
 
@@ -77,7 +78,7 @@ operate the windows in the machine's `ui` (`"<app> <page>"` to a tree of control
 the real driver; without it the tool is never offered.
 
 Regexes (Python `re`) ignore case; `@name` uses a shared pattern from `gate.py` `MACROS`
-(`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`), each in en/it/de/ru.
+(`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`, `@du`), each in en/it/de/ru.
 A rules report with `"fault"` and `"fixed"` (in `rules_by_category`) becomes its `fixed` report once that fault is
 fixed, so later turns see the repaired machine. One with `"answered"` (a rule's own `confirm_change_setting`
 question) gives that report to the yes answering it, counted as a change (`run_rules <category> [...]`).

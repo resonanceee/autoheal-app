@@ -35,6 +35,15 @@ pub fn claims_limit(text: &str) -> bool {
 
 /// Says the computer is up to date or needs no update, in every language Autoheal speaks: true only after
 /// `check_updates` said so (`agent::guard_updates`).
+/// "Only you can": never what Autoheal tells the user (the steps say how), in every language Autoheal speaks.
+static ONLY_YOU: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"(?i)\bonly you can\b|solo tu (puoi|può)|solo lei può|nur (sie|du) (können|kannst)|только вы (можете|сможете)|только ты можешь").expect("ONLY_YOU is valid"));
+
+/// The text says only the user can do it.
+pub fn only_you(text: &str) -> bool {
+    ONLY_YOU.is_match(text)
+}
+
 // shortcut: phrasings close to the ones models write; upgrade if evals show others.
 static UP_TO_DATE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(concat!(
@@ -64,6 +73,14 @@ mod tests {
         for t in ["Updates are paused.", "Updates are waiting to be installed.", "The update status of this computer can't be read.", "Gli aggiornamenti sono in pausa.", "Updates warten auf die Installation.", "Обновления ждут установки.", "The driver was updated."] {
             assert!(!claims_up_to_date(t), "{t}");
         }
+    }
+
+    #[test]
+    fn only_you_in_every_language() {
+        for t in ["a screen color setting only you can change", "Solo tu puoi farlo.", "Nur Sie können das ändern.", "Только вы можете это изменить."] {
+            assert!(super::only_you(t), "{t}");
+        }
+        assert!(!super::only_you("Autoheal can't change this setting yet. Open System Settings, Displays."));
     }
 
     #[test]

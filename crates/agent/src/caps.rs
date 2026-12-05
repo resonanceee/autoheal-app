@@ -33,6 +33,7 @@ pub enum Args {
     Media,
 }
 
+#[derive(Debug)]
 pub struct Cap {
     pub tool: &'static str,
     pub os: &'static [Os],
@@ -122,6 +123,9 @@ pub static CAPS: &[Cap] = &[
     cap!("apply_fix:use_public_dns", ALL, &["internet"], "use public name lookup (DNS) servers when the network's don't answer",
         r"\bdns\b",
         Args::Fixed(r#"{"name":"use_public_dns"}"#), Offer::Question("Website names can't be looked up. Use public name servers?")),
+    // Offered only by the rules, for a find the user saw (`recover`): no steps' words call for it.
+    cap!("restore_deleted", ALL, &["recover"], "copy a deleted file or folder Autoheal found back to the Desktop, after the user's yes",
+        r"\brestore_deleted\b", Args::Model, Offer::Asks),
     cap!("close_app", ALL, &[], "close or force quit the stuck apps the user names, after the user's yes",
         r"force ?quit|force ?close|end task|task manager|activity monitor|(close|quit) (the )?(app|program|window)|(won't|doesn't|does not|can't) (close|quit)|not responding|forza (la )?chiusura|termina (l'attività|il processo)|gestione attività|non risponde|(chiudi|chiudere) (l'app|il programma)|sofort beenden|task beenden|aufgabe beenden|task-manager|reagiert nicht|(schließen|beenden) (sie )?(die app|das programm)|снять задачу|принудительно (закрыть|завершить)|диспетчер задач|не отвечает|(закрой|закрыть) (приложение|программу)",
         Args::Model, Offer::Asks),
@@ -301,14 +305,15 @@ mod tests {
     /// the registry is the one list of what Autoheal can do.
     #[test]
     fn registry_covers_every_changing_tool_on_every_os() {
-        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates"];
+        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted"];
         for os in [Windows, Linux, MacOs] {
             let have = names(os);
             for n in have.iter().filter(|n| !READ_ONLY.contains(&n.as_str())) {
                 assert!(CAPS.iter().any(|c| c.tool == n && c.os.contains(&os)), "{os:?}: {n} is not in the registry");
             }
-            // `ui` is offered per run (the A/B flag and the GUI's bridge), not by the machine.
-            for c in CAPS.iter().filter(|c| c.os.contains(&os) && c.tool != "ui") {
+            // `ui` is offered per run (the A/B flag and the GUI's bridge), not by the machine; `restore_deleted` only by
+            // the rules, for a find the user saw (`recover`).
+            for c in CAPS.iter().filter(|c| c.os.contains(&os) && c.tool != "ui" && c.tool != "restore_deleted") {
                 assert!(have.iter().any(|n| n == c.call().0), "{os:?}: the registry lists {} which this OS lacks", c.tool);
                 assert!(!c.does.is_empty());
                 if let Offer::Question(q) = c.offer {

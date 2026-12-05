@@ -6,6 +6,7 @@
 
 use autoheal_agent::agent::{self, Config, Machine};
 use autoheal_agent::convo::{self, Convo, Turn};
+use autoheal_agent::recover;
 use autoheal_agent::ui;
 #[cfg(target_os = "linux")]
 use autoheal_agent::linux::LinuxMachine as OsMachine;
@@ -82,11 +83,13 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         "telemetry" => return crate::telemetry::click(owner, p),
         // Beta: Ask Autoheal's invite code for this computer's device pass.
         "redeem" => return Ok(redeem(p)),
+        // Linux "Update now": installs the newest signed .deb (update.rs). Never asked for in the background.
+        "update" => return crate::update::install(),
         "dismiss" | "undismiss" => return dismiss(p, owner, method == "undismiss", &crate::prefs::dir(), &mut flag::flags()),
         // Once per machine, the GUI's first look after setup (`first_scan`); every later ask answers at once.
         "first_scan" if !first_scan_due(&autoheal_core::data_dir()) => return Ok(json!({"skipped": true})),
         // Recover a deleted file or folder: read-only searches, then a copy of one result as the caller.
-        "recover_search" | "recover_points" | "recover_missing" | "recover_restore" => return recover(method, p, progress, client),
+        "recover_search" | "recover_points" | "recover_missing" | "recover_restore" | "recover_preview" => return recover(method, p, progress, client),
         "report" => {
             return match p["run_id"].as_str() {
                 Some(id) => to_json(autoheal_core::load_report(&reports, id).ok().filter(|r| r.visible_to(only)).ok_or_else(|| not_found(id))?),
@@ -179,12 +182,10 @@ fn hung_up(pipe: &Conn, done: &AtomicBool, flag: &AtomicBool) {
     }
 }
 
-/// Each caller's last recovery search (opaque ids, kept a few minutes; `autoheal_core::recover::Store`).
-static FOUND: LazyLock<Mutex<autoheal_core::recover::Store>> = LazyLock::new(Default::default);
-
 /// `recover_search {query, folder?}` → `{results, disk, drive, onedrive, …}`; `recover_points {folder?}` → `{points,
 /// file_history}`; `recover_missing {folder?, source, when?}` → `{results, truncated}`; `recover_restore {id}` →
-/// `{path, run_id}` (a folder: progress per file; the client hanging up stops it and removes the partial copy).
+/// `{path, run_id}` (a folder: progress per file; the client hanging up stops it and removes the partial copy);
+/// `recover_preview {id}` → `{kind: folder|image|text|pdf|none, ...}`, read-only.
 /// Only through the pipe (socket): the caller's SID (uid) decides whose folders are searched and who owns the copy.
 fn recover(method: &str, p: &Value, progress: Progress, client: Option<(&Conn, &Caller)>) -> Result<Value, String> {
     #[cfg(unix)]
@@ -192,10 +193,18 @@ fn recover(method: &str, p: &Value, progress: Progress, client: Option<(&Conn, &
     #[cfg(windows)]
     use autoheal_core::win::recover as rec;
     let (pipe, who) = client.ok_or("Recovering a file works only through the Autoheal service.")?;
-    let found = || FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let found = autoheal_core::recover::found;
     let folder = p["folder"].as_str();
     if method == "recover_points" {
         return rec::points(&who.sid, who.admin, folder);
+    }
+    let gone = "That file is no longer in the list. Search again.";
+    let hit = || -> Result<autoheal_core::recover::Hit, String> {
+        let id = p["id"].as_str().filter(|id| id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit())).ok_or(gone)?;
+        Ok(found().get(&who.sid, id, Instant::now()).ok_or(gone)?)
+    };
+    if method == "recover_preview" {
+        return rec::preview(&who.sid, &hit()?);
     }
     // Everything else may take a while: stopped when the client hangs up (the GUI's Stop).
     let (stop, done) = (AtomicBool::new(false), AtomicBool::new(false));
@@ -209,9 +218,7 @@ fn recover(method: &str, p: &Value, progress: Progress, client: Option<(&Conn, &
     };
     match method {
         "recover_restore" => {
-            let gone = "That file is no longer in the list. Search again.";
-            let id = p["id"].as_str().filter(|id| id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit())).ok_or(gone)?;
-            let hit = found().get(&who.sid, id, Instant::now()).ok_or(gone)?;
+            let hit = hit()?;
             // Journaled and in history like a repair: one at a time with them.
             let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
             watched(&mut |stop| rec::restore(&who.sid, &hit, stop, &mut *progress).map(|(path, run_id)| json!({"path": path, "run_id": run_id})))
@@ -410,6 +417,37 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
         return to_json(rep).map(|v| applied(v, &o));
     }
+    // Ask Autoheal's file recovery: the name it asked for is searched for, the find picked from several is restored
+    // (`recover`), no model. Words that are neither (a new problem typed into the box) go on as a typed message.
+    let named = p["answer"][recover::NAME].as_str().map(str::trim).filter(|a| !a.is_empty());
+    let picked = p["answer"][recover::CHOICE].as_str().map(str::trim).filter(|a| !a.is_empty());
+    if let Some(a) = named.or(picked) {
+        let kept = picked.and_then(|_| autoheal_core::take_offer(recover::CHOICE)).map(|(_, d)| d);
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        let o = match (named, picked) {
+            (Some(q), _) if recover::looks_like_name(q) => {
+                let mut o = agent::Outcome::default();
+                let t = recover::search(&mut m, q, &mut o);
+                o.trace.push(t);
+                Some(o)
+            }
+            (_, Some(a)) => recover::choice(&mut m, kept.as_ref(), a),
+            _ => None,
+        };
+        let Some(o) = o else {
+            drop(m);
+            return match assistant() {
+                Ok(provider) => run_agent(provider.as_ref(), p, None, a, None, None, earlier, false, progress, None),
+                Err((id, finding, summary, steps)) => to_json(failure(category, &summary, id, finding, steps)),
+            };
+        };
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep).map(|v| applied(v, &o));
+    }
     // "Does Firefox open now?" after a repair its check couldn't confirm: a no offers the repair kept for what ran next.
     if let Some(a) = answer(agent::WORKS_OFFER) {
         let kept = autoheal_core::take_offer(agent::WORKS_OFFER).map(|(_, d)| d);
@@ -491,7 +529,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         let mut m = OsMachine::new(None)?;
         m.progress = Some(progress);
         m.ui = ui_bridge().filter(|_| provider.ui_tool());
-        if let Some(o) = agent::assist(&m, pr) {
+        if let Some(o) = agent::assist(&mut m, pr) {
             UI_AB.store(true, Ordering::SeqCst);
             let rep = m.result(&o);
             crate::telemetry::stash(&o.trace, Value::Null, 0.0);
@@ -760,10 +798,18 @@ fn ui_bridge() -> Option<ui::Bridge<'static>> {
     }))
 }
 
-/// What the run did with the user's yes, for the conversation (`convo::Turn::applied`: never offered again).
+/// What the run did with the user's yes, for the conversation (`convo::Turn::applied`: never offered again), and the
+/// finds a file recovery question shows (`recover`; the saved report keeps only the question).
 fn applied(mut v: Value, o: &agent::Outcome) -> Value {
     if !o.applied.is_empty() {
         v["applied"] = json!(o.applied);
+    }
+    if let Some(n) = o.needs_user.as_ref().filter(|_| v["needs_user"].is_object()) {
+        for k in ["finds", "more"] {
+            if !n[k].is_null() {
+                v["needs_user"][k] = n[k].clone();
+            }
+        }
     }
     v
 }
@@ -774,7 +820,7 @@ fn remember(o: &agent::Outcome) {
     let (kind, prompt) = (n["kind"].as_str().unwrap_or(""), n["prompt"].as_str().unwrap_or(""));
     match kind {
         "confirm_data_loss" => autoheal_core::ask(kind, prompt),
-        agent::ALLOW_OFFER | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER | ui::UI_OFFER => autoheal_core::ask_with(kind, prompt, &n["offer"]),
+        agent::ALLOW_OFFER | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER | ui::UI_OFFER | recover::CHOICE => autoheal_core::ask_with(kind, prompt, &n["offer"]),
         _ => {}
     }
 }
@@ -909,9 +955,9 @@ fn quick_rounds() {
             continue;
         }
         last = Some(Instant::now());
-        // A very dark screen is checked for when a user with a GUI open asked for automatic brightening. Flags are
-        // shared, so with several users signed in, one's opt-in shows it to all.
-        AUTO_BRIGHTNESS.store(!opted_in(owners).is_empty(), Ordering::SeqCst);
+        // A very dark screen, or Bluetooth switched off, is checked for when a user with a GUI open opted in to it; each
+        // user sees only the opt-in flags they turned on (`Flags::hidden_from`).
+        *OPT_IN.lock().unwrap_or_else(|e| e.into_inner()) = round_opt_in(&owners);
         // One PowerShell run for the whole round's reads (not while a repair runs: quick_check won't look then anyway).
         if !matches!(RUN.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
             autoheal_core::quick::prefetch(&cats);
@@ -924,9 +970,19 @@ fn quick_rounds() {
     }
 }
 
-/// This round may flag `display.too_dark` (a subscribed user's `auto_brightness`). `Rounds::run` takes a plain fn.
-static AUTO_BRIGHTNESS: AtomicBool = AtomicBool::new(false);
-const TOO_DARK: &str = "display.too_dark";
+/// The opt-in root causes this round may flag (`quick::OPT_IN`, a subscribed user's prefs). `Rounds::run` takes a
+/// plain fn.
+static OPT_IN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+const TOO_DARK: &str = autoheal_core::quick::TOO_DARK;
+
+/// Every opt-in root cause one of the subscribed users turned on.
+fn round_opt_in(owners: &[String]) -> Vec<&'static str> {
+    let dir = crate::prefs::dir();
+    let mut all: Vec<&'static str> = owners.iter().flat_map(|o| crate::prefs::load(&dir, o).opted_in()).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
 
 /// The subscribed users who turned on automatic brightening.
 fn opted_in(owners: Vec<String>) -> Vec<String> {
@@ -985,8 +1041,8 @@ fn quick_check(category: &str) -> Option<Vec<Flag>> {
     if matches!(RUN.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
         return None;
     }
-    let opt_in: &[&str] = if AUTO_BRIGHTNESS.load(Ordering::SeqCst) { autoheal_core::quick::OPT_IN } else { &[] };
-    Some(autoheal_core::quick::quick_check_with(category, opt_in))
+    let opt_in = OPT_IN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    Some(autoheal_core::quick::quick_check_with(category, &opt_in))
 }
 
 /// Sends an event to every subscribed GUI in its language, dropping the ones that left. A user never gets a `flagged`

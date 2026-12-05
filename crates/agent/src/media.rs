@@ -12,7 +12,8 @@
 //!   camera rules (a muted stream, the wrong microphone).
 //!
 //! Runs through `Exec` with pseudo commands each machine maps (and the simulator answers from its scenario):
-//! `@list` (the user's processes, as `close_app`), `@bundle PATH` (CFBundleIdentifier), `@tcc SERVICE ID` (allowed,
+//! `@list` (the user's processes, as `close_app`), `@bundle PATH` (CFBundleIdentifier), `@installed ID` (the path of the
+//! installed app with that bundle id; an error when none is), `@tcc SERVICE ID` (allowed,
 //! denied or nothing), `@open ID`, `@consent STORE` (JSON, `consent_script`), `@switches STORE`, `@allow STORE SID KEY
 //! OLD` (journaled, `set_script`), `@allow-camera APP_ID OLD` (journaled); real commands: `tccutil`, `flatpak`.
 
@@ -113,7 +114,8 @@ pub fn valid_bundle_id(id: &str) -> bool {
     id.len() <= 155 && !id.starts_with('-') && BUNDLE_ID.is_match(id)
 }
 
-/// Call apps by bundle id, for one that isn't running or in /Applications under its name (`macos::tcc::CALL_APPS`).
+/// Call apps by bundle id, for one that isn't running or in /Applications under its name (`macos::tcc::CALL_APPS`),
+/// when it is installed (`@installed`).
 const MAC_IDS: &[(&str, &str)] = &[
     ("org.whispersystems.signal-desktop", "Signal"),
     ("us.zoom.xos", "Zoom"),
@@ -272,13 +274,23 @@ fn mac_app(want: &str, exec: &mut Exec) -> (Pair, Pair) {
         Some((path, name)) => bundle(exec, path).map(|id| (id, name.clone())),
         None => mac_paths(want).iter().find_map(|p| bundle(exec, p).map(|id| (id, p.rsplit('/').next().unwrap_or("").trim_end_matches(".app").to_string()))),
     }
-    .or_else(|| MAC_IDS.iter().find(|(_, n)| names(n, want)).map(|(id, n)| (id.to_string(), n.to_string())));
+    .or_else(|| MAC_IDS.iter().find(|(id, n)| names(n, want) && exec(&["@installed".to_string(), id.to_string()]).is_ok_and(|p| !p.trim().is_empty())).map(|(id, n)| (id.to_string(), n.to_string())));
     (found, running)
+}
+
+/// The app the user names isn't on this computer (issue #23: no cause or offer for it): `missing` tells the assistant
+/// to ask whether they use it in a web browser (`agent::web_ask`).
+fn missing(os: crate::agent::Os, want: &str) -> Value {
+    let s = match os {
+        crate::agent::Os::MacOs => format!("{want} isn't installed on this Mac."),
+        _ => format!("{want} isn't installed on this computer."),
+    };
+    json!({"outcome": "refused", "summary": s, "missing": true})
 }
 
 fn mac(want: &str, dev: Device, agreed: bool, exec: &mut Exec, pause: std::time::Duration) -> Value {
     let (found, running) = mac_app(want, exec);
-    let Some((id, app)) = found else { return refused(format!("No app called {want} was found on this Mac.")) };
+    let Some((id, app)) = found else { return missing(crate::agent::Os::MacOs, want) };
     let state = exec(&["@tcc".to_string(), dev.tcc().into(), id.clone()]).unwrap_or_default();
     if state.trim() == "allowed" {
         return json!({"outcome": "skipped", "summary": match dev {
@@ -311,7 +323,7 @@ fn next_step(os: crate::agent::Os, want: &str, dev: Device, exec: &mut Exec, ui:
     match os {
         crate::agent::Os::MacOs => {
             let (found, _) = mac_app(want, exec);
-            let Some((id, app)) = found else { return refused(format!("No app called {want} was found on this Mac.")) };
+            let Some((id, app)) = found else { return missing(os, want) };
             let state = exec(&["@tcc".to_string(), dev.tcc().into(), id]);
             match (state.as_deref().map(str::trim), dev) {
                 (Ok("allowed"), _) => return other(choose_in_app(&app, dev)),
@@ -557,11 +569,25 @@ pub fn win_plan(v: &Value, want: &str, dev: Device) -> Result<WinPlan, String> {
     Ok(WinPlan { sid, denied, switches })
 }
 
+/// An installed program or Store app whose name has `want` (`@app-info`, as `app_info` reads it). Unreadable: installed,
+/// never a guess that it isn't.
+fn win_installed(want: &str, exec: &mut Exec) -> bool {
+    let n = crate::appinfo::needle(want);
+    let Ok(out) = exec(&["@app-info".to_string(), n.clone()]) else { return true };
+    let v: Value = serde_json::from_str(out.trim()).unwrap_or_default();
+    autoheal_core::winlogic::ps_items(&v["apps"]).iter().any(|a| a["name"].as_str().is_some_and(|s| names(s, &n)))
+}
+
 fn windows(want: &str, dev: Device, agreed: bool, exec: &mut Exec) -> Value {
     let v = match exec(&["@consent".to_string(), dev.store().into()]).map(|o| serde_json::from_str::<Value>(o.trim()).unwrap_or_default()) {
         Ok(v) => v,
         Err(e) => return refused(format!("Autoheal could not read the Windows privacy settings: {e}")),
     };
+    // No consent key: Windows never saw the app use the device; then it must at least be installed.
+    let seen = autoheal_core::winlogic::ps_items(&v["keys"]).iter().any(|k| k["key"].as_str().is_some_and(|k| names(&key_app(k), want)));
+    if !seen && !win_installed(want, exec) {
+        return missing(crate::agent::Os::Windows, want);
+    }
     let p = match win_plan(&v, want, dev) {
         Ok(p) => p,
         Err(e) => return json!({"outcome": "refused", "summary": e, "next": NEXT}),
@@ -642,12 +668,22 @@ mod tests {
         for bad in ["-x.y", "signal", "a b.c", "a;b.c", "a..b", ""] {
             assert!(!valid_bundle_id(bad), "{bad}");
         }
-        // Not running, not in /Applications under that name: the known call apps.
-        let mut exec = |a: &[String]| -> Result<String, String> { if a[0] == "@list" { Ok(String::new()) } else { Err("no".into()) } };
+        // Not running, not in /Applications under that name: the known call apps, when installed elsewhere.
+        let mut exec = |a: &[String]| -> Result<String, String> {
+            match (a[0].as_str(), a.get(1).map(String::as_str)) {
+                ("@list", _) => Ok(String::new()),
+                ("@installed", Some("org.whispersystems.signal-desktop")) => Ok("/Applications/Chat/Signal.app".into()),
+                _ => Err("no".into()),
+            }
+        };
         let r = app_media_access(Os::MacOs, &json!({"app": "Signal", "device": "mic"}), &mut exec, std::time::Duration::ZERO);
         assert_eq!(r["needs_user"]["prompt"], "Signal may not be allowed to use the microphone. Fix it? Signal will restart, ending any call.");
-        let r = app_media_access(Os::MacOs, &json!({"app": "Nothing", "device": "mic"}), &mut exec, std::time::Duration::ZERO);
-        assert_eq!(r["outcome"], "refused");
+        // Issue #23: a known call app that isn't installed gets no cause and no offer, also at its next step.
+        for args in [json!({"app": "Discord", "device": "camera"}), json!({"app": "Discord", "device": "camera", "step": "settings"}), json!({"app": "Nothing", "device": "mic"})] {
+            let r = app_media_access(Os::MacOs, &args, &mut exec, std::time::Duration::ZERO);
+            assert_eq!((r["outcome"].as_str(), r["missing"].as_bool()), (Some("refused"), Some(true)), "{args}");
+        }
+        assert_eq!(app_media_access(Os::MacOs, &json!({"app": "Discord", "device": "camera"}), &mut exec, std::time::Duration::ZERO)["summary"], "Discord isn't installed on this Mac.");
     }
 
     #[test]
@@ -778,6 +814,20 @@ mod tests {
         assert!(set_script(Device::Mic, "S-1-5-18", "x", "Allow").is_none() && set_script(Device::Mic, sid, "x", "Yes").is_none() && set_script(Device::Mic, sid, r"..\x", "Allow").is_none());
         assert!(set_script(Device::Camera, sid, "it's", "Allow").unwrap().contains(r"\webcam\it''s'"), "quoted for PowerShell");
         assert!(consent_script(Device::Camera).contains(r"ConsentStore\webcam'") && consent_script(Device::Camera).contains("'LetAppsAccessCamera*'"));
+    }
+
+    /// Issue #23 on Windows: no consent key and not installed is a missing app; installed without a key still asks.
+    #[test]
+    fn windows_missing_app() {
+        let consent = json!({"sid": "S-1-5-21-1-2-3-1001", "machine": "Allow", "user": "Allow", "desktop": "Deny", "keys": []}).to_string();
+        let run = |apps: &'static str| {
+            let c = consent.clone();
+            let mut exec = move |a: &[String]| -> Result<String, String> { Ok(match a[0].as_str() { "@consent" => c.clone(), "@app-info" => apps.into(), _ => String::new() }) };
+            app_media_access(Os::Windows, &json!({"app": "Discord", "device": "camera"}), &mut exec, std::time::Duration::ZERO)
+        };
+        let r = run(r#"{"apps": []}"#);
+        assert_eq!((r["missing"].as_bool(), r["summary"].as_str()), (Some(true), Some("Discord isn't installed on this computer.")));
+        assert_eq!(run(r#"{"apps": [{"name": "Discord"}]}"#)["needs_user"]["prompt"], "Discord isn't allowed to use the camera. Allow it?");
     }
 
     #[test]

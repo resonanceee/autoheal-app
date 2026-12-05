@@ -11,7 +11,9 @@
   import { scenarios, settings } from "$lib/mock";
   import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
   import { needsGuide } from "$lib/a11yguide";
+  import { forGood, goesOn } from "$lib/flagrow";
   import A11yGuide from "$lib/A11yGuide.svelte";
+  import FdaGuide from "$lib/FdaGuide.svelte";
   import { Run, checkRows, pastLine, pastOutcome, pastState, printerChoices, shortLine, stepRows } from "$lib/run.svelte";
   import Lamp from "$lib/Lamp.svelte";
   import StatusDot from "$lib/StatusDot.svelte";
@@ -63,12 +65,14 @@
   // The service's per-user preferences; null when it keeps none (older service, or not reachable).
   let prefs = $state<api.Prefs | null>(null);
   const loadPrefs = () => api.getPrefs().then((p) => (prefs = p));
-  async function setBrightness(on: boolean) {
+  /** A Settings switch (automatic brightening, the Bluetooth warning); the flags shown follow the new choice. */
+  async function setPref(set: Partial<api.Prefs>) {
     try {
-      prefs = await api.setPrefs({ auto_brightness: on });
+      prefs = await api.setPrefs(set);
     } catch {
       await loadPrefs(); // the switch shows what the service really kept
     }
+    refreshStatus();
   }
   // Beta: off stops sharing Ask Autoheal conversations and deletes what this computer shared.
   async function setShare(on: boolean) {
@@ -85,9 +89,8 @@
     const texts = await Promise.all(["LICENSE.txt", "THIRD_PARTY_LICENSES.txt"].map((f) => fetch(f).then((r) => r.text())));
     notices = texts.join("\n\n");
   }
-  // A flagged row's ×. The service dismisses a possible problem for good (Settings lists it) and hides a true one, or
-  // the watcher's internet flag (one key whatever the cause), until it clears; `forGood` mirrors that for the wording.
-  const forGood = (f: api.Flag) => !!f.maybe_deliberate && f.root_cause !== "internet.down";
+  // A flagged row's "I did this on purpose" / "Not now". The service dismisses a possible problem for good (Settings
+  // lists it) and hides a true one, or the watcher's internet flag, until it clears; `forGood` mirrors that.
   let hid = $state<{ f: api.Flag; forGood: boolean; error?: string } | null>(null);
   let hidTimer: ReturnType<typeof setTimeout> | undefined;
   async function hide(f: api.Flag) {
@@ -117,6 +120,12 @@
     await refreshStatus();
     await tick();
     (document.querySelector<HTMLElement>(".dismissed .btn") ?? document.querySelector<HTMLElement>(".pane h1"))?.focus();
+  }
+  /** A flagged row's "Fix": the row's usual check, then straight on to Autoheal's own offer for it where it has one
+   *  (Bluetooth on, an app's microphone or camera), with its Yes/No first as always. */
+  async function fixFlag(f: api.Flag) {
+    const run = await start({ category: f.category }, false);
+    if (run && goesOn(run.result, assistant && (online || invite))) assist(run);
   }
   let text = $state("");
   let fixRun = $state<Run | null>(null);
@@ -163,6 +172,19 @@
     try {
       release = await api.latestRelease(document.documentElement.dataset.os ?? "");
     } catch {} // offline or bad JSON: keep what is known
+  }
+  // "Update now": on success the app restarts as the new version, so only a failure comes back.
+  let updating = $state(false);
+  let updateFailed = $state(false);
+  async function updateNow() {
+    [updating, updateFailed] = [true, false];
+    try {
+      await api.updateNow();
+    } catch (e) {
+      console.error(e);
+      updateFailed = true;
+    }
+    updating = false;
   }
   function skipUpdate() {
     skipped = release!.version;
@@ -344,15 +366,16 @@
   }
 
   /** Answer a needs_user question; in the chat the answer also shows as the user's message (never a secret). */
-  async function reply(run: Run, kind: string, value: string, inChat: boolean) {
-    if (kind === "confirm_recover") return recoverReply(run, value === "yes", inChat);
+  async function reply(run: Run, kind: string, value: string, inChat: boolean, shown?: string) {
+    if (kind === "confirm_fda") return fdaReply(run, value === "yes", inChat);
     // A yes to Autoheal operating Settings needs macOS's Accessibility permission first: without it the guide opens,
     // and "Not now" answers no (the service then gives the steps instead).
     if (kind === "confirm_ui" && value === "yes") {
       if (a11y) return;
       if (!(await uiAllowed())) value = "no";
     }
-    const said = value === "yes" ? t.yes : value === "no" ? t.no : kind.includes("password") ? t.chatSecret : value;
+    // A find picked in the chat shows as its name, not its id.
+    const said = shown ?? (value === "yes" ? t.yes : value === "no" ? t.no : kind.includes("password") ? t.chatSecret : kind === "choose_found" ? (run.result?.needs_user?.finds?.find((f) => f.id === value)?.name ?? value) : value);
     // An answer goes to whoever asked; it is not another "still not working" (the conversation keeps that context).
     const { escalate: _e, run_id: _r, ...params } = run.params;
     // A question the assistant asked through a category's tool (which printer to use) goes back to that category's
@@ -363,21 +386,37 @@
     start({ ...params, category, run_id: run.result?.run_id, answer: { [kind]: value } }, inChat, said);
   }
 
-  /** The chat's offer to look for a deleted file: the app's own page, never a service run. Yes opens Recover (searching
-   *  at once when the chat named the file); no ends calmly. Either way the question is answered, so its chips go. */
-  function recoverReply(run: Run, yes: boolean, inChat: boolean) {
-    if (inChat) turns.push({ me: yes ? t.yes : t.no }, ...(yes ? [] : [{ ai: t.recover.chatNo }]));
+  /** Ask Autoheal's file recovery on a Mac without Full Disk Access: yes opens its guide, and once the access is there the
+   *  same search runs again (the name as the answer to "what was it called?"); no, or "Not now", ends calmly. */
+  let fdaFor = $state<{ run: Run; inChat: boolean } | null>(null);
+  function fdaReply(run: Run, yes: boolean, inChat: boolean) {
+    if (yes) return void (fdaFor = { run, inChat });
+    if (inChat) turns.push({ me: t.no }, { ai: t.recover.chatNo });
     else {
       fixRun = null;
-      if (!yes) banner = { tone: "calm", text: t.recover.chatNo };
+      banner = { tone: "calm", text: t.recover.chatNo };
     }
-    if (yes) {
-      recoverAsk = run.result?.needs_user?.query?.trim() ?? "";
-      nav = "fix";
-      recover = true;
-    }
-    if (!inChat || yes) focusHeading();
     sendQueued();
+  }
+  async function fdaCheck() {
+    const ok = await api.recoverPoints().then((r) => r.full_disk_access !== false, () => false);
+    const f = fdaFor;
+    if (!ok || !f) return;
+    fdaFor = null;
+    reply(f.run, "recover_name", f.run.result?.needs_user?.query ?? "", f.inChat, t.yes);
+  }
+  function fdaLater() {
+    const f = fdaFor;
+    fdaFor = null;
+    if (f) fdaReply(f.run, false, f.inChat);
+  }
+
+  /** The recovery screen, searching `query` at once ("" = an empty box). */
+  function openRecover(query: string) {
+    recoverAsk = query.trim();
+    nav = "fix";
+    recover = true;
+    focusHeading();
   }
 
   /** The Accessibility guide while open; `done(true)`: the permission is there. */
@@ -638,6 +677,14 @@
   </button>
 {/snippet}
 
+<!-- A flagged row's two buttons under its text: Fix, and keeping it (for good when it may be the user's choice). -->
+{#snippet flagActs(f: api.Flag)}
+  <div class="acts" transition:slide={motion}>
+    <button class="btn small primary" aria-label="{t.flagFix}: {f.title}" onclick={() => fixFlag(f)} disabled={!!active}>{t.flagFix}</button>
+    {#if prefs?.dismissed}<button class="btn small" aria-label="{t.flagKeep(forGood(f))}: {f.title}" onclick={() => hide(f)}>{t.flagKeep(forGood(f))}</button>{/if}
+  </div>
+{/snippet}
+
 <!-- A result's quiet way to its long explanation and checks (History); none when it has neither, or in the demo. -->
 {#snippet details(r: api.Result)}
   {#if !demo && (r.details || r.findings.length)}<button class="link to-details" onclick={() => showDetails(r)}>{t.details}</button>{/if}
@@ -658,8 +705,9 @@
     <div class="spacer"></div>
     {#if update}
       <div class="update">
-        <button class="link" onclick={() => api.openDownload(release!.url)}>{t.updateAvailable}</button>
+        <span role="status">{updateFailed ? t.updateFailed : t.updateAvailable}</span>
         <button class="x" aria-label={t.dismiss} title={t.dismiss} onclick={skipUpdate}><Icon name="x" /></button>
+        <button class="link" disabled={updating} onclick={updateNow}>{updating ? t.updating : t.updateNow}</button>
       </div>
     {/if}
     {#if health === "problem"}
@@ -729,9 +777,7 @@
                   {:else if f.summary && f.summary !== f.title}<small>{f.summary}</small>{/if}
                 </span>
               </button>
-              {#if prefs?.dismissed}
-                <button class="x" aria-label={t.hideLabel(f.title, forGood(f))} title={t.hideLabel(f.title, forGood(f))} onclick={() => hide(f)}><Icon name="x" /></button>
-              {/if}
+              {@render flagActs(f)}
             </div>
           {/each}
           {#if shownSpawned.length < spawned.length}
@@ -762,9 +808,7 @@
               </span>
               <kbd aria-hidden="true">{tiles.indexOf(c) + 1}</kbd>
             </button>
-            {#if f && prefs?.dismissed}
-              <button class="x" aria-label={t.hideLabel(f.title, forGood(f))} title={t.hideLabel(f.title, forGood(f))} onclick={() => hide(f)} transition:fade={motion}><Icon name="x" /></button>
-            {/if}
+            {#if f}{@render flagActs(f)}{/if}
             </div>
           {/each}
         </div>
@@ -970,6 +1014,7 @@
         onstill={(run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
         onlist={() => go("fix")}
         ondetails={demo ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
+        onrecover={openRecover}
       />
     {:else if nav === "past"}
       <div class="scroll">
@@ -987,10 +1032,20 @@
               <dt><label for="auto-brightness">{t.settingsBrightness}</label></dt>
               <dd>
                 <input id="auto-brightness" class="switch" type="checkbox" role="switch" aria-describedby="brightness-hint"
-                  checked={prefs.auto_brightness} onchange={(e) => setBrightness(e.currentTarget.checked)} />
+                  checked={prefs.auto_brightness} onchange={(e) => setPref({ auto_brightness: e.currentTarget.checked })} />
                 <span id="brightness-hint" hidden>{t.settingsBrightnessHint}</span>
               </dd>
             </div>
+            {#if prefs.warn_bluetooth !== undefined && tiles.includes("bluetooth")}
+              <div>
+                <dt><label for="warn-bluetooth">{t.settingsBluetooth}</label></dt>
+                <dd>
+                  <input id="warn-bluetooth" class="switch" type="checkbox" role="switch" aria-describedby="bluetooth-hint"
+                    checked={prefs.warn_bluetooth} onchange={(e) => setPref({ warn_bluetooth: e.currentTarget.checked })} />
+                  <span id="bluetooth-hint" hidden>{t.settingsBluetoothHint}</span>
+                </dd>
+              </div>
+            {/if}
             {#if assistant && prefs.share_chats !== undefined}
               <div>
                 <dt><label for="share-chats">{t.settingsShare}</label></dt>
@@ -1067,11 +1122,17 @@
     <Logo size={48} />
     <h1>{t.updateRequired}</h1>
     <!-- svelte-ignore a11y_autofocus -->
-    <button class="btn primary" autofocus onclick={() => api.openDownload(release?.url ?? api.DOWNLOAD)}>{t.download}</button>
+    <button class="btn primary" autofocus disabled={updating} onclick={updateNow}>{updating ? t.updating : t.updateNow}</button>
+    {#if updateFailed}
+      <!-- Only when installing failed (offline, a damaged download): the download page as the way out. -->
+      <p role="status">{t.updateFailed}</p>
+      <button class="link" onclick={() => api.openDownload(release?.url ?? api.DOWNLOAD)}>{t.download}</button>
+    {/if}
   </div>
-{:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} sharing={prefs?.share_chats} onprefs={loadPrefs} tray={document.documentElement.dataset.os} invite={invite ? why : ""} onredeem={redeem} onclose={closeTour} />{/if}
+{:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} invite={invite ? why : ""} onredeem={redeem} onclose={closeTour} />{/if}
 <HelperSetup onchange={refreshStatus} />
 {#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
+{#if fdaFor}<FdaGuide check={fdaCheck} onlater={fdaLater} />{/if}
 {#if codeAsk}<CodeDialog {why} onredeem={redeem} ondone={codeDone} />{/if}
 {#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
 
@@ -1124,10 +1185,11 @@
   button.health:hover { background: var(--row-hover); }
   .health b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
   .health small { color: var(--w-sub); }
-  .update { display: flex; align-items: center; margin: 0 2px 4px; }
-  .update .link { flex: 1; text-align: left; padding: 8px 10px; }
+  .update { display: flex; flex-wrap: wrap; align-items: center; margin: 0 2px 4px; }
+  .update span { flex: 1; padding: 8px 10px 0; color: var(--w-sub); font-size: 13px; }
+  .update .link { flex-basis: 100%; text-align: left; padding: 2px 10px 8px; }
   .update .x { position: static; }
-  /* Below version.json's `min`: the whole window, nothing else to do but download. */
+  /* Below version.json's `min`: the whole window, nothing else to do but update. */
   .required {
     position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 18px;
     background: var(--surface); color: var(--w-fg);
@@ -1156,9 +1218,11 @@
     background: none; border: 0; border-radius: 0;
   }
   .cats > * + * { border-top: 1px solid var(--hair); }
-  /* A flagged row's quiet ×, beside the row's own button (a button can't hold another). */
+  /* A flagged row: its own button, then Fix and keep-it under the text (a button can't hold another). */
   .line { position: relative; display: grid; }
-  .line:has(.x) .cat { padding-right: 56px; }
+  .line:has(.acts) .cat { padding-bottom: 2px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 10px 70px; }
+  .btn.small { min-height: 32px; padding: 4px 14px; font-size: 14px; }
   .x {
     position: absolute; right: 12px; top: calc(50% - 16px); width: 32px; height: 32px; border-radius: 8px;
     display: grid; place-items: center; background: none; border: 0; color: var(--w-sub);

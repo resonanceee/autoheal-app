@@ -9,6 +9,8 @@
 #    tree, that passed. Without one it says to run tools/release-gate.sh; run tag-release.sh again afterwards (the
 #    version commit is kept, so the gate runs on what gets tagged).
 # 3. Tags v0.4.6 (annotated). Pushing stays a separate step: git push origin phase1 v0.4.6.
+# After the builds: sign the Windows setup (tools/sign-update.sh), copy the packages and their .sig files into the site's
+# src/static/download and write its latest.json (tools/latest-json.sh) together with version.json.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -16,6 +18,7 @@ v=${1:-}
 [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: tools/tag-release.sh <major.minor.patch>" >&2; exit 2; }
 git rev-parse -q --verify "refs/tags/v$v" >/dev/null && { echo "tag v$v already exists" >&2; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes: commit or stash them first" >&2; exit 1; }
+[ -s app/src-tauri/updater.pub ] || { echo "app/src-tauri/updater.pub is empty: run tools/updater-key.sh and commit it (no update could be installed)" >&2; exit 1; }
 
 current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 if [ "$current" != "$v" ]; then

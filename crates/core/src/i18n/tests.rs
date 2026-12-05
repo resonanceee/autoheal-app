@@ -537,6 +537,12 @@ const INTERNAL: &[&str] = &[
     "The user said no to Autoheal operating",
     "Change the setting Autoheal offered",
     "Autoheal's window",
+    "A browser is looked into only after",
+    "A website opens in a browser",
+    "The user did not name",
+    "The cost limit for looking",
+    "The user writes in",
+    "Don't hand the user steps for a setting you can reach",
     // agent media.rs: app_media_access's spec, regex checks and replies only the model reads
     "BUNDLE_ID is valid",
     "CAMERA is valid",
@@ -546,6 +552,12 @@ const INTERNAL: &[&str] = &[
     "Linux has no per-app microphone",
     "{want} is no Flatpak app",
     "Permission is not the cause",
+    // agent.rs: the web app reply's pattern, the intake's escalation reason, the German address rule (model only)
+    "PLAIN_NO is valid",
+    "ONLY_YOU is valid",
+    "Never say only the user can do it",
+    "The user names a call app and its microphone or camera",
+    "Address the user formally with Sie",
     // agent.rs: the intake's language field, the cue-word patterns
     "The language of the user's own words",
     "CUES are valid",

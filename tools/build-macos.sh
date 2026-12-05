@@ -7,6 +7,11 @@
 #   Autoheal-<version>.pkg  the same app as an Installer package whose postinstall runs `autoheal service install`
 #                           (tools/macos/scripts/postinstall): for scripted and managed installs (`sudo installer`,
 #                           ssh to the lab Macs), where nobody is at the screen to answer the app's prompt.
+#   Autoheal-<version>.app.tar.gz + .sig  the update package ("Update now", app/src-tauri/src/update.rs): the same app,
+#                           signed with the release key (tools/sign-update.sh); goes into latest.json (tools/latest-json.sh).
+# UPDATES: the app checks updates against app/src-tauri/updater.pub (tools/updater-key.sh). A test build sets
+# AUTOHEAL_UPDATE_BASE (its own server, e.g. http://127.0.0.1:8765) and AUTOHEAL_UPDATE_PUBKEY (its own key) and signs with
+# TAURI_SIGNING_PRIVATE_KEY_PATH/_PASSWORD; never publish one.
 # Needs Xcode command line tools (codesign, swift for the DMG's Finder layout), cargo, pnpm; hdiutil and tiffutil ship
 # with macOS. Output: $OUT (default target/macos/).
 #
@@ -24,6 +29,10 @@ id=${AUTOHEAL_SIGN_IDENTITY:-Autoheal Local Signing}
 version=${1:-$(/usr/bin/plutil -extract version raw -o - "$root/app/src-tauri/tauri.conf.json")}
 target=${CARGO_TARGET_DIR:-$root/target}
 out=${OUT:-$root/target/macos}
+[ -s "$root/app/src-tauri/updater.pub" ] || [ -n "${AUTOHEAL_UPDATE_PUBKEY:-}" ] || { echo "app/src-tauri/updater.pub is empty: run tools/updater-key.sh" >&2; exit 1; }
+# Tauri's updater refuses plain http unless told (a local test server only).
+plugins=
+case "${AUTOHEAL_UPDATE_BASE:-}" in http://*) plugins=',"plugins":{"updater":{"dangerousInsecureTransportProtocol":true}}' ;; esac
 
 # One id for the service and the app built here: the app sets its helper up again when the running service is another
 # build, so dragging a new app over an older one of the same version also updates the helper (helper.rs).
@@ -64,7 +73,7 @@ AUTOHEAL_UNINSTALL_SHA256=$(sha "$root/tools/macos/uninstall.sh")
 
 # tauri.conf.json's beforeBuildCommand builds the frontend (pnpm build).
 (cd "$root/app" && pnpm install --frozen-lockfile && pnpm tauri build --ci --bundles app --no-sign \
-  --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"$bundle_version\"}}}")
+  --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"$bundle_version\"}}$plugins}")
 app="$root/app/src-tauri/target/release/bundle/macos/Autoheal.app"
 [ -n "${CARGO_TARGET_DIR:-}" ] && app="$CARGO_TARGET_DIR/release/bundle/macos/Autoheal.app"
 cp "$stage/autoheal" "$app/Contents/MacOS/autoheal"
@@ -86,6 +95,10 @@ pkgbuild --analyze --root "$stage/root" "$stage/component.plist"
 pkgbuild --root "$stage/root" --component-plist "$stage/component.plist" --scripts "$root/tools/macos/scripts" \
   --identifier com.autoheal.pkg --version "$version" --install-location / "$stage/Autoheal-component.pkg"
 productbuild --identifier com.autoheal.pkg --version "$version" --package "$stage/Autoheal-component.pkg" "$out/Autoheal-$version.pkg"
+
+# Update package: Tauri's updater unpacks it over the installed app (the archive's top folder is the .app).
+COPYFILE_DISABLE=1 tar -czf "$out/Autoheal-$version.app.tar.gz" -C "$stage/root/Applications" Autoheal.app
+"$root/tools/sign-update.sh" "$out/Autoheal-$version.app.tar.gz" "$version" >/dev/null
 
 # DMG: the app, an Applications link and a hidden background picture (1x + 2x in one TIFF) on an HFS+ volume. Finder's
 # window layout (.DS_Store) is written by tools/macos/dmg/layout.swift on the mounted read-write image, which is then
@@ -112,3 +125,4 @@ codesign --verify --verbose=1 "$out/Autoheal-$version.dmg"
 rm -rf "$app"
 echo "$out/Autoheal-$version.dmg"
 echo "$out/Autoheal-$version.pkg"
+echo "$out/Autoheal-$version.app.tar.gz"

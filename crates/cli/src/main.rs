@@ -102,6 +102,8 @@ mod prefs;
 mod service;
 #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))] // used by the service; its test runs everywhere
 mod telemetry;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // installs only on Linux; its tests run everywhere
+mod update;
 
 fn main() {
     let cli = Cli::parse();

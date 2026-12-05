@@ -347,6 +347,14 @@ impl Machine for LinuxMachine<'_> {
         };
         self.say(&step);
         match name {
+            "find_deleted" | "restore_deleted" => {
+                let progress = &mut self.progress;
+                crate::recover::os_call(name, args, &mut self.journal, &mut self.actions, &mut |s, n| {
+                    if let Some(p) = progress.as_mut() {
+                        p(s, n);
+                    }
+                })
+            }
             "run_probes" => {
                 let want: Vec<String> = serde_json::from_value(args["names"].clone()).unwrap_or_default();
                 let all = self.walk();

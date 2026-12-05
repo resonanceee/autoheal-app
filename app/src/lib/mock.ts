@@ -589,6 +589,7 @@ const known: Record<string, Flag> = {
 const scenarioFlags = (s: Scenario): string[] =>
   s === "flagged_two" ? ["internet", "audio"]
   : s === "spawned_camera" ? ["camera"]
+  : s === "bt_off" ? ["bluetooth"]
   : s === "spawned_three" || s === "flagged_clearing" ? ["internet", "camera", "display", "printer", "keyboard"]
   : s === "spawned_more" ? ["camera", "display", "audio", "keyboard", "driver", "driver2", "battery"]
   : s.startsWith("flagged_") ? [s.slice(8)]
@@ -633,7 +634,7 @@ export async function redeem(code: string): Promise<{ ok?: boolean; error?: stri
   return { ok: true };
 }
 
-const mockPrefs: Prefs = { auto_brightness: false, dismissed: [], share_chats: true };
+const mockPrefs: Prefs = { auto_brightness: false, dismissed: [], share_chats: true, warn_bluetooth: false };
 /** The service's per-user preferences (in memory here). */
 export async function prefs(set?: Partial<Prefs>) {
   if (settings.scenario === "service_down") throw new Error("mock: service not reachable");
@@ -644,7 +645,9 @@ export async function prefs(set?: Partial<Prefs>) {
 // Like the service: a possible problem is dismissed for good, a true one (and internet.down) hidden until it clears.
 const key = (f: { category: string; root_cause: string }) => `${f.category}/${f.root_cause}`;
 let hiddenNow: string[] = [];
-const shown = (f: Flag) => !hiddenNow.includes(key(f)) && !mockPrefs.dismissed!.some((d) => key(d) === key(f));
+// Bluetooth switched off (service `quick::OPT_IN`) only for a user who asked for it (the website demo shows it anyway).
+const optedOut = (f: Flag) => !demo && f.category === "bluetooth" && !!f.maybe_deliberate && !mockPrefs.warn_bluetooth;
+const shown = (f: Flag) => !hiddenNow.includes(key(f)) && !mockPrefs.dismissed!.some((d) => key(d) === key(f)) && !optedOut(f);
 export async function dismiss(f: { category: string; root_cause: string }, again: boolean) {
   const k = key(f);
   if (again) {
@@ -787,6 +790,15 @@ export async function recoverMissing(folder: RecoverFolder | undefined, point: R
   if (me !== current) throw new Error("cancelled");
   const newest = point.source === "restore_point" && point.when! > hoursAgo(48);
   return { results: newest && (!folder || folder === "documents") ? missing() : [], truncated: false };
+}
+
+/** The thesis folder lists its first items, a notes file its first lines; anything else only its name and details. */
+export async function recoverPreview(id: string): Promise<import("./api").RecoverPreview> {
+  await wait(300);
+  const f = [...found(), ...missing()].find((x) => x.id === id);
+  if (f?.kind === "folder") return { kind: "folder", items: [{ name: "Chapters", folder: true }, { name: "Figures", folder: true }, { name: "Thesis.docx", folder: false }, { name: "Sources.bib", folder: false }], more: (f.files ?? 4) - 2 };
+  if (f && /notes|budget/i.test(f.name)) return { kind: "text", text: "Rent 950\nPower 64\nInternet 29" };
+  return { kind: "none" };
 }
 
 /** Copies to the Desktop and records it like the service: a "recover" run History lists and Undo removes. A

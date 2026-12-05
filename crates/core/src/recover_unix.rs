@@ -641,11 +641,97 @@ fn mounted_for(hit: &Hit, m: &mut Mounts) -> Result<(), String> {
 /// user `sid`, journals the undo (delete that copy) and saves the run to the user's history. A folder is copied whole,
 /// with `progress` per file; `cancel` stops it and removes what was copied. Returns (the copy's path, run id).
 pub fn restore(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress) -> Result<(PathBuf, String), String> {
+    let run_id = crate::new_run_id();
+    let mut j = Journal::new(&run_id, Some(crate::data_dir().join("journal")));
+    let (path, jid) = restore_in(sid, hit, cancel, progress, &mut j)?;
+    save_run(sid, &run_id, jid, &hit.name);
+    Ok((path, run_id))
+}
+
+/// The copy itself, journaled in `j` (Ask Autoheal: its run's own journal, so that run's Undo removes the copy).
+/// Returns (the copy's path, journal id).
+pub fn restore_in(sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress, j: &mut Journal) -> Result<(PathBuf, String), String> {
     let u = User::of(sid)?;
     let _one = MOUNTING.lock().unwrap_or_else(|e| e.into_inner());
     let mut mounts = Mounts::default();
     mounted_for(hit, &mut mounts)?;
-    if hit.kind == Kind::Folder { restore_folder(&u, sid, hit, cancel, progress) } else { restore_file(&u, sid, hit) }
+    if hit.kind == Kind::Folder { restore_folder(&u, sid, hit, cancel, progress, j) } else { restore_file(&u, sid, hit, j) }
+}
+
+/// Quick Look (macOS) or pdftoppm (Linux) pictures of files up to this size.
+const THUMB_MAX: u64 = 100 << 20;
+
+/// What the app shows of a find before it is restored (`recover::preview_basic`). Anything else on a Mac gets Quick
+/// Look's picture of it (PDF, Office, Pages, HEIC, video...), a PDF on Linux its first page (pdftoppm, when
+/// installed). Both run as the user on a copy in a new folder only they can read, never on the deleted copy, which
+/// is only read.
+pub fn preview(sid: &str, hit: &Hit) -> Result<Value, String> {
+    let u = User::of(sid)?;
+    let _one = MOUNTING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mounts = Mounts::default();
+    mounted_for(hit, &mut mounts)?;
+    let v = r::preview_basic(hit, false, false);
+    if v["kind"] != "none" || hit.kind == Kind::Folder || std::fs::metadata(&hit.path).map_or(true, |m| !m.is_file() || m.len() > THUMB_MAX) {
+        return Ok(v);
+    }
+    Ok(thumbnail(&u, hit).map(|png| json!({"kind": "image", "mime": "image/png", "data": r::base64(&png)})).unwrap_or(v))
+}
+
+/// A PNG of the file's first page or frame, made as the user. The folder is made by the service (mode 0700, a new
+/// name, so nobody else can put anything in it before the copy is in) and then given to the user; what the user's
+/// tool wrote there is read back as the user, so a link they plant there can't make the service read another file.
+fn thumbnail(u: &User, hit: &Hit) -> Option<Vec<u8>> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let ext = Path::new(&hit.name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if cfg!(target_os = "linux") && ext != "pdf" {
+        return None;
+    }
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = PathBuf::from("/tmp").join(format!("autoheal-preview-{}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst), crate::new_run_id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).ok()?;
+    let copy = dir.join(if ext.is_empty() { "preview".to_string() } else { format!("preview.{ext}") });
+    let made = std::fs::copy(&hit.path, &copy).is_ok() && std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o600)).is_ok();
+    let root = unsafe { libc::geteuid() } == 0;
+    let given = !root || [&dir, &copy].iter().all(|p| std::os::unix::fs::chown(p, Some(u.uid), Some(u.gid)).is_ok());
+    let png = (made && given).then(|| thumb_tool(u, &dir, &copy)).flatten().and_then(|out| u.run(|| std::fs::read(out)).ok()?.ok());
+    let _ = u.run(|| std::fs::remove_dir_all(&dir));
+    let _ = std::fs::remove_dir_all(&dir); // made by the service and never given: its own
+    png.filter(|b| b.starts_with(b"\x89PNG"))
+}
+
+/// macOS: `qlmanage -t` in the user's login session (Quick Look needs it) writes `<file>.png` next to the file.
+#[cfg(target_os = "macos")]
+fn thumb_tool(u: &User, dir: &Path, copy: &Path) -> Option<PathBuf> {
+    let s = crate::macos::session::console().filter(|s| s.uid == u.uid)?;
+    let (d, c) = (dir.to_string_lossy(), copy.to_string_lossy());
+    s.run(&["/usr/bin/qlmanage", "-t", "-s", "480", "-o", &d, &c], 30).ok()?;
+    Some(dir.join(format!("{}.png", copy.file_name()?.to_string_lossy())))
+}
+
+/// Linux: `pdftoppm` (poppler-utils) as the user, the first page only.
+#[cfg(not(target_os = "macos"))]
+fn thumb_tool(u: &User, dir: &Path, copy: &Path) -> Option<PathBuf> {
+    use std::os::unix::process::CommandExt;
+    let bin = ["/usr/bin/pdftoppm", "/bin/pdftoppm"].into_iter().find(|b| Path::new(b).is_file())?;
+    let mut c = std::process::Command::new(bin);
+    c.args(["-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to", "480"]).arg(copy).arg(dir.join("page")).env_clear().stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    // As root: the user's uid and gid (std also drops root's supplementary groups when it sets the uid).
+    if unsafe { libc::geteuid() } == 0 {
+        c.uid(u.uid).gid(u.gid);
+    }
+    let mut child = c.spawn().ok()?;
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) if st.success() => return Some(dir.join("page.png")),
+            Ok(None) if std::time::Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 /// Saves a restore to the user's history (History, Undo there).
@@ -674,7 +760,7 @@ fn save_run(sid: &str, run_id: &str, jid: String, name: &str) {
 /// A whole folder into `Desktop/Recovered by Autoheal/<name>` (or `<name> (2)`…), every folder and file made as the
 /// user. Journaled before the first file with the exact list it will make, so Undo removes that and nothing the user
 /// adds later. A stop or a failure removes the partial copy (the source is untouched, so trying again loses nothing).
-fn restore_folder(u: &User, sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress) -> Result<(PathBuf, String), String> {
+fn restore_folder(u: &User, sid: &str, hit: &Hit, cancel: &AtomicBool, progress: crate::engine::Progress, j: &mut Journal) -> Result<(PathBuf, String), String> {
     const STOPPED: &str = "Stopped. Autoheal removed the partial copy.";
     let mut b = Budget::new(Duration::from_secs(120), 2_000_000, cancel);
     let plan = r::plan(&hit.path, false, &mut b);
@@ -688,8 +774,6 @@ fn restore_folder(u: &User, sid: &str, hit: &Hit, cancel: &AtomicBool, progress:
         return Err("Autoheal could not read that copy any more. Search again.".into());
     }
     let dest = r::new_dir(u, &u.desktop().join(FOLDER), &hit.name).map_err(|_| "Autoheal could not create the copy on your Desktop.")?;
-    let run_id = crate::new_run_id();
-    let mut j = Journal::new(&run_id, Some(crate::data_dir().join("journal")));
     let rel = |p: &Path| p.to_string_lossy().to_string();
     let undo = Undo::UserTree { user: sid.into(), path: rel(&dest), files: plan.files.iter().map(|f| rel(&f.0)).collect(), dirs: plan.dirs.iter().map(|d| rel(&d.0)).collect() };
     let jid = match j.record("recover_copy", undo) {
@@ -715,11 +799,10 @@ fn restore_folder(u: &User, sid: &str, hit: &Hit, cancel: &AtomicBool, progress:
         });
     }
     j.mark(&jid, EntryStatus::Applied);
-    save_run(sid, &run_id, jid, &hit.name);
-    Ok((dest, run_id))
+    Ok((dest, jid))
 }
 
-fn restore_file(u: &User, sid: &str, hit: &Hit) -> Result<(PathBuf, String), String> {
+fn restore_file(u: &User, sid: &str, hit: &Hit, j: &mut Journal) -> Result<(PathBuf, String), String> {
     use std::io::Write;
     // Read as the service (the Trash or a snapshot); written only as the user.
     let mut src = std::fs::File::open(&hit.path).map_err(|_| "Autoheal could not read that copy any more. Search again.")?;
@@ -747,8 +830,6 @@ fn restore_file(u: &User, sid: &str, hit: &Hit) -> Result<(PathBuf, String), Str
         .and_then(|x| x)
         .map_err(|_| "Autoheal could not create the copy on your Desktop.")?;
     let (mut dst, path) = made;
-    let run_id = crate::new_run_id();
-    let mut j = Journal::new(&run_id, Some(crate::data_dir().join("journal")));
     let jid = match j.record("recover_copy", Undo::UserFile { user: sid.into(), path: path.to_string_lossy().to_string() }) {
         Ok(id) => id,
         Err(e) => {
@@ -767,8 +848,7 @@ fn restore_file(u: &User, sid: &str, hit: &Hit) -> Result<(PathBuf, String), Str
         let _ = dst.set_modified(t);
     }
     j.mark(&jid, EntryStatus::Applied);
-    save_run(sid, &run_id, jid, &hit.name);
-    Ok((path, run_id))
+    Ok((path, jid))
 }
 
 /// Undo of a restore: deletes that copy as its user (gone already: fine), and the folder when it is left empty.
@@ -823,6 +903,115 @@ mod tests {
         assert_eq!(s.of(Path::new("/home/anna/Documents")), Some(PathBuf::from("/snap/5/snapshot/anna/Documents")));
         assert_eq!(s.live(Path::new("/snap/5/snapshot/anna/Documents/Taxes")), Some(PathBuf::from("/home/anna/Documents/Taxes")));
         assert_eq!(s.of(Path::new("/etc")), None);
+    }
+
+    /// Linux, for real (gio, pdftoppm; run by hand as the desktop user): a PDF and a folder put in the Trash with `gio
+    /// trash` are found, previewed (the PDF's first page, the folder's items) without changing them, the PDF restored
+    /// into a journal as Ask Autoheal does and that journal's undo removing it. Everything it made is removed.
+    /// `cargo test -p autoheal-core gio_trash_preview -- --ignored`
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn gio_trash_preview_and_journaled_restore() {
+        use crate::engine::Host;
+        let data = std::env::temp_dir().join(format!("autoheal-trash-pv-{}", std::process::id()));
+        crate::TEST_DATA.with_borrow_mut(|d| *d = Some(data.clone()));
+        let me = unsafe { libc::geteuid() }.to_string();
+        let u = User::of(&me).unwrap();
+        let tag = format!("AutohealPreviewTest{}", std::process::id());
+        let dir = u.home.join(format!(".autoheal-trash-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(format!("{tag} folder/inner"))).unwrap();
+        let pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+        std::fs::write(dir.join(format!("{tag} scan.pdf")), pdf).unwrap();
+        std::fs::write(dir.join(format!("{tag} folder/a.txt")), "A").unwrap();
+        for n in ["scan.pdf", "folder"] {
+            assert!(std::process::Command::new("gio").arg("trash").arg(dir.join(format!("{tag} {n}"))).status().unwrap().success(), "gio trash {n}");
+        }
+        let cancel = AtomicBool::new(false);
+        let (hits, _) = search(&me, false, &tag, None, &cancel).unwrap();
+        let get = |suffix: &str| hits.iter().find(|h| h.name.ends_with(suffix) && h.source == Source::Trash).cloned();
+        let (pdf_hit, folder) = (get("scan.pdf"), get("folder"));
+        let stamp = |h: &Option<Hit>| h.as_ref().and_then(|h| std::fs::metadata(&h.path).ok()).and_then(|m| m.modified().ok());
+        let before = [stamp(&pdf_hit), stamp(&folder)];
+        let pv: Vec<Value> = [&pdf_hit, &folder].iter().map(|h| h.as_ref().map_or(Value::Null, |h| preview(&me, h).unwrap_or_default())).collect();
+        let mut j = Journal::new("trash-pv", Some(data.join("journal")));
+        let copy = pdf_hit.as_ref().map(|h| restore_in(&me, h, &cancel, &mut |_, _| {}, &mut j));
+        let copied = copy.as_ref().and_then(|c| c.as_ref().ok()).map(|(p, _)| (p.clone(), std::fs::read_to_string(p).unwrap_or_default()));
+        let mut ctx = crate::linux::Ctx::new(None, Default::default());
+        let undone: Vec<bool> = j.undoable().iter().map(|e| ctx.undo(&e.undo).is_ok()).collect();
+        let after = [stamp(&pdf_hit), stamp(&folder)];
+        let from = pdf_hit.as_ref().map(|h| h.from.clone());
+        // Clean up first, then judge: the Trash items (data and .trashinfo) and everything made here.
+        for h in [&pdf_hit, &folder].into_iter().flatten() {
+            let _ = if h.kind == Kind::Folder { std::fs::remove_dir_all(&h.path) } else { std::fs::remove_file(&h.path) };
+            if let (Some(bin), Some(n)) = (h.path.parent().and_then(Path::parent), h.path.file_name()) {
+                let _ = std::fs::remove_file(bin.join("info").join(format!("{}.trashinfo", n.to_string_lossy())));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&data);
+        assert_eq!(from.as_deref(), Some(dir.to_string_lossy().as_ref()), "original folder from .trashinfo");
+        let (dest, text) = copied.expect("restored");
+        assert!(text == pdf && !dest.exists() && undone == [true], "restored, then undone: {dest:?} {undone:?}");
+        assert!(before == after && before.iter().all(Option::is_some), "previews and the restore only read the Trash copies");
+        let shown = pv[0].to_string();
+        assert!(pv[0]["kind"] == "image" && pv[0]["mime"] == "image/png", "pdftoppm picture: {}", &shown[..80.min(shown.len())]);
+        assert_eq!(pv[1]["items"], json!([{"name": "inner", "folder": true}, {"name": "a.txt", "folder": false}]));
+    }
+
+    /// This Mac, for real (Finder, Quick Look, a Desktop; run by hand with Full Disk Access for the terminal): a text
+    /// file, an RTF and a folder put in the Trash by Finder are found, previewed (first lines, Quick Look's picture, the
+    /// folder's items) without changing them, the folder restored into a journal as Ask Autoheal does and that journal's
+    /// undo removing it again. Everything it made is removed. `cargo test -p autoheal-core finder_trash_preview -- --ignored`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn finder_trash_preview_and_journaled_restore() {
+        use crate::engine::Host;
+        let data = std::env::temp_dir().join(format!("autoheal-trash-pv-{}", std::process::id()));
+        crate::TEST_DATA.with_borrow_mut(|d| *d = Some(data.clone()));
+        let me = unsafe { libc::geteuid() }.to_string();
+        let u = User::of(&me).unwrap();
+        let tag = format!("AutohealPreviewTest{}", std::process::id());
+        let dir = u.home.join(format!(".autoheal-trash-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(format!("{tag} folder/inner"))).unwrap();
+        std::fs::write(dir.join(format!("{tag} notes.txt")), "rent 950\npower 64\n").unwrap();
+        std::fs::write(dir.join(format!("{tag} letter.rtf")), r"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\f0\fs48 Dear Anna, the taxes are done.}").unwrap();
+        std::fs::write(dir.join(format!("{tag} folder/a.txt")), "A").unwrap();
+        std::fs::write(dir.join(format!("{tag} folder/inner/b.txt")), "BB").unwrap();
+        for n in ["notes.txt", "letter.rtf", "folder"] {
+            let script = format!("tell application \"Finder\" to delete POSIX file \"{}\"", dir.join(format!("{tag} {n}")).display());
+            assert!(std::process::Command::new("osascript").args(["-e", &script]).output().unwrap().status.success(), "Finder moved {n} to the Trash");
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        let cancel = AtomicBool::new(false);
+        let (hits, _) = search(&me, false, &tag, None, &cancel).unwrap();
+        let get = |suffix: &str| hits.iter().find(|h| h.name.ends_with(suffix) && h.source == Source::Trash).cloned();
+        let (txt, rtf, folder) = (get("notes.txt"), get("letter.rtf"), get("folder"));
+        let stamp = |h: &Option<Hit>| h.as_ref().and_then(|h| std::fs::metadata(&h.path).ok()).and_then(|m| m.modified().ok());
+        let before = [stamp(&txt), stamp(&rtf), stamp(&folder)];
+        let pv: Vec<Value> = [&txt, &rtf, &folder].iter().map(|h| h.as_ref().map_or(Value::Null, |h| preview(&me, h).unwrap_or_default())).collect();
+        // The folder restored as Ask Autoheal does: into a journal, undone by that journal.
+        let mut j = Journal::new("trash-pv", Some(data.join("journal")));
+        let copy = folder.as_ref().map(|h| restore_in(&me, h, &cancel, &mut |_, _| {}, &mut j));
+        let copied = copy.as_ref().and_then(|c| c.as_ref().ok()).map(|(p, _)| (p.clone(), p.join("inner/b.txt").is_file()));
+        let mut ctx = crate::macos::Ctx::new(None, Default::default());
+        let undone: Vec<bool> = j.undoable().iter().map(|e| ctx.undo(&e.undo).is_ok()).collect();
+        let after = [stamp(&txt), stamp(&rtf), stamp(&folder)];
+        let still = [&txt, &rtf, &folder].iter().all(|h| h.as_ref().is_some_and(|h| h.path.exists()));
+        // Clean up first, then judge: the Trash items and everything made here.
+        for h in [&txt, &rtf, &folder].into_iter().flatten() {
+            let _ = if h.kind == Kind::Folder { std::fs::remove_dir_all(&h.path) } else { std::fs::remove_file(&h.path) };
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&data);
+        let (dest, deep) = copied.expect("folder restored");
+        assert!(deep && !dest.exists() && undone == [true], "restored whole, then undone: {dest:?} {undone:?}");
+        assert!(still && before == after && before.iter().all(Option::is_some), "previews and the restore only read the Trash copies");
+        assert_eq!(pv[0], json!({"kind": "text", "text": "rent 950\npower 64"}));
+        let shown = pv[1].to_string();
+        assert!(pv[1]["kind"] == "image" && pv[1]["mime"] == "image/png" && pv[1]["data"].as_str().is_some_and(|d| d.len() > 1000), "Quick Look picture: {}", &shown[..80.min(shown.len())]);
+        assert_eq!(pv[2]["items"], json!([{"name": "inner", "folder": true}, {"name": "a.txt", "folder": false}]));
     }
 
     /// This Mac, for real (needs Finder and a Desktop; run by hand): a file put in the Trash by Finder is found by the

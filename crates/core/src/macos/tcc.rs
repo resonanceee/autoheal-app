@@ -81,9 +81,31 @@ fn db() -> Option<PathBuf> {
     Some(Path::new(&home).join("Library/Application Support/com.apple.TCC/TCC.db"))
 }
 
-/// `apps_in` for the person at the screen.
+/// `apps_in` for the person at the screen, only apps still installed: macOS keeps a removed app's decision (issue #23:
+/// a Discord removed long ago was "denied the camera").
 pub fn apps(service: &str) -> Result<Vec<App>, String> {
-    apps_in(&db().ok_or("no user folder")?, service)
+    let home = super::session::console().map(|s| s.home).or_else(|| std::env::var("HOME").ok()).ok_or("no user folder")?;
+    let roots = app_roots(Path::new(&home));
+    Ok(apps_in(&db().ok_or("no user folder")?, service)?.into_iter().filter(|a| if a.id.starts_with('/') { Path::new(&a.id).exists() } else { app_path_in(&roots, &a.id).is_some() }).collect())
+}
+
+/// Where apps are installed: /Applications, the user's ~/Applications, macOS's own.
+pub fn app_roots(home: &Path) -> Vec<PathBuf> {
+    vec![PathBuf::from("/Applications"), home.join("Applications"), PathBuf::from("/System/Applications")]
+}
+
+/// The installed app with bundle id `id`: an .app in one of `roots` or in a folder there (Utilities, a vendor's folder),
+/// by its Info.plist (NSBundle reads XML and binary ones). None: not installed.
+pub fn app_path_in(roots: &[PathBuf], id: &str) -> Option<PathBuf> {
+    let is_app = |p: &Path| p.extension().is_some_and(|e| e == "app");
+    let list = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let apps = roots.iter().flat_map(|r| list(r)).flat_map(|p| if is_app(&p) { vec![p] } else if p.is_dir() { list(&p).into_iter().filter(|q| is_app(q)).collect() } else { vec![] });
+    apps.into_iter().find(|p| bundle_id(p).as_deref() == Some(id))
+}
+
+fn bundle_id(app: &Path) -> Option<String> {
+    use objc2_foundation::{NSBundle, NSString};
+    objc2::rc::autoreleasepool(|_| NSBundle::bundleWithPath(&NSString::from_str(&app.to_string_lossy()))?.bundleIdentifier().map(|s| s.to_string()))
 }
 
 /// Evidence for a permission that could not be read: where the user looks instead.
@@ -119,6 +141,24 @@ mod tests {
         assert!(apps_in(&d.join("missing.db"), CAMERA).is_err(), "unreadable is an error, not 'nothing denied'");
         assert_eq!(name("/Applications/Some Tool.app"), "Some Tool");
         assert!(!CALL_APPS.iter().any(|(id, _)| *id == "com.microsoft.Powerpoint"), "PowerPoint is no call app: its denial is a choice");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Issue #23: an app is installed when an .app with its bundle id is in a root or one folder down.
+    #[test]
+    fn finds_installed_apps_by_bundle_id() {
+        let d = std::env::temp_dir().join(format!("autoheal-apps-{}", std::process::id()));
+        let app = |p: PathBuf, id: &str| {
+            std::fs::create_dir_all(p.join("Contents")).unwrap();
+            std::fs::write(p.join("Contents/Info.plist"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>")).unwrap();
+        };
+        app(d.join("Apps/Signal.app"), "org.whispersystems.signal-desktop");
+        app(d.join("Apps/Vendor/zoom.us.app"), "us.zoom.xos");
+        let roots = [d.join("Apps"), d.join("missing")];
+        assert_eq!(app_path_in(&roots, "org.whispersystems.signal-desktop"), Some(d.join("Apps/Signal.app")));
+        assert_eq!(app_path_in(&roots, "us.zoom.xos"), Some(d.join("Apps/Vendor/zoom.us.app")));
+        assert_eq!(app_path_in(&roots, "com.hnc.Discord"), None, "a decision kept for a removed app is no installed app");
+        assert!(app_path_in(&[PathBuf::from("/Applications")], "com.apple.Safari").is_some(), "Safari: a link into the system's cryptex");
         let _ = std::fs::remove_dir_all(d);
     }
 }

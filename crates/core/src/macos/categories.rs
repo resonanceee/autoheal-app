@@ -79,7 +79,7 @@ pub fn auto_fix(category: &str, root_cause: &str) -> Option<crate::Report> {
 /// have no printer; earbuds in their case and a mouse switched off are not connected; a charge limit, mirroring, a
 /// Night Shift schedule and Zoom are set up on purpose. A Mac without a camera is normal too, so is being in a call
 /// (camera in use), and an extension the user switched off.
-const NOT_FLAGGED: &[&str] = &[
+pub(crate) const NOT_FLAGGED: &[&str] = &[
     "audio.no_mic",
     "printer.none",
     // Low Power Mode the user may have turned on (also "Always" in Battery settings): changed only when they click Slow
@@ -89,6 +89,10 @@ const NOT_FLAGGED: &[&str] = &[
     "pointer.not_found",
     "pointer.bt_disconnected",
     "bluetooth.no_adapter",
+    // Bluetooth switched off is often on purpose: flagged only for a user who asked in the tour (`quick::OPT_IN`).
+    "bluetooth.off",
+    "bluetooth.airplane_mode",
+    "bluetooth.radio_hw_off",
     "battery.none",
     "battery.charge_held",
     "display.mirrored",

@@ -84,11 +84,12 @@ impl Flags {
         self.hidden.retain(|(u, c, r)| (u.as_str(), c.as_str(), r.as_str()) != (user, category, root_cause));
     }
 
-    /// `user` doesn't see this flag (a `status` entry or a `flagged` event): dismissed for good (`p`, their prefs) or
-    /// hidden for now.
+    /// `user` doesn't see this flag (a `status` entry or a `flagged` event): dismissed for good (`p`, their prefs),
+    /// hidden for now, or an opt-in one (`quick::OPT_IN`) they didn't turn on (another user at this computer did).
     pub fn hidden_from(&self, user: &str, p: &Prefs, f: &Value) -> bool {
         let (c, r) = (f["category"].as_str().unwrap_or(""), f["root_cause"].as_str().unwrap_or(""));
-        p.is_dismissed(c, r) || self.hidden.iter().any(|(u, hc, hr)| (u.as_str(), hc.as_str(), hr.as_str()) == (user, c, r))
+        let opt_in = autoheal_core::quick::OPT_IN.contains(&r);
+        p.is_dismissed(c, r) || (opt_in && !p.opted_in().contains(&r)) || self.hidden.iter().any(|(u, hc, hr)| (u.as_str(), hc.as_str(), hr.as_str()) == (user, c, r))
     }
 
     /// For `status`: the flags `user` sees, oldest first.
@@ -502,6 +503,20 @@ mod tests {
         s.hide(a, "camera", "camera.off");
         s.unhide(a, "camera", "camera.off");
         assert!(!s.hidden_from(a, &none, &ev), "shown again");
+    }
+
+    #[test]
+    fn opt_in_flags_only_for_who_turned_them_on() {
+        let mut s = Flags::default();
+        let bt = s.set(Flag { maybe_deliberate: true, ..Flag::new("bluetooth", "bluetooth.off", "Bluetooth is switched off", "Off.") }, None);
+        let on = Prefs { warn_bluetooth: true, ..Default::default() };
+        let dim = Prefs { auto_brightness: true, ..Default::default() };
+        assert!(s.hidden_from("a", &Prefs::default(), &bt), "not opted in: not shown");
+        assert!(s.hidden_from("a", &dim, &bt), "the brightness opt-in doesn't show Bluetooth");
+        assert!(!s.hidden_from("b", &on, &bt), "opted in: shown");
+        assert_eq!(s.list_for("a", &Prefs::default()), json!([]));
+        let cam = s.set(camera("camera.off", "Off."), None);
+        assert!(!s.hidden_from("a", &Prefs::default(), &cam), "other flags as before");
     }
 
     #[test]
