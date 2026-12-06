@@ -68,7 +68,9 @@ export const en = {
   workingDoneList: "Already checked",
 
   saveReport: "Save report",
-  saved: "Report saved",
+  savedTo: (file: string) => `Saved to Downloads: ${file}`,
+  // `os`: strings.svelte's osName. Each OS's own file manager.
+  showIn: (os: string): string => (os === "macOS" ? "Show in Finder" : os === "Windows" ? "Show in Explorer" : "Show in Files"),
   showInFolder: "Show in folder",
   saveFailed: "The report couldn't be saved. Try again in a moment.",
 
@@ -199,8 +201,6 @@ export const en = {
     label: "Welcome to Autoheal",
     // First step: the language every other step is in, picked from the system's until the user chooses.
     language: { title: "Which language should Autoheal use?" },
-    // Beta: only while the service says Ask Autoheal needs an invite code.
-    invite: { title: "Your invite code" },
     steps: [
       { icon: "check", title: "Autoheal fixes your computer for you", body: "Tell it what's wrong. It checks everything and fixes what it can by itself. Don't like a change? You can undo it." },
       { icon: "wrench", title: "Pick what's wrong", body: (n: number) => `Click a problem in the list. The keyboard works too: ${n === 1 ? "key 1 picks it" : `keys 1 to ${n} pick a row`}, Tab moves and Enter chooses.` },
@@ -387,11 +387,12 @@ export const en = {
   },
 
   bgFixedBanner: (summary: string) => `While you were away, Autoheal fixed something: ${summary}`,
-  // The first scan's one line on the home screen (`n`: what it found), and its question (`fix` of them Autoheal
-  // fixes; the others may be the user's choice and are only shown).
+  // The first scan's one line on the home screen (`n`: what it found, listed in the rows below it), and its question:
+  // what a yes does (`fix` of them, one fix run after another; the others may be the user's choice and are only shown).
   firstScan: (n: number): string =>
     n ? p(n, { one: "Autoheal checked your computer and found 1 thing.", other: "Autoheal checked your computer and found # things." }) : "Autoheal checked your computer. Everything looks fine.",
-  fixThem: (fix: number, n: number): string => (fix === n ? (fix === 1 ? "Fix it?" : "Fix them?") : p(fix, { one: "Fix 1 of them?", other: "Fix # of them?" })),
+  fixThem: (fix: number, n: number): string =>
+    fix === n ? (fix === 1 ? "Let Autoheal fix it?" : "Let Autoheal fix them one by one?") : p(fix, { one: "Let Autoheal fix 1 of them? The rest may be your own choice.", other: "Let Autoheal fix # of them? The rest may be your own choice." }),
   dismiss: "Dismiss",
   updateAvailable: "Update available",
   updateRequired: "Update required",
@@ -399,8 +400,31 @@ export const en = {
   updating: "Updating…",
   updateFailed: "The update didn't work.",
   download: "Download",
-  inviteTitle: "Enter your invite code",
-  inviteError: { empty: "Type your invite code first.", invalid_code: "Unknown code.", code_disabled: "This code no longer works.", code_full: "This code is used up.", unreachable: "Can't reach Autoheal right now." },
+  // Ask Autoheal needs an account; signing in happens in the system browser (GitHub, Google or an email code).
+  account: {
+    label: "Account",
+    title: "Sign in to use Ask Autoheal",
+    signIn: "Sign in",
+    waiting: "Finish signing in in your browser.",
+    openAgain: "Open the page again",
+    expired: "The sign-in link expired.",
+    unreachable: "Can't reach Autoheal right now.",
+    // Signed in, but the invite code this account was made with was switched off.
+    codeDisabled: "This account's invite code no longer works.",
+    other: "Sign in with another account",
+    plan: "Plan",
+    plans: { free: "Free" } as Record<string, string>,
+    upgrade: "Upgrade",
+    // `resets`: the next reset, already a short date ("6 Jan").
+    usage: (used: number, limit: number, resets: string): string => `${used} of ${p(limit, { one: "1 question", other: "# questions" })} this month, resets ${resets}`,
+    signOut: "Sign out",
+    delete: "Delete account",
+    deleteButton: "Delete",
+    // Irreversible: the service deletes the account, its sessions and its email address.
+    deleteWarn: "This deletes your account and your email address and signs you out everywhere. It can't be undone.",
+    deleteYes: "Delete for good",
+    deleteFailed: "The account couldn't be deleted. Try again later.",
+  },
   // A check's result whose steps Ask Autoheal does itself here (`assist`): one line and its button; the button's
   // words are also the user's first message in the chat.
   assistNote: "Autoheal can do this for you.",

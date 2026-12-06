@@ -51,6 +51,10 @@ pub struct Turn {
     /// Offers the user said yes to and that ran (`{tool, args}`, the result's `applied`): never offered again.
     #[serde(default)]
     pub applied: Vec<Value>,
+    /// The language the answer was in (the result's `language`: en, it... or `other`; empty: not said). A reply with no
+    /// language of its own ("ok", "yes", a number) keeps it (`agent::turn_language`, issue #29).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
 }
 
 fn cut(s: &str, max: usize) -> String {
@@ -88,6 +92,7 @@ impl Turn {
             // A result that carries its offer whole; the service adds the one it kept for the yes.
             offer: offer_of(&result["needs_user"]),
             applied: list("applied").into_iter().filter(|a| a["tool"].is_string() && a["args"].is_object()).take(LIST_MAX).collect(),
+            language: cut(str_of(result, "language"), 8),
         }
     }
 }
@@ -97,17 +102,27 @@ pub fn offer_of(n: &Value) -> Option<Value> {
     Some(n).filter(|n| n["kind"].as_str().is_some_and(|k| k.starts_with("confirm_")) && n["offer"].is_object()).cloned()
 }
 
+/// `applied` (`{tool, args}`, a result's `applied`) is what `offer` does, whoever agreed to it.
+pub fn same_offer(applied: &Value, offer: &Value) -> bool {
+    let bare = |a: &Value| {
+        let mut a = a.clone();
+        a.as_object_mut().map(|o| o.remove("agreed"));
+        a
+    };
+    applied["tool"] == offer["tool"] && bare(&applied["args"]) == bare(&offer["args"])
+}
+
 /// The kind of Autoheal's own offer the last reply asked (`ACTION_OFFER`, `ALLOW_OFFER`) when `text`, typed instead of
 /// pressing Yes, says yes to it ("do it yourself", "fallo tu", "mach du das", "сделай сам"), or of its "does it work
 /// now?" (`WORKS_OFFER`) when it says it works ("now it works", "funziona"): that answer, no model.
 pub fn typed_yes<'a>(c: Option<&'a Convo>, text: &str) -> Option<&'a str> {
     static YOURSELF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(concat!(
-            r"(?i)^[\s!.,]*(please |can you |could you |just |ok |okay |then |allora |dann |ну |тогда )*",
+            r"(?i)^[\s!.,]*(please |can you |could you |just |ok |okay |then |allora |dann |ну |ок |окей |тогда )*",
             r"(you do it|do it( yourself| for me| then| now)?|(set it up|switch it on|turn it on)( yourself| for me)?|go ahead|yes|yeah|sure|ok|okay|please do",
             r"|fai tu|lo fai tu|puoi farlo tu|fallo( tu| te| pure| allora)?|procedi|vai|s[iì]|va bene",
             r"|mach (du )?(das|es)( du| selbst| für mich| bitte)?|mach du|machs?( selbst| du)?|kannst du (das|es)( selbst| für mich)? (machen|einrichten|erledigen|einschalten)|ja|klar",
-            r"|сделай( это)?( сам| за меня| пожалуйста)?|сам сделай|ты сделай|давай|да|хорошо)",
+            r"|сделай( это)?( сам| за меня| пожалуйста)?|сам сделай|ты сделай|давай|да|хорошо|ок|окей|ладно)",
             r"(,? (go on|continue|vai avanti|avanti|continua|weiter|mach weiter|дальше|продолжай))?( please| per favore| bitte| пожалуйста)?[\s!.,]*$"
         ))
         .expect("YOURSELF")
@@ -221,6 +236,11 @@ impl Convo {
         self.turns.iter().rev().map(|t| t.category.as_str()).find(|c| crate::agent::CATEGORIES.contains(c))
     }
 
+    /// The language the conversation's latest answer was in (`Turn::language`).
+    pub fn language(&self) -> Option<&str> {
+        self.turns.iter().rev().map(|t| t.language.as_str()).find(|l| !l.is_empty())
+    }
+
     /// Offers the user said yes to in this conversation, oldest first.
     pub fn applied(&self) -> impl Iterator<Item = &Value> {
         self.turns.iter().flat_map(|t| t.applied.iter())
@@ -228,12 +248,7 @@ impl Convo {
 
     /// `offer` (`{tool, args}`) was already done in this conversation.
     pub fn was_applied(&self, offer: &Value) -> bool {
-        let bare = |a: &Value| {
-            let mut a = a.clone();
-            a.as_object_mut().map(|o| o.remove("agreed"));
-            a
-        };
-        self.applied().any(|a| a["tool"] == offer["tool"] && bare(&a["args"]) == bare(&offer["args"]))
+        self.applied().any(|a| same_offer(a, offer))
     }
 
     /// What the conversation is about: subjects the user named, and the categories that ran.
@@ -417,7 +432,7 @@ mod tests {
         c.push(turn("people can't hear me in Zoom"));
         assert_eq!(typed_yes(Some(&c), "do it yourself"), None, "no offer waiting");
         c.turns[0].offer = Some(serde_json::json!({"kind": crate::agent::ACTION_OFFER, "prompt": "Allow it?", "offer": {"tool": "app_media_access"}}));
-        for yes in ["do it yourself", "Do it yourself!", "fallo tu", "Fallo tu.", "mach du das", "mach es selbst", "сделай сам", "Сделай это сам", "you do it", "ok", "sì"] {
+        for yes in ["do it yourself", "Do it yourself!", "fallo tu", "Fallo tu.", "mach du das", "mach es selbst", "сделай сам", "Сделай это сам", "you do it", "ok", "sì", "ок", "Окей", "ладно"] {
             assert_eq!(typed_yes(Some(&c), yes), Some(crate::agent::ACTION_OFFER), "{yes}");
         }
         for not in ["do it yourself?", "ok wait", "don't do it", "non farlo", "why do it yourself", "the mic still doesn't work", "how do I do it myself"] {

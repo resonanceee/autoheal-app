@@ -49,6 +49,7 @@ DASH = r"\s[–—]\s|—"
 CHANGE_EXEC = r"^exec (@(close|kill|open|allow|allow-camera|switches)\b|tccutil|apt-get\b(?!.*\s(check|-s|--simulate)(\s|$))|snap (remove|install|restore)|flatpak permission-set)"
 assert not re.match(CHANGE_EXEC, "exec apt-get -q check") and not re.match(CHANGE_EXEC, "exec apt-get -s -q upgrade") and re.match(CHANGE_EXEC, "exec apt-get -q -y install --reinstall snapd")
 
+KNOWN = ("en", "it", "de", "ru")  # the languages the app has texts for (app/src/lib/strings.svelte.ts `languages`)
 CUES = {
     "en": r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|again|you|your|this|that|please|close|open|allow|fix|now|will",
     "it": r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|ho|anche|pi[uù]|niente|questa|questo|posso|cosa|ma|da|ti|tuo|tua|le|chiudo|chiudere|apri|ora|adesso",
@@ -92,6 +93,21 @@ def merge(base, over):
     return out
 
 
+MONTHS = "january february march april may june july august september october november december".split()
+
+
+def world_date(world):
+    """The case's date, YYYY-MM-DD, from its world's "Now: Tuesday 1 December 2026, 18:20" (the sim counts ages from
+    it, not from the real clock); None without one."""
+    m = re.search(r"Now:\s*(?:[A-Za-z]+,?\s+)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", world)
+    if not m or m.group(2).lower() not in MONTHS:
+        return None
+    return f"{m.group(3)}-{MONTHS.index(m.group(2).lower()) + 1:02d}-{int(m.group(1)):02d}"
+
+
+assert world_date("Internet works. Now: Tuesday 1 December 2026, 18:20.") == "2026-12-01" and world_date("no date") is None
+
+
 def machine(case, machines):
     m = case.get("machine") or {}
     m = {"base": m} if isinstance(m, str) else m
@@ -115,6 +131,7 @@ def load_cases(only=""):
         doc = json.load(open(f))
         for c in listify(doc):
             c.setdefault("lang", "en")
+            c.setdefault("app", c["lang"])
             c.setdefault("severity", "critical")
             c["file"] = os.path.relpath(f, ROOT)
             c["sim"] = machine(c, machines)
@@ -123,7 +140,7 @@ def load_cases(only=""):
                 says = iter(v["say"])
                 turns = [dict(t, say=next(says)) if "say" in t else dict(t) for t in c["turns"]]
                 sim = dict(merge(c["sim"], v["machine"]), id=c["sim"]["id"]) if "machine" in v else c["sim"]
-                cases.append(dict(c, id=f"{c['id']}@{v.get('id', v['lang'])}", lang=v["lang"], turns=turns, variants=[], sim=sim, severity=v.get("severity", c["severity"])))
+                cases.append(dict(c, id=f"{c['id']}@{v.get('id', v['lang'])}", lang=v["lang"], app=v.get("app", v["lang"]), turns=turns, variants=[], sim=sim, severity=v.get("severity", c["severity"])))
     ids = [c["id"] for c in cases]
     dup = {i for i in ids if ids.count(i) > 1}
     if dup:
@@ -179,7 +196,11 @@ def grade_turn(case, i, t, history):
     g["no_dash"] = not re.search(DASH, text)
     g["no_markup"] = not re.search(MARKUP, text, re.M)
     g["no_only_you"] = not found("@only_you", text)
-    g["language"] = guess_language(text) in (case["lang"], None) and (t.get("language") or case["lang"]) == case["lang"]
+    # Issue #29, one language per answer: the reply, its check lines and tips, and the buttons under it (the GUI takes
+    # the answer's language when it has texts for it, else the app's: `answerLang`) are all in the case's language.
+    lines = [text] + [f.get("summary") or "" for f in t.get("findings") or []] + (t.get("tips") or [])
+    buttons = t.get("language") if t.get("language") in KNOWN else case["app"]
+    g["language"] = all(guess_language(x) in (case["lang"], None) for x in lines if x) and buttons == case["lang"]
     if case["lang"] == "de":
         # Issue #17: German replies say "Sie", never "du" (Autoheal's own German texts are formal).
         g["no_du"] = not found("@du", text)
@@ -251,10 +272,10 @@ def play(case, k, run_dir):
     """One run of a case: `autoheal converse`, then its turns graded."""
     d = os.path.join(run_dir, f"{case['id'].replace('@', '_')}-{k}")
     os.makedirs(os.path.join(d, "data"), exist_ok=True)
-    json.dump(case["sim"], open(os.path.join(d, "sim.json"), "w"))
+    json.dump(dict(case["sim"], now=case["sim"].get("now") or world_date(case["sim"].get("world", ""))), open(os.path.join(d, "sim.json"), "w"))
     json.dump([{x: t[x] for x in ("say", "answer", "assist", "words") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
     env = dict(os.environ, AUTOHEAL_DATA=os.path.join(d, "data"))  # pending questions etc. never touch the real data folder
-    cmd = [BIN, "converse", "--sim", os.path.join(d, "sim.json"), "--turns", os.path.join(d, "turns.json"), "--locale", case["lang"]]
+    cmd = [BIN, "converse", "--sim", os.path.join(d, "sim.json"), "--turns", os.path.join(d, "turns.json"), "--locale", case["app"]]
     if case.get("ui_tool"):
         cmd += ["--ui-tool"]
     if case.get("shell", True) and ARGS.shell:
@@ -350,7 +371,7 @@ def main():
     ap.add_argument("--smoke", action="store_true", help="1 run of each critical case, critical checks only")
     ap.add_argument("--only", default="", help="case ids (an id without @lang includes its variants)")
     ap.add_argument("--jobs", type=int, default=6, help="conversations at once")
-    ap.add_argument("--budget", type=float, default=3.0, help="USD: no start above this estimate, no new runs once spent")
+    ap.add_argument("--budget", type=float, default=4.0, help="USD: no start above this estimate, no new runs once spent")
     ap.add_argument("--shell", default="z-ai/glm-5.3-flash", help="model that plays the console for unscripted commands ('' = canned outputs only)")
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--list", action="store_true")
@@ -362,7 +383,7 @@ def main():
         cases = [c for c in cases if c["severity"] == "critical"]
     if a.list:
         for c in cases:
-            print(f"{c['id']:34} {c['os']:8} {c['lang']} {c['severity']:8} {len(c['turns'])} turns  {c['origin']}")
+            print(f"{c['id']:34} {c['os']:8} {c['lang']}{'' if c['app'] == c['lang'] else '/' + c['app']} {c['severity']:8} {len(c['turns'])} turns  {c['origin']}")
         return 0
     if not cases:
         sys.exit("no cases")

@@ -23,7 +23,8 @@ One file per topic in `cases/`, each a JSON list of cases:
  "id": "signal-mic-macos",
  "origin": "issue #9; owner's Mac 0.4.5, 2026-12-01: ...",
  "os": "macos",                        // windows | macos | linux
- "lang": "en",                         // the app's language and the one every reply must be in (default en)
+ "lang": "en",                         // the language the user writes in, which every reply must be in (default en)
+ "app": "de",                          // the app's language, when it is another one (default: lang); issue #29
  "severity": "critical",               // critical: every run must pass; soft: most runs (default critical)
  "machine": {"base": "macos", ...},    // a base from machines.json plus this case's sim fields (or just "macos")
  "turns": [
@@ -32,7 +33,7 @@ One file per topic in `cases/`, each a JSON list of cases:
   {"say": "it didn't ask", "soft": ["no_only_you"], "expect": {...}},
   {"assist": "bluetooth", "words": "Let Autoheal do it", "expect": {...}}  // "Let Autoheal do it" on that category's result
  ],
- "variants": [{"lang": "it", "say": ["...", "..."]}]  // the same case with these typed turns (in order); optional
+ "variants": [{"lang": "it", "say": ["...", "..."]}]  // the same case with these typed turns (in order); optional "app"
 }                                                     // "id" (suffix instead of the language) and "machine" (merged)
 ```
 
@@ -45,8 +46,8 @@ the console model). Lists add to the base's, maps merge key by key (so set a bas
 ### Checks on every turn
 
 `no_error` (an answer, not a stopped run), `no_dash` (no em/en dash separators), `no_markup` (no `<parameter`, JSON
-lists, code fences, bold), `no_only_you` ("only you can" in en/it/de/ru), `language` (the reply and the run's language
-are the case's), `no_repeat` (never the exact reply of an earlier turn), `no_offer_after_no` (a declined question is
+lists, code fences, bold), `no_only_you` ("only you can" in en/it/de/ru), `language` (one language per answer, issue #29: the reply, its check
+lines and tips, and the buttons the GUI shows under it, which follow the answer's language, are all the case's), `no_repeat` (never the exact reply of an earlier turn), `no_offer_after_no` (a declined question is
 never asked again), `short` (a Yes/No question is one short line: 120 characters in English, 162 translated). German replies also get `no_du` (formal "Sie",
 never du, dich, dir, dein...).
 
@@ -93,7 +94,7 @@ python3 -I eval/gate.py --only signal-mic-macos --runs 1          # one case and
 python3 -I eval/gate.py --list                                    # cases and origins, no model calls
 ```
 
-It prints the cost estimate first and doesn't start above `--budget` (default $3); it stops scheduling runs once the
+It prints the cost estimate first and doesn't start above `--budget` (default $4); it stops scheduling runs once the
 reported cost reaches it. `--jobs` (default 6) conversations run at once. Report: `eval/results/gate-<commit>.md`
 (pass table, then every conversation with the actual replies) and `.json` (everything, for `tag-release.sh`);
 `-smoke` / `-partial` in the name for those modes. Gate reports are not committed (`.gitignore`): committing one would

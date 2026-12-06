@@ -137,9 +137,44 @@ pub fn url_hostport(url: &str) -> Option<String> {
     Some(if hp.contains(':') { hp.into() } else { format!("{hp}:{}", if url.starts_with("https") { 443 } else { 80 }) })
 }
 
+/// A phone's hotspot, told by its name.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Hotspot {
+    /// An iPhone's or iPad's Personal Hotspot: a Mac joins it with Wi-Fi and Bluetooth on (Instant Hotspot,
+    /// support.apple.com/en-us/109321).
+    Apple,
+    Android,
+}
+
+/// The Wi-Fi network `ssid` is a phone's hotspot by its name: the device name the phone broadcasts, which people keep
+/// ("iPhone", "Anna's iPhone", "iPhone di Anna", "美羊羊的iPhone16pro", "Galaxy A52", "AndroidAP_1234", "Pixel_5521").
+/// shortcut: names only (a renamed hotspot is not found); macOS's own known-networks marker is root-only and undocumented.
+pub fn phone_hotspot(ssid: &str) -> Option<Hotspot> {
+    let s = ssid.to_lowercase();
+    if s.contains("iphone") || s.contains("ipad") {
+        return Some(Hotspot::Apple);
+    }
+    // Android makers' defaults start with the brand ("Galaxy S21 5G", "Pixel_5521", "Redmi Note 12").
+    let first = s.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).unwrap_or("");
+    (first.starts_with("androidap") || ["galaxy", "pixel", "redmi", "poco", "oneplus", "xiaomi"].contains(&first)).then_some(Hotspot::Android)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_hotspots_by_name() {
+        for s in ["iPhone", "Anna's iPhone", "Annas iPhone", "iPhone di White", "iPhone von Anna", "iPhone Ciao bella ciao😀", "美羊羊的iPhone16pro", "iPad de Marie"] {
+            assert_eq!(phone_hotspot(s), Some(Hotspot::Apple), "{s}");
+        }
+        for s in ["AndroidAP_1234", "AndroidAP", "Galaxy ", "Galaxy S21 5G", "Pixel_5521", "Redmi Note 12", "OnePlus 9"] {
+            assert_eq!(phone_hotspot(s), Some(Hotspot::Android), "{s}");
+        }
+        for s in ["HomeWiFi-1234", "FRITZ!Box 5590 XX", "Cafe Galaxy", "GuestWiFi", "Samsung Anna ", "", "WIFIonICE"] {
+            assert_eq!(phone_hotspot(s), None, "{s}");
+        }
+    }
 
     #[test]
     fn hosts_detection() {

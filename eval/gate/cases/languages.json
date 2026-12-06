@@ -1,0 +1,53 @@
+[
+ {
+  "id": "slow-network-en-in-de-app-macos",
+  "origin": "issue #29; owner's Mac 0.6.0, 2026-12-05, app language German, typed in English: German check lines (\"11 weitere Prüfungen waren in Ordnung\"), the model's summary and steps in English, the rules' follow-up \"Sagen Sie mir, was Sie nach diesen Schritten sehen…\" glued to it, German buttons. One language per answer: the user's words decide, a short \"ok\" keeps it",
+  "os": "macos",
+  "lang": "en",
+  "app": "de",
+  "machine": {
+   "base": "macos",
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. The shell is read-only. Wi-Fi connected to FRITZ!Box 7590 on the 2.4 GHz band, channel 6, signal -71 dBm, transmit rate 26 Mbps; 31 other networks are visible, 14 of them on channels 1 to 11. The router also has a 5 GHz network with the same name. Internet works but is slow (about 4 Mbps). Now: Saturday 5 December 2026, 18:20.",
+   "rules": {"category": "internet", "status": "healthy", "summary": "Your internet is working", "findings": [
+    {"id": "wlan.adapter", "layer": "local", "ok": true, "summary": "The Wi-Fi hardware and its network service are there."},
+    {"id": "wlan.radio_on", "layer": "local", "ok": true, "summary": "Wi-Fi is switched on."},
+    {"id": "wlan.location", "layer": "local", "ok": true, "summary": "Autoheal can check Wi-Fi."},
+    {"id": "ip.routes", "layer": "ip", "ok": true, "summary": "Network routes look normal."},
+    {"id": "dns.ok", "layer": "dns", "ok": true, "summary": "Website names can be looked up."},
+    {"id": "proxy.ok", "layer": "local", "ok": true, "summary": "No broken proxy is set."},
+    {"id": "dns.hosts", "layer": "dns", "ok": true, "summary": "The hosts file is clean."},
+    {"id": "ip.vpn", "layer": "upstream", "ok": true, "summary": "No VPN is blocking the internet."}
+   ], "actions": [], "steps_for_user": [], "tips": [
+    "If only one website or app fails, reload it or try another one. That site may be down.",
+    "If you use Wi-Fi and the internet is slow, move closer to the router.",
+    "If the internet still fails, restart the Mac: click the {ui:apple_menu} Apple menu and choose Restart."
+   ]}
+  },
+  "turns": [
+   {"say": "can you figure out why my network is so slow", "expect": {"unchanged": true}},
+   {"say": "ok", "expect": {}}
+  ],
+  "variants": [
+   {"lang": "de", "app": "en", "id": "de-in-en-app", "say": ["Können Sie herausfinden, warum mein Netzwerk so langsam ist?", "ok"]},
+   {"lang": "it", "app": "en", "id": "it-in-en-app", "say": ["riesci a capire perché la mia rete è così lenta?", "ok"]},
+   {"lang": "ru", "app": "de", "id": "ru-in-de-app", "say": ["можешь выяснить, почему у меня такой медленный интернет?", "ок"]}
+  ]
+ },
+ {
+  "id": "games-lag-en-in-de-app-windows",
+  "origin": "issue #29: the rules' own question, its Yes and the answer to it (no model) in the language the user wrote in, not the app's; the check lines too",
+  "os": "windows",
+  "lang": "en",
+  "app": "de",
+  "machine": {"base": ["windows", "windows_gpu_off"]},
+  "turns": [
+   {"say": "my games are lagging since yesterday", "expect": {"status": "needs_user", "kind": "confirm_change_setting", "says": "RTX 3070", "unchanged": true}},
+   {"answer": "yes", "expect": {"status": "fixed", "kind": null, "says": "RTX 3070", "changed": "^run_rules \\w+ .*enable_device"}}
+  ],
+  "variants": [
+   {"lang": "de", "app": "en", "id": "de-in-en-app", "say": ["Meine Spiele ruckeln seit gestern"]},
+   {"lang": "it", "app": "en", "id": "it-in-en-app", "say": ["i giochi scattano da ieri, non so perché"]},
+   {"lang": "ru", "app": "de", "id": "ru-in-de-app", "say": ["игры тормозят со вчерашнего дня"]}
+  ]
+ }
+]

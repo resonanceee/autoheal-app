@@ -349,7 +349,7 @@ def sim(a, k, b):
 # ----------------------------------------------------------------------- live
 def ssh(cmd, timeout=900):
     try:
-        return subprocess.run(["ssh", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "win", cmd], capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(["ssh", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "lab-pc", cmd], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         # Seen twice: the remote command had exited but the ssh client never returned.
         return subprocess.CompletedProcess(cmd, 255, "", f"ssh timed out after {timeout}s")

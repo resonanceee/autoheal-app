@@ -276,16 +276,21 @@ fn civil_days(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// Days from a date that starts YYYY-MM-DD (any time after it) to `today` (days since 1970); None if unreadable or
-/// in the future.
-pub fn days_between(date: &str, today: u64) -> Option<u64> {
+/// Days since 1970 of a date that starts YYYY-MM-DD; None if unreadable.
+pub fn day(date: &str) -> Option<u64> {
     let d = date.trim().get(..10)?;
     let mut p = d.split('-').map(|x| x.parse::<i64>().ok());
     let (y, m, dd) = (p.next()??, p.next()??, p.next()??);
     if !(1..=12).contains(&m) || !(1..=31).contains(&dd) || y < 1980 {
         return None;
     }
-    u64::try_from(today as i64 - civil_days(y, m, dd)).ok()
+    u64::try_from(civil_days(y, m, dd)).ok()
+}
+
+/// Days from a date that starts YYYY-MM-DD (any time after it) to `today` (days since 1970); None if unreadable or
+/// in the future.
+pub fn days_between(date: &str, today: u64) -> Option<u64> {
+    today.checked_sub(day(date)?)
 }
 
 /// Days since 1970 now.

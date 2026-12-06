@@ -90,16 +90,17 @@ fn valid(n: &str) -> bool {
 }
 
 /// An install date as YYYY-MM-DD: "20261128" (Windows), "2026-11-28 10:12:01 +0000" (macOS, Linux). Empty: unknown.
-fn date(s: &str) -> String {
+fn date(s: &str, today: u64) -> String {
     let s = s.trim();
     if s.len() == 8 && s.chars().all(|c| c.is_ascii_digit()) {
         return format!("{}-{}-{}", &s[..4], &s[4..6], &s[6..]);
     }
-    s.get(..10).filter(|d| crate::updates::days_between(d, crate::updates::today()).is_some()).unwrap_or("").to_string()
+    s.get(..10).filter(|d| crate::updates::days_between(d, today).is_some()).unwrap_or("").to_string()
 }
 
-/// The tool: the facts about the app named `name` (`@app-info`), checked against it here.
-pub fn app_info(args: &Value, exec: &mut Exec) -> Value {
+/// The tool: the facts about the app named `name` (`@app-info`), checked against it here. `today`: days since 1970
+/// (`updates::today`; the simulator's scenario date in evals).
+pub fn app_info(args: &Value, exec: &mut Exec, today: u64) -> Value {
     let name = args["name"].as_str().unwrap_or("").trim().to_string();
     let n = needle(&name);
     if !valid(&n) {
@@ -112,8 +113,8 @@ pub fn app_info(args: &Value, exec: &mut Exec) -> Value {
     let low = n.to_lowercase();
     let mut apps: Vec<Value> = v["apps"].as_array().cloned().unwrap_or_default().into_iter().filter(|a| a["name"].as_str().is_some_and(|s| !s.is_empty())).take(5).collect();
     for a in &mut apps {
-        let d = date(a["installed"].as_str().unwrap_or(""));
-        a["days_ago"] = json!(crate::updates::days_between(&d, crate::updates::today()));
+        let d = date(a["installed"].as_str().unwrap_or(""), today);
+        a["days_ago"] = json!(crate::updates::days_between(&d, today));
         a["installed"] = json!(d);
     }
     let ids: Vec<String> = apps.iter().filter_map(|a| a["id"].as_str()).filter(|s| s.len() >= 4).map(str::to_lowercase).collect();
@@ -124,6 +125,27 @@ pub fn app_info(args: &Value, exec: &mut Exec) -> Value {
     let default = v["default_browser"].as_str().is_some_and(hit);
     let login = v["login"].as_array().into_iter().flatten().filter_map(Value::as_str).any(hit);
     json!({"app": name, "installed": !apps.is_empty(), "apps": apps, "default_browser": default, "opens_at_login": login})
+}
+
+/// Words that say how long ago, in every language Autoheal speaks ("3 days ago", "tre giorni fa", "gestern").
+static AGE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(days?|weeks?|yesterday|today|giorn[oi]|settiman[ae]|ieri|oggi|tag(e|en)?|wochen?|gestern|heute|дн(я|ей|и)|день|недел\w*|вчера|сегодня)\b").expect("the AGE regex is valid")
+});
+
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// The install date as a sentence (English; the answer's language on the way out, `i18n`), when `app_info`'s first
+/// app has one and the model's answer (`summary`) states neither the date nor how long ago (gate 0.7.0: "installato
+/// di recente").
+pub fn install_line(summary: &str, facts: &Value) -> Option<String> {
+    let d = facts["apps"][0]["installed"].as_str().filter(|d| crate::updates::day(d).is_some())?;
+    let (year, month, day) = (&d[..4], d[5..7].parse::<usize>().ok()?, d[8..10].parse::<u32>().ok()?);
+    let said_day = regex::Regex::new(&format!(r"\b0?{day}\b")).is_ok_and(|r| r.is_match(summary));
+    if said_day || AGE.is_match(summary) {
+        return None;
+    }
+    let month = MONTHS[month - 1];
+    Some(format!("Installed on {day} {month} {year}."))
 }
 
 /// How the user removes an installed app on `os` (Autoheal has no uninstall tool): the default browser and the login
@@ -347,15 +369,34 @@ mod tests {
             assert_eq!(a, ["@app-info", "comet"]);
             Ok(raw.to_string())
         };
-        let r = app_info(&json!({"name": "comet browser"}), &mut exec);
+        let today = crate::updates::day("2026-12-01").unwrap();
+        let r = app_info(&json!({"name": "comet browser"}), &mut exec, today);
         assert_eq!((r["installed"].as_bool(), r["default_browser"].as_bool(), r["opens_at_login"].as_bool()), (Some(true), Some(true), Some(true)), "{r}");
-        assert_eq!(r["apps"][0]["installed"], "2026-11-28");
+        assert_eq!((r["apps"][0]["installed"].as_str(), r["apps"][0]["days_ago"].as_u64()), (Some("2026-11-28"), Some(3)));
         let mut none = |_: &[String]| Ok(r#"{"apps": [], "default_browser": "com.apple.safari", "login": []}"#.to_string());
-        let r = app_info(&json!({"name": "Comet"}), &mut none);
+        let r = app_info(&json!({"name": "Comet"}), &mut none, today);
         assert_eq!((r["installed"].as_bool(), r["default_browser"].as_bool()), (Some(false), Some(false)));
-        assert!(app_info(&json!({"name": "a;rm -rf /"}), &mut none)["error"].is_string());
-        assert_eq!(date("20261128"), "2026-11-28");
+        assert!(app_info(&json!({"name": "a;rm -rf /"}), &mut none, today)["error"].is_string());
+        assert_eq!((date("20261128", today), date("2026-12-02 08:00:00 +0000", today)), ("2026-11-28".to_string(), String::new()));
         assert_eq!(remove_steps(Os::MacOs, "Comet", true, true).len(), 3);
+    }
+
+    /// Gate 0.7.0, comet-info-macos@it: "installato di recente" with the date in app_info's facts.
+    #[test]
+    fn the_install_date_is_added_when_the_answer_has_neither_date_nor_age() {
+        let facts = json!({"apps": [{"name": "Comet", "installed": "2026-11-08", "days_ago": 23}]});
+        let line = Some("Installed on 8 November 2026.".to_string());
+        for s in ["Comet è un browser web. Questo computer lo ha installato di recente, scaricato con Safari.", "Comet is a browser. It was installed recently."] {
+            assert_eq!(install_line(s, &facts), line, "{s}");
+        }
+        for s in ["Installed on 8 Nov.", "Installato l'08/11/2026.", "It was installed 23 days ago.", "Installato tre settimane fa.", "Vor drei Wochen installiert.", "Установлен 23 дня назад.", "Installed three weeks ago."] {
+            assert_eq!(install_line(s, &facts), None, "{s}");
+        }
+        assert_eq!(install_line("Comet is a browser.", &json!({"apps": [{"installed": ""}]})), None);
+        assert_eq!(install_line("Comet is a browser.", &json!({"apps": []})), None);
+        assert_eq!(autoheal_core::i18n::tr("Comet è un browser web. Installed on 28 November 2026.", "it"), "Comet è un browser web. Installato il 28 novembre 2026.");
+        assert_eq!(autoheal_core::i18n::tr("Installed on 1 December 2026.", "de"), "Installiert am 1. Dezember 2026.");
+        assert_eq!(autoheal_core::i18n::tr("Installed on 28 November 2026.", "ru"), "Установлено 28 ноября 2026 г.");
     }
 
     #[test]

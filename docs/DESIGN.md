@@ -348,9 +348,12 @@ Rules first, AI second. `autoheal agent --text "..." [--category c] [--tier 1|2|
    Not English: the prompts end with a line telling the model the user's language (`language` of
    `locales/<l>/messages.toml`; for `other`, "the language the user writes in"): summary, steps_for_user and ask_user
    sentences in it, ids/statuses/tool arguments in English. The intake prompt follows the app's language, the fix
-   prompt the user's. English prompts are unchanged. Texts built in code (rules, printer options) follow the app's
-   language (`localize` on the way out); those added to the fix model's answer (the closing "Tell me what you see…"
-   question, fallback steps) are rendered in the user's language at once, so an Italian answer never ends in English. The routing guards (`subjects`) add each locale's `[subjects]` words to
+   prompt the user's. English prompts are unchanged. One language per answer (issue #29): `turn_language` decides it once
+   per turn (clear cue words of the message; the intake model's for a longer message without them; the conversation's
+   for "ok", "yes", a number or a click; else the app's), the result carries it as `language`, and the service
+   localizes the whole answer in it (`i18n::answer_locale`: check lines, rule texts, printer options, offers), the
+   GUI its buttons too; menus and Settings stay in the app's language. Texts added to the fix model's answer (the
+   closing "Tell me what you see…" question, fallback steps) are rendered in that language at once. The routing guards (`subjects`) add each locale's `[subjects]` words to
    `COVERS`. The judge sees only scripts: language-agnostic.
    Models (`Config`, overridable in `agent.json`, CLI `--intake-model` / `--fix-model` / `--non-english-fix-model`):
    intake `z-ai/glm-5.3-flash`; fix `z-ai/glm-5.3-flash` for English; `non_english_fix_model`
@@ -582,8 +585,10 @@ and Ask Autoheal. Probes/fixes `crates/core/src/win/battery.rs`, judgements (pur
 - Category `health` on every OS (`dispatch`): read-only checks of what slows an older PC (startup apps, disk space,
   HDD vs SSD, old temporary files, Recycle Bin, memory and its top users, two antivirus programs on at once, Power
   saver, transparency and animations on weak hardware, the maker's extras; macOS/Linux: login items, disk, old caches,
-  memory). Ranked by weight; the top 3 with a fix are offered in one question ("Apps that start with Windows: 25, of
-  which 6 are not needed at start. Old temporary files: 4 GB. Fix these 2?", `health::KIND`), bound to those items in
+  memory). Ranked by weight; the top ones with a fix (at most 3, as many as one short line holds in every language)
+  are offered in one question that says what each fix does ("Delete 4 GB of temporary files. Stop 6 apps starting with
+  Windows. Do both? Your documents and photos stay.", `health::KIND`; one item alone: what was found, then the fix as
+  the question, "Apps and updates left 4 GB of temporary files. Delete them? Your documents and photos stay."), bound to those items in
   that state, so a yes runs exactly them and nothing else. The rest is in `details` with the user's steps. Power saver
   and effects are `maybe_deliberate`: offered, never changed on their own. Startup apps are turned off as Task Manager
   does (StartupApproved 03 + time), undo puts the old value back. Updates join it in the agent (`sweep_updates`, via

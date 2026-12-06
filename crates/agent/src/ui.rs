@@ -596,20 +596,37 @@ pub const BT_AGAIN: &str = "It takes a few seconds, and you can undo it. Switch 
 /// The user's own way, without the offer (the step of `rules/macos/bluetooth.toml`'s `bluetooth.off`).
 pub const BT_STEP: &str = "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.";
 
-/// The offer as the run's question (`needs_user`); what the answer had found moves to the details.
+/// The offer when the internet checks found an iPhone's hotspot the Mac can't join with Bluetooth off
+/// (`wlan.hotspot_bluetooth_off`, issue #27): its yes also checks the connection again.
+pub const HOTSPOT_QUESTION: &str = "Bluetooth is off; iPhone hotspots need it to connect. Switch it on?";
+/// The internet checks' root cause that `HOTSPOT_QUESTION` answers.
+pub const HOTSPOT_BT: &str = "wlan.hotspot_bluetooth_off";
+
+/// The offer as the run's question (`needs_user`); what the answer had found moves to the details. For the internet
+/// checks' `HOTSPOT_BT` (in `out.rules`) the hotspot's question, its yes checking the internet again.
 pub fn bluetooth_offer(out: &mut crate::agent::Outcome) {
     let explained = [out.summary.as_str(), out.details.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
-    (out.status, out.category, out.root_cause) = ("needs_user".into(), "bluetooth".into(), Some("bluetooth.off".into()));
-    (out.summary, out.details, out.steps_for_user, out.steps_reason, out.os_limit) = (BT_QUESTION.into(), explained, vec![], None, false);
-    out.needs_user = Some(json!({"kind": UI_OFFER, "prompt": BT_QUESTION, "offer": {"bluetooth": "on"}}));
+    let hotspot = out.rules["root_cause"] == HOTSPOT_BT;
+    let (category, cause, q, offer) = if hotspot {
+        ("internet", HOTSPOT_BT, HOTSPOT_QUESTION, json!({"bluetooth": "on", "then": "internet"}))
+    } else {
+        ("bluetooth", "bluetooth.off", BT_QUESTION, json!({"bluetooth": "on"}))
+    };
+    (out.status, out.category, out.root_cause) = ("needs_user".into(), category.into(), Some(cause.into()));
+    (out.summary, out.details, out.steps_for_user, out.steps_reason, out.os_limit) = (q.into(), explained, vec![], None, false);
+    out.needs_user = Some(json!({"kind": UI_OFFER, "prompt": q, "offer": offer}));
 }
 
-/// The user's answer to `BT_QUESTION`. Yes: the GUI switches Bluetooth on in System Settings (checked by reading the
-/// switch again; journaled with its undo, `record`). No, or a GUI that can't: the step to do it by hand. Without the
-/// Accessibility permission (a typed yes skips the GUI's guide) the same question again, so its Yes opens the guide.
-pub fn bluetooth_answer(m: &mut dyn crate::agent::Machine, yes: bool) -> crate::agent::Outcome {
-    let mut out = crate::agent::Outcome { category: "bluetooth".into(), root_cause: Some("bluetooth.off".into()), ..Default::default() };
-    out.trace.push(json!({"intent": UI_OFFER, "bluetooth": "on", "yes": yes}));
+/// The user's answer to `BT_QUESTION` (or `HOTSPOT_QUESTION`: `offer` is the one kept with it). Yes: the GUI switches
+/// Bluetooth on in System Settings (checked by reading the switch again; journaled with its undo, `record`); for the
+/// hotspot the internet checks run again with their fixes, so the result says whether the Mac joined it. No, or a GUI
+/// that can't: the step to do it by hand. Without the Accessibility permission (a typed yes skips the GUI's guide) the
+/// same question again, so its Yes opens the guide.
+pub fn bluetooth_answer(m: &mut dyn crate::agent::Machine, yes: bool, offer: &Value) -> crate::agent::Outcome {
+    let hotspot = offer["then"] == "internet";
+    let (category, cause) = if hotspot { ("internet", HOTSPOT_BT) } else { ("bluetooth", "bluetooth.off") };
+    let mut out = crate::agent::Outcome { category: category.into(), root_cause: Some(cause.into()), ..Default::default() };
+    out.trace.push(json!({"intent": UI_OFFER, "bluetooth": "on", "yes": yes, "then": offer["then"]}));
     if yes {
         let req = json!({"op": "bluetooth_on"});
         let r = m.ui(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": e}));
@@ -618,25 +635,85 @@ pub fn bluetooth_answer(m: &mut dyn crate::agent::Machine, yes: bool) -> crate::
             out.status = "fixed".into();
             out.summary = if r["changed"] == true { "Switched Bluetooth on." } else { "Bluetooth is already switched on." }.into();
             out.applied.push(json!({"tool": "ui", "args": {"bluetooth": "on"}}));
+            if hotspot {
+                hotspot_again(m, &mut out);
+            }
             return out;
         }
         if r["error"] == "no_permission" {
+            if hotspot {
+                out.rules = json!({"root_cause": HOTSPOT_BT});
+            }
             bluetooth_offer(&mut out);
-            out.details = String::new();
+            (out.details, out.rules) = (String::new(), Value::Null);
             return out;
         }
     }
-    (out.status, out.summary, out.steps_for_user) = ("needs_user".into(), "Bluetooth is switched off.".into(), vec![BT_STEP.into()]);
+    let line = if hotspot { HOTSPOT_OFF } else { "Bluetooth is switched off." };
+    (out.status, out.summary, out.steps_for_user) = ("needs_user".into(), line.into(), vec![BT_STEP.into()]);
+    if hotspot {
+        out.steps_for_user.push(HOTSPOT_JOIN.into());
+    }
     out.steps_reason = Some(if yes { "no_tool" } else { "user_choice" }.into());
     out
+}
+
+/// The hotspot's no (or a GUI that can't): why, then `BT_STEP` and choosing the hotspot.
+const HOTSPOT_OFF: &str = "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot.";
+/// The step of `rules/macos/internet.toml`'s `wlan.not_connected`, translated with the rules.
+const HOTSPOT_JOIN: &str = "Click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose your network.";
+
+/// Bluetooth is on again for the iPhone's hotspot: the internet checks run with their fixes (joining the hotspot), and
+/// the result says what they found: online, or the phone's own settings to check (never "fixed" while still offline).
+fn hotspot_again(m: &mut dyn crate::agent::Machine, out: &mut crate::agent::Outcome) {
+    let r = m.run_rules("internet", true);
+    out.trace.push(json!({"tool": "run_rules", "category": "internet", "status": r["status"], "root_cause": r["root_cause"], "for": "hotspot after Bluetooth on"}));
+    if matches!(r["status"].as_str(), Some("healthy" | "fixed")) {
+        out.summary = "Switched Bluetooth on, and the Mac is connected to the hotspot now.".into();
+        return;
+    }
+    out.status = "needs_user".into();
+    out.summary = "Switched Bluetooth on, but the Mac still can't join the hotspot.".into();
+    out.steps_for_user = r["steps_for_user"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+    out.steps_reason = Some("physical".into());
+    out.rules = r;
 }
 
 /// The ui tool's intent for the capability registry: steps that walk the user through a settings app.
 pub const INTENT: &str = r"open (the )?settings|windows settings|system settings|system preferences|control panel|device manager|apri (le )?impostazioni|impostazioni di (windows|sistema)|pannello di controllo|gestione dispositivi|einstellungen (öffnen|von windows)|öffnen sie (die )?einstellungen|systemeinstellungen|systemsteuerung|geräte-manager|открой\w* (параметры|настройки)|параметры windows|системные настройки|панел\w* управлени|диспетчер устройств";
 
+/// A setting the user's words name unambiguously, with the page it is on (`app`, `page`) and its label in English
+/// System Settings: the ui question goes to that page by rule, never a guess between look-alikes (gate 7fe5588
+/// tint-off-macos-ui: "window tint" got "Dark Mode, Night Shift or transparency?"). None: the model decides as before.
+// shortcut: one known setting (wallpaper tinting in windows); add a row when a gate case shows another word misread.
+pub fn named_setting(os: Os, text: &str) -> Option<Value> {
+    static TINT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)\bwindows?\b.{0,20}\btint|\btint\w*\b.{0,20}\bwindows?\b|wallpaper\s+tint",
+            r"|(colora|tinta|tonalit)\w*\s+(delle\s+|nelle\s+|alle\s+)?finestre|finestre\s+colorat",
+            r"|fenster\w*\s*(tönung|färbung|einfärb)|(tönung|färbung|einfärbung)\s+(der\s+|in\s+(den\s+)?)?fenster|fensterhintergrund",
+            r"|(оттен|окраш|тонир)\w*\s+(в\s+)?ок(он|нах|на)|ок(на|он)\w*\s+\w*\s*(оттен|окраш)",
+        ))
+        .expect("valid")
+    });
+    (os == Os::MacOs && TINT.is_match(text))
+        .then(|| json!({"app": "system_settings", "page": "com.apple.Appearance-Settings.extension", "setting": "Allow wallpaper tinting in windows"}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_tint_is_the_appearance_setting() {
+        for said in ["turn off the window tint", "disable window tinting", "togli la colorazione delle finestre", "Fenstertönung ausschalten", "убери оттенок окон"] {
+            assert_eq!(named_setting(Os::MacOs, said).map(|s| s["page"].clone()), Some(json!("com.apple.Appearance-Settings.extension")), "{said}");
+        }
+        for not in ["turn off night shift", "the screen has a yellow tint", "my window won't close"] {
+            assert!(named_setting(Os::MacOs, not).is_none(), "{not}");
+        }
+        assert!(named_setting(Os::Windows, "turn off the window tint").is_none());
+    }
 
     fn ok_bridge(log: &mut Vec<Value>) -> impl FnMut(&Value) -> Result<Value, String> + '_ {
         |req: &Value| {

@@ -2,6 +2,7 @@
 import type { Category, Result, RunParams } from "./api";
 import type { Row } from "./Rows.svelte";
 import { t } from "./strings.svelte";
+import type { Strings } from "./i18n/en";
 
 const toneOf = { fixed: "ok", healthy: "ok", not_your_fault: "warn", needs_user: "ask", needs_reboot: "info", failed: "bad" } as const;
 
@@ -17,7 +18,7 @@ export class Run {
   stopped = $state(false);
   longRun = $state(false);
   note = $state("");
-  /** Where its report was saved, for "Show in folder" (never shown). */
+  /** Where its report was saved, for "Show in Finder" (only its file name is shown). */
   saved = $state("");
   undo = $state<"idle" | "busy" | "done">("idle");
 
@@ -62,13 +63,13 @@ export class Run {
 
 /** The state after the run: problems still there first, then what this run resolved ("Bluetooth was switched off ·
  *  switched back on", never folded away), then the fine checks; all but `maxOk` fine ones fold into one line. */
-export function checkRows(r: Result, maxOk = Infinity): Row[] {
+export function checkRows(r: Result, maxOk = Infinity, s: Strings = t): Row[] {
   const row = (state: "ok" | "bad") => (f: Result["findings"][number]): Row => ({ state, text: f.summary });
   const bad = r.findings.filter((f) => !f.ok).map(row("bad"));
   const resolved = r.findings.filter((f) => f.ok && f.before_ok === false).map(row("ok"));
   const ok = r.findings.filter((f) => f.ok && f.before_ok !== false).map(row("ok"));
   const rest = ok.length - maxOk;
-  return [...bad, ...resolved, ...ok.slice(0, maxOk), ...(rest > 0 ? [{ state: "ok" as const, text: t.moreOk(rest) }] : [])];
+  return [...bad, ...resolved, ...ok.slice(0, maxOk), ...(rest > 0 ? [{ state: "ok" as const, text: s.moreOk(rest) }] : [])];
 }
 /** One line for a past run: what is still wrong, else what it resolved, else its summary. */
 export const pastLine = (r: Result) => (r.findings.find((f) => !f.ok) ?? r.findings.find((f) => f.before_ok === false))?.summary ?? r.summary;

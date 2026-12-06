@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 /// `needs_user.kind` of the sweep's question; the service sends a yes to it to category `health`.
 pub const KIND: &str = "confirm_health_fixes";
-/// Fixes offered at once.
+/// Fixes offered at once, at most (fewer when their question would not fit one short line).
 pub const MAX: usize = 3;
 pub const CATEGORY: &str = "health";
 pub const HEALTHY: &str = "This computer is in good shape.";
@@ -30,8 +30,15 @@ pub struct Item {
     pub id: &'static str,
     /// Rank: higher first.
     pub weight: u32,
-    /// The short sentence the question lists it by ("Power saver is on.").
+    /// What Autoheal found, in plain words, for a question about this item alone ("Power saver is on and slows this
+    /// computer.").
     pub label: String,
+    /// The question about this item alone: what the fix does, and a reassurance where it could worry ("Switch to the
+    /// Balanced plan? You can switch back anytime.").
+    pub ask: String,
+    /// What the fix does, one short sentence naming what it acts on, for a question about several items ("Switch from
+    /// Power saver to Balanced.").
+    pub todo: String,
     /// The finding's sentence (the report and the flag).
     pub problem: String,
     /// The fix (a `Fix` of the OS's sweep) that repairs it; None: only the user can (`steps`).
@@ -47,10 +54,10 @@ pub struct Item {
 
 impl Item {
     fn new(id: &'static str, weight: u32, problem: String) -> Item {
-        Item { id, weight, label: String::new(), problem, fix: None, steps: vec![], reason: "user_choice", deliberate: false, evidence: Value::Null }
+        Item { id, weight, label: String::new(), ask: String::new(), todo: String::new(), problem, fix: None, steps: vec![], reason: "user_choice", deliberate: false, evidence: Value::Null }
     }
-    fn fix(self, fix: &'static str, label: String, evidence: Value) -> Item {
-        Item { fix: Some(fix), label, evidence, ..self }
+    fn fix(self, fix: &'static str, evidence: Value, label: String, ask: String, todo: String) -> Item {
+        Item { fix: Some(fix), label, ask, todo, evidence, ..self }
     }
     fn steps(self, reason: &'static str, steps: &[&str]) -> Item {
         Item { reason, steps: steps.iter().map(|s| s.to_string()).collect(), ..self }
@@ -68,15 +75,31 @@ pub fn ranked(mut items: Vec<Item>) -> Vec<Item> {
     items
 }
 
-/// The ones offered: the top `MAX` that have a fix.
+/// The ones offered: the top ones that have a fix, at most `MAX` and only as many as one short question holds in every
+/// language (`fits_short`, as every yes/no question); the rest come up in the next sweep.
 pub fn offered(items: &[Item]) -> Vec<&Item> {
-    items.iter().filter(|i| i.fix.is_some()).take(MAX).collect()
+    let mut out: Vec<&Item> = vec![];
+    for i in items.iter().filter(|i| i.fix.is_some()).take(MAX) {
+        let next = [out.as_slice(), &[i]].concat();
+        if !out.is_empty() && !crate::fits_short(&question(&next)) {
+            break;
+        }
+        out = next;
+    }
+    out
 }
 
-/// "Apps that start with Windows: 25. Power saver is on. Fix these 2?"
+/// One item: what Autoheal found, then what the fix does as the question ("Apps and updates left 4 GB of temporary
+/// files. Delete them? Your documents and photos stay."). Several: what each fix does, one question for all ("Delete
+/// 4 GB of temporary files. Stop 6 apps starting with Windows. Do both? Your documents and photos stay.").
 pub fn question(offered: &[&Item]) -> String {
-    let ask = if offered.len() == 1 { "Fix this?".to_string() } else { format!("Fix these {}?", offered.len()) };
-    offered.iter().map(|i| i.label.as_str()).chain([ask.as_str()]).collect::<Vec<_>>().join(" ")
+    if let [one] = offered {
+        return format!("{} {}", one.label, one.ask);
+    }
+    let n = offered.len();
+    let ask = if n == 2 { "Do both?".to_string() } else { format!("Do all {n}?") };
+    let safe = offered.iter().any(|i| i.fix == Some("clean_temp_files")).then(|| "Your documents and photos stay.".to_string());
+    offered.iter().map(|i| i.todo.clone()).chain([ask]).chain(safe).collect::<Vec<_>>().join(" ")
 }
 
 /// The question as kept for the answer: a yes approves exactly these items in this state.
@@ -99,7 +122,38 @@ pub fn disk_low(free: f64, size: f64) -> bool {
 fn disk_item(free: f64, temp: f64, steps: &[&str]) -> Item {
     let problem = format!("The main disk is almost full (only {} free).", gb(free));
     let item = Item::new("health.disk_low", 85, problem.clone()).steps("user_choice", steps);
-    if temp >= GB { item } else { item.fix("clean_temp_files", problem, json!({})) }
+    if temp >= GB {
+        item
+    } else {
+        let ask = "Delete old temporary files? Your documents and photos stay.".into();
+        item.fix("clean_temp_files", json!({}), problem, ask, "Delete old temporary files.".into())
+    }
+}
+
+/// `name` cut with "…" until `line(name)`, a question about one item, is one short line in every language
+/// (`fits_short`): an app or device name can be long ("NVIDIA GeForce RTX 3070 Ti Laptop GPU with Max-Q Design").
+fn fit(name: &str, line: impl Fn(&str) -> String) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut cut = name.to_string();
+    for n in (1..chars.len()).rev() {
+        if crate::fits_short(&line(&cut)) {
+            break;
+        }
+        cut = format!("{}…", chars[..n].iter().collect::<String>().trim_end());
+    }
+    cut
+}
+
+/// Old temporary files (1 GB or more): the cleanup deletes only what apps and updates left in the temporary folders.
+fn temp_item(weight: u32, temp: f64) -> Item {
+    let s = gb(temp);
+    Item::new("health.temp_files", weight, format!("Old temporary files take {s}.")).fix(
+        "clean_temp_files",
+        json!({}),
+        format!("Apps and updates left {s} of temporary files."),
+        "Delete them? Your documents and photos stay.".into(),
+        format!("Delete {s} of temporary files."),
+    )
 }
 
 /// What the sweep finds on this computer, ranked, read-only (the service's first scan).
@@ -304,10 +358,22 @@ pub fn windows_items(v: &Value) -> Vec<Item> {
             );
         } else {
             let names: Vec<String> = off.iter().map(|s| s.name.trim_end_matches(".lnk").to_string()).collect();
+            let k = off.len();
+            let label = format!("{n} apps start with Windows and slow the computer.");
+            let (ask, todo) = match names.as_slice() {
+                [name] => {
+                    let ask = |name: &str| format!("Stop {name} from starting with Windows? You can still open it.");
+                    let name = fit(name, |x| format!("{label} {}", ask(x)));
+                    (ask(&name), format!("Stop {name} starting with Windows."))
+                }
+                _ => (format!("Stop the {k} not needed at start? You can still open them."), format!("Stop {k} apps starting with Windows.")),
+            };
             out.push(Item::new("health.startup_apps", w, format!("{n} apps start with Windows. Not needed at start: {}.", crate::browsers::and(&names))).fix(
                 "disable_startup_apps",
-                format!("Apps that start with Windows: {n}, of which {} are not needed at start.", off.len()),
                 json!({"apps": off, "sid": v["sid"]}),
+                label,
+                ask,
+                todo,
             ));
         }
     }
@@ -320,15 +386,16 @@ pub fn windows_items(v: &Value) -> Vec<Item> {
     }
     let boost = if low { 30 } else { 0 };
     if f("temp") >= GB {
-        let s = gb(f("temp"));
-        out.push(Item::new("health.temp_files", 50 + boost, format!("Old temporary files take {s}.")).fix("clean_temp_files", format!("Old temporary files: {s}."), json!({})));
+        out.push(temp_item(50 + boost, f("temp")));
     }
     if f("bin") >= GB {
         let s = gb(f("bin"));
         out.push(Item::new("health.recycle_bin", 40 + boost, format!("The Recycle Bin holds {s} of deleted files.")).fix(
             "empty_recycle_bin",
-            format!("Recycle Bin: {s} of deleted files, gone for good once emptied."),
             json!({"recycle_bin": f("bin"), "sid": v["sid"]}),
+            format!("The Recycle Bin holds {s} of deleted files."),
+            "Empty it to make room? Those files will be gone for good.".into(),
+            format!("Empty the Recycle Bin: {s}, gone for good."),
         ));
     }
     if hdd(v["media"].as_str().unwrap_or("")) {
@@ -347,15 +414,23 @@ pub fn windows_items(v: &Value) -> Vec<Item> {
         ));
     }
     if v["plan"] == "a1841308-3541-4fab-bc81-f71556f20b4a" {
-        let mut i = Item::new("health.power_saver", 60, "The computer is in the Power saver plan, which slows it down.".into()).fix("balanced_power_plan", "Power saver is on.".into(), json!({"plan": v["plan"]}));
+        let mut i = Item::new("health.power_saver", 60, "The computer is in the Power saver plan, which slows it down.".into()).fix(
+            "balanced_power_plan",
+            json!({"plan": v["plan"]}),
+            "Power saver is on and slows this computer.".into(),
+            "Switch to the Balanced plan? You can switch back anytime.".into(),
+            "Switch from Power saver to Balanced.".into(),
+        );
         i.deliberate = true;
         out.push(i);
     }
     // A graphics card of its own switched off in Device Manager (`win::driver::switched_off`): often on purpose, for
     // battery life, so only offered.
     if let Some(name) = v["gpu_off"]["name"].as_str() {
-        let said = format!("The {name} is switched off in Device Manager.");
-        let mut i = Item::new("health.gpu_off", 45, said.clone()).fix("enable_device", said, v["gpu_off"].clone());
+        let said = |name: &str| format!("The {name} is switched off in Device Manager.");
+        let ask = "Switch it back on?";
+        let label = said(&fit(name, |x| format!("{} {ask}", said(x))));
+        let mut i = Item::new("health.gpu_off", 45, said(name)).fix("enable_device", v["gpu_off"].clone(), label, ask.into(), "Switch the graphics card back on.".into());
         i.deliberate = true;
         out.push(i);
     }
@@ -363,7 +438,13 @@ pub fn windows_items(v: &Value) -> Vec<Item> {
     let effects = fx["transparency"].as_i64() != Some(0) || fx["anim"].as_str() != Some("0");
     if weak && v["sid"].is_string() && fx.is_object() && effects {
         let mut i = Item::new("health.effects", 30, "Transparency and window animations slow this computer down, which has little memory or a slow processor.".into())
-            .fix("performance_effects", "Transparency and animations slow this weak computer.".into(), json!({"sid": v["sid"], "fx": fx}));
+            .fix(
+                "performance_effects",
+                json!({"sid": v["sid"], "fx": fx}),
+                "Transparency and animations slow this computer.".into(),
+                "Turn them off? You can turn them back on anytime.".into(),
+                "Turn off transparency and animations.".into(),
+            );
         i.deliberate = true;
         out.push(i);
     }
@@ -388,8 +469,7 @@ pub fn unix_items(login_items: usize, free: f64, size: f64, avail_mb: f64, total
         out.push(disk_item(free, temp, &["Copy photos and videos to a USB drive or online storage, then delete them from the computer."]));
     }
     if temp >= GB {
-        let s = gb(temp);
-        out.push(Item::new("health.temp_files", if low { 80 } else { 50 }, format!("Old temporary files take {s}.")).fix("clean_temp_files", format!("Old temporary files: {s}."), json!({})));
+        out.push(temp_item(if low { 80 } else { 50 }, temp));
     }
     if total_mb > 0.0 && avail_mb < 0.15 * total_mb {
         out.push(Item::new("health.memory", 75, "The computer is short of memory.".into()).steps("user_choice", &["Close programs and browser tabs you are not using."]));
@@ -520,17 +600,93 @@ mod tests {
         assert!(ids.contains(&"health.hdd") && ids.contains(&"health.extras") && !ids.contains(&"health.power_saver"), "{ids:?}");
         assert!(items[0].problem.contains("Avast Antivirus and McAfee VirusScan") && !items[0].problem.contains("Windows Defender"), "Defender is off once another one runs");
         let offer = offered(&items);
-        assert_eq!(offer.iter().map(|i| i.id).collect::<Vec<_>>(), ["health.temp_files", "health.startup_apps", "health.effects"], "top three that can be fixed");
+        assert_eq!(offer.iter().map(|i| i.id).collect::<Vec<_>>(), ["health.temp_files", "health.startup_apps"], "the top ones that can be fixed and fit one question");
         let st = items.iter().find(|i| i.id == "health.startup_apps").unwrap();
         assert!(st.problem.starts_with("25 apps start with Windows") && st.problem.contains("Spotify") && !st.problem.contains("Zoom"), "{}", st.problem);
         assert_eq!(st.evidence["apps"].as_array().unwrap().len(), 6);
         let q = question(&offer);
-        assert!(q.ends_with("Fix these 3?") && q.contains("Apps that start with Windows: 25, of which 6"), "{q}");
-        for l in ["it", "de", "ru"] {
-            let t = crate::i18n::tr(&q, l);
-            assert!(!t.contains("Fix") && !t.contains("Apps that") && !t.contains("Old temporary"), "{l}: {t}");
-        }
+        assert_eq!(q, "Delete 4 GB of temporary files. Stop 6 apps starting with Windows. Do both? Your documents and photos stay.");
+        all_translated(&q);
+        let three: Vec<&Item> = items.iter().filter(|i| i.fix.is_some()).take(MAX).collect();
+        assert!(three.len() == 3 && !crate::fits_short(&question(&three)), "a third would make the question too long");
         assert!(items.iter().find(|i| i.id == "health.effects").unwrap().deliberate, "effects may be the user's choice");
+    }
+
+    /// Every sentence of `q` comes out translated in every language, and a question about one item is one short line.
+    fn all_translated(q: &str) {
+        for l in crate::i18n::locales().into_iter().filter(|l| *l != crate::i18n::BASE) {
+            let t = crate::i18n::tr(q, l);
+            for s in crate::sentences(q) {
+                assert!(!t.contains(&s), "{l}: {s:?} stays English in {t:?}");
+            }
+            assert!(!t.contains('{'), "{l}: {t}");
+        }
+    }
+
+    /// The owner on 0.6.0: "Old temporary files: 1 GB. Fix this?" is not explanatory at all. Each offer says what
+    /// Autoheal found, what the fix does and, where it could worry, what stays; several share one question.
+    #[test]
+    fn every_offer_says_what_its_fix_does() {
+        let sid = "S-1-5-21-1-2-3-1001";
+        let mut one_app: Vec<Value> = (0..10).map(|i| startup(&format!("Driver{i}"), Some("02"))).collect();
+        one_app.push(startup("Spotify", None));
+        let cases = [
+            (windows_items(&json!({"temp": 4.0 * GB})), "Apps and updates left 4 GB of temporary files. Delete them? Your documents and photos stay."),
+            (unix_items(0, 100.0 * GB, 256.0 * GB, 4000.0, 8000.0, 2.0 * GB), "Apps and updates left 2 GB of temporary files. Delete them? Your documents and photos stay."),
+            (
+                windows_items(&json!({"free": 5.0 * GB, "size": 64.0 * GB, "temp": 0.2 * GB})),
+                "The main disk is almost full (only 5 GB free). Delete old temporary files? Your documents and photos stay.",
+            ),
+            (windows_items(&json!({"startup": old_laptop()["startup"]})), "25 apps start with Windows and slow the computer. Stop the 6 not needed at start? You can still open them."),
+            (windows_items(&json!({"startup": one_app})), "11 apps start with Windows and slow the computer. Stop Spotify from starting with Windows? You can still open it."),
+            (
+                windows_items(&json!({"bin": 3.0 * GB, "sid": sid})),
+                "The Recycle Bin holds 3 GB of deleted files. Empty it to make room? Those files will be gone for good.",
+            ),
+            (windows_items(&json!({"plan": "a1841308-3541-4fab-bc81-f71556f20b4a"})), "Power saver is on and slows this computer. Switch to the Balanced plan? You can switch back anytime."),
+            (
+                windows_items(&json!({"ram_mb": 2048.0, "cpus": 2, "sid": sid, "fx": {"transparency": 1, "anim": "1"}})),
+                "Transparency and animations slow this computer. Turn them off? You can turn them back on anytime.",
+            ),
+            (windows_items(&json!({"gpu_off": {"name": "Radeon RX 6600M"}})), "The Radeon RX 6600M is switched off in Device Manager. Switch it back on?"),
+        ];
+        let mut all = vec![];
+        for (items, want) in cases {
+            let q = question(&offered(&items));
+            assert_eq!(q, want);
+            assert!(crate::fits_short(&q), "one short line in every language: {q}");
+            all_translated(&q);
+            all.extend(items);
+        }
+        // Several: what each fix does, one question; the files reassurance once. One short line, as every question.
+        let two = [&all[0], &all[6]];
+        assert_eq!(question(&two), "Delete 4 GB of temporary files. Switch from Power saver to Balanced. Do both? Your documents and photos stay.");
+        let q = question(&[&all[6], &all[7], &all[8]]);
+        assert_eq!(q, "Switch from Power saver to Balanced. Turn off transparency and animations. Switch the graphics card back on. Do all 3?");
+        let pick = ranked(all.clone());
+        let pick = question(&offered(&pick));
+        for q in [question(&two), q, pick, question(&[&all[2], &all[7]]), question(&[&all[4], &all[5]]), question(&[&all[3], &all[6]])] {
+            assert!(!q.contains("Fix this") && !q.contains("Fix these"), "{q}");
+            assert!(crate::fits_short(&q), "{q}");
+            all_translated(&q);
+        }
+    }
+
+    /// A single item with a very long app or device name is still one short line in every language: the name is cut.
+    #[test]
+    fn a_long_name_is_cut_to_fit_one_line() {
+        let long = "Spotify Music Streaming Desktop Client with Podcasts, Audiobooks and Lyrics, Background Helper";
+        let gpu = "NVIDIA GeForce RTX 3070 Ti Laptop GPU with Max-Q Design and Dynamic Boost Technology Edition";
+        let mut apps: Vec<Value> = (0..10).map(|i| startup(&format!("Driver{i}"), Some("02"))).collect();
+        apps.push(startup(long, None));
+        for items in [windows_items(&json!({"startup": apps})), windows_items(&json!({"gpu_off": {"name": gpu}}))] {
+            let q = question(&offered(&items));
+            assert!(crate::fits_short(&q) && q.contains('…'), "{q}");
+            all_translated(&q);
+            assert!(items[0].problem.contains(long) || items[0].problem.contains(gpu), "the report keeps the whole name");
+        }
+        // A name that fits stays whole.
+        assert_eq!(fit("Spotify", |x| format!("Stop {x}?")), "Spotify");
     }
 
     #[test]
@@ -564,6 +720,8 @@ mod tests {
         crate::TEST_DATA.set(Some(std::env::temp_dir().join(format!("autoheal-health-{}", std::process::id()))));
         let item = |id, w, fix: Option<&'static str>, n: u32| Item {
             label: format!("Thing {n}."),
+            ask: "Fix it?".into(),
+            todo: format!("Fix thing {n}."),
             fix,
             evidence: json!({"n": n}),
             ..Item::new(id, w, format!("Problem {n}."))
@@ -572,7 +730,7 @@ mod tests {
         let mut c = Fake::default();
         let r = run(&mut c, true, items(), FIXES, "t1", "slow");
         assert_eq!(r.status, Status::NeedsUser);
-        assert_eq!(r.summary, "Thing 3. Thing 4. Thing 5. Fix these 3?", "top three with a fix, ranked");
+        assert_eq!(r.summary, "Fix thing 3. Fix thing 4. Fix thing 5. Do all 3?", "top three with a fix, ranked");
         assert_eq!(r.needs_user.as_ref().unwrap().kind, KIND);
         assert_eq!(r.findings[0].id, "h.y", "findings ranked, the unfixable one too");
         assert!(c.ran.is_empty(), "nothing changes without the yes");
@@ -619,12 +777,9 @@ mod tests {
             assert_eq!(offered(&items).iter().map(|i| (i.id, i.fix)).collect::<Vec<_>>(), [("health.disk_low", Some("clean_temp_files"))]);
             let mut c = Fake::default();
             let r = run(&mut c, false, items, CLEAN, "d1", CATEGORY);
-            assert_eq!((r.status, r.summary.as_str()), (Status::NeedsUser, "The main disk is almost full (only 5 GB free). Fix this?"));
+            assert_eq!((r.status, r.summary.as_str()), (Status::NeedsUser, "The main disk is almost full (only 5 GB free). Delete old temporary files? Your documents and photos stay."));
             assert!(r.needs_user.is_some_and(|n| n.kind == KIND) && c.ran.is_empty(), "asks first");
-            for l in ["it", "de", "ru"] {
-                let t = crate::i18n::tr(&r.summary, l);
-                assert!(!t.contains("Fix") && !t.contains("almost full"), "{l}: {t}");
-            }
+            all_translated(&r.summary);
         }
         let many = unix_items(0, 5.0 * GB, 64.0 * GB, 4000.0, 8000.0, 2.0 * GB);
         assert_eq!(offered(&many).iter().map(|i| i.id).collect::<Vec<_>>(), ["health.temp_files"], "one cleanup, not two");
@@ -642,11 +797,12 @@ mod tests {
         assert_eq!(items.iter().map(|i| (i.id, i.fix, i.deliberate)).collect::<Vec<_>>(), [("health.gpu_off", Some("enable_device"), true)]);
         let mut c = Fake::default();
         let r = run(&mut c, false, items.clone(), ON, "g1", CATEGORY);
-        assert_eq!((r.status, r.summary.as_str()), (Status::NeedsUser, "The NVIDIA GeForce RTX 3070 Laptop GPU is switched off in Device Manager. Fix this?"));
+        assert_eq!((r.status, r.summary.as_str()), (Status::NeedsUser, "The NVIDIA GeForce RTX 3070 Laptop GPU is switched off in Device Manager. Switch it back on?"));
         assert!(c.ran.is_empty(), "never switched on without the yes");
         assert!(flags(&items)[0].maybe_deliberate, "the first scan flags it as a possible problem");
         let de = crate::i18n::tr(&r.summary, "de");
         assert!(de.contains("NVIDIA GeForce RTX 3070 Laptop GPU") && !de.contains("switched off"), "{de}");
+        all_translated(&r.summary);
         c.answers.insert(KIND.into(), "yes".into());
         let r = run(&mut c, true, items, ON, "g2", CATEGORY);
         assert_eq!((r.status, c.ran.clone()), (Status::Fixed, vec![off]));

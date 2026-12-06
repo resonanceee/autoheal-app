@@ -278,18 +278,25 @@ static SMALL_TALK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
 });
 
 /// An order to do something ("close AnyDesk", "turn off Bluetooth"), not a fault to diagnose.
-// shortcut: imperative cue words at the start only; "I want to close X" stays a preference. Upgrade if evals show gaps.
+// shortcut: imperative cue words at the start only (after greetings and polite words); "I want to close X" stays a
+// preference. Upgrade if evals show gaps.
 static ACTION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(concat!(
-        r"(?i)^\W*(please |pls |can you |could you |would you |puoi |potresti |per favore |kannst du |bitte |можешь |пожалуйста )?(also |just |anche |auch |ещё |еще )?",
-        r"(close|quit|exit|kill|open|launch|turn (on|off)|switch (on|off)|shut down|restart|mute|unmute|enable|disable",
-        r"|chiudi|apri|avvia|spegni|accendi|attiva|disattiva|riavvia|schlie(ß|ss)e?|öffne|oeffne|beende|schalte|закрой|открой|запусти|выключи|включи|перезапусти",
-        r"|chiudere|aprire|avviare|spegnere|accendere|riavviare|закрыть|открыть|запустить|выключить|включить|перезапустить)\b",
+    // Greetings and polite words before the order: "hi, can you close microsoft teams" went to the checks (owner's Mac
+    // 0.7.0), whose Low Power Mode question took the answer's place.
+    const LEAD: &str = r"((hi|hello|hey|hiya|yo|there|ciao|salve|hallo|servus|moin|autoheal|good (morning|afternoon|evening)|buon(giorno|asera|pomeriggio)|guten (morgen|tag|abend)|привет|здравствуй(те)?|please|pls|can you|could you|would you|puoi|potresti|per favore|kannst du|könntest du|können sie|könnten sie|bitte|можешь|можете|пожалуйста)\b[\s,.!:;]*)*";
+    regex::Regex::new(&format!(
+        r"(?i)^\W*{LEAD}(also |just |anche |auch |ещё |еще )?(close|quit|exit|kill|open|launch|turn (on|off)|switch (on|off)|shut down|restart|mute|unmute|enable|disable|chiudi|apri|avvia|spegni|accendi|attiva|disattiva|riavvia|schlie(ß|ss)(e|en)?|öffne|oeffne|beende|schalte|(закрой|открой|запусти|выключи|включи|перезапусти)(те)?|chiudere|aprire|avviare|spegnere|accendere|riavviare|закрыть|открыть|запустить|выключить|включить|перезапустить)\b{}",
         // German puts the verb last: "kannst du Notizen und Passwörter schließen".
-        r"|^\W*(kannst du|könntest du|bitte)\b.{0,80}\b(schlie(ß|ss)en|beenden|öffnen|starten|ausschalten|einschalten|neu starten)\W*$",
+        format!(r"|^\W*{LEAD}(kannst du|könntest du|können sie|könnten sie|bitte)\b.{{0,80}}\b(schlie(ß|ss)en|beenden|öffnen|starten|ausschalten|einschalten|neu starten)\W*$"),
     ))
     .expect("ACTION is valid")
 });
+
+/// An order in any clause of the text ("my Mac is so slow, can you close Teams"): a rules question about something
+/// else never replaces the answer to it (`rules_question`).
+fn orders(text: &str) -> bool {
+    !FAULT.is_match(text) && text.split([',', '.', ';', '!', '?', '\n']).any(action_request)
+}
 
 /// "I deleted a folder", "ho cancellato una cartella", "ich habe den Ordner gelöscht", "я удалил папку", or a request to
 /// get a deleted file back: file recovery's question, never a request to delete something.
@@ -1263,6 +1270,31 @@ pub fn guess_language(text: &str) -> Option<&'static str> {
     (counts[0].0 > counts[1].0).then_some(counts[0].1)
 }
 
+/// The language of one answer, decided once per turn (issue #29): everything it shows (its checks, the rules' texts,
+/// the model's reply, steps, offers, the buttons under it) is in it, and the service sends it out in it
+/// (`i18n::answer_locale`). In order: the cue words of `text` when one language clearly leads (they beat the intake
+/// model, which gave "en" for plain German and "other" for plain Italian in the evals); the intake model's `heard` for
+/// a message of more than three words; the conversation's (`Convo::language`: its latest answer's), so "ok", "yes" or
+/// "3" keep it; `heard` for a short first message; the app's language. `text`: None when the turn is a click.
+/// Returns the language and where it came from.
+pub fn turn_language(text: Option<&str>, heard: Option<&'static str>, earlier: Option<&Convo>, app: &'static str) -> (&'static str, &'static str) {
+    if let Some(l) = text.and_then(guess_language) {
+        return (l, "cue words");
+    }
+    let short = text.is_none_or(|t| t.split_whitespace().count() <= 3);
+    if let Some(l) = heard.filter(|_| !short) {
+        return (l, "intake");
+    }
+    // Not its user words: those of a click ("Yes, go ahead.", "(The user pressed the audio button.)") are English.
+    if let Some(l) = earlier.and_then(|c| language_of(&json!(c.language()?))) {
+        return (l, "conversation");
+    }
+    match heard {
+        Some(l) => (l, "intake"),
+        None => (app, "app language"),
+    }
+}
+
 /// Text shown to users must not carry commands or code.
 fn looks_like_code(s: &str) -> bool {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"`|\$\w|\b(Get|Set|New|Remove|Add|Disable|Enable|Start|Stop|Restart|Clear|Test|Invoke|Resolve|Reset|Register|Install|Uninstall|Update|Rename|Copy|Move|Select|Where|Format)-[A-Z]\w+|HK(LM|CU|EY_)|[A-Za-z]:\\|\|\s*\w|-\w+\s+\$|\{|\}|(^|\s)/(etc|usr|var|sys|proc|dev|run|home|root|tmp|lib|Library|System|Users|Applications|private)/|\bsudo\b|\b(systemctl|nmcli|journalctl|rfkill|pactl|wpctl|apt-get|apt|defaults|pmset|networksetup|scutil|system_profiler|ioreg|launchctl|killall|tccutil) [a-z-]").unwrap());
@@ -1298,6 +1330,8 @@ struct Run<'a> {
     ui: crate::ui::Session,
     /// The microphone or the camera, by the user's own words (`media::Device::said`) or the button they pressed.
     device: Option<crate::media::Device>,
+    /// The language the intake model named for the user's words (`language_of`); `turn_language` decides.
+    heard: Option<&'static str>,
 }
 
 impl Run<'_> {
@@ -1650,9 +1684,17 @@ fn info_answer(run: &mut Run, m: &mut dyn Machine, app: &str, text: &str, out: &
     let model = run.cfg.fix_model_for(&out.language).to_string();
     let msg = run.turn(&model, &mut msgs, &[answer], json!({"type": "function", "function": {"name": "answer"}}))?;
     let args = calls(&msg).into_iter().find(|(_, n, _)| n == "answer").map(|(_, _, a)| a).ok_or("the model gave no answer")?;
-    let summary = args["summary"].as_str().unwrap_or("").trim().to_string();
+    let mut summary = args["summary"].as_str().unwrap_or("").trim().to_string();
     if summary.is_empty() {
         return Err("the model gave an empty answer".into());
+    }
+    // The install date by rule when the model left it out; only in a language Autoheal has texts for (`i18n`).
+    let known = out.language.is_empty() || autoheal_core::i18n::locales().contains(&out.language.as_str());
+    if let Some(line) = crate::appinfo::install_line(&summary, &facts).filter(|_| known) {
+        if !summary.ends_with(['.', '!', '?']) {
+            summary.push('.');
+        }
+        summary = format!("{summary} {line}");
     }
     out.summary = summary;
     out.status = "healthy".into();
@@ -1685,7 +1727,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
     } else {
         cfg
     };
-    let mut run = Run { p, cfg, start: Instant::now(), steps: 0, cost: 0.0, trace: vec![], dearest: 0.0, slowest: Duration::ZERO, preference, agreed, action: false, device, ui: crate::ui::Session::after(cfg.ui_granted, cfg.ui_offer.as_ref()) };
+    let mut run = Run { p, cfg, start: Instant::now(), steps: 0, cost: 0.0, trace: vec![], dearest: 0.0, slowest: Duration::ZERO, preference, agreed, action: false, device, heard: None, ui: crate::ui::Session::after(cfg.ui_granted, cfg.ui_offer.as_ref()) };
     if preference {
         run.trace.push(json!({"intent": "preference", "agreed": agreed}));
     }
@@ -1774,6 +1816,25 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 run.trace.push(json!({"ui_answer": cfg.ui_granted, "offer": cfg.ui_offer}));
                 Ok(())
             }
+            // A setting the words name unambiguously ("turn off the window tint"): the ui question for its page, by
+            // rule (the ui tool's own first call), no model; the yes opens that page and changes it.
+            _ if category.is_none() && !cfg.intake_only && cfg.ui_tool && m.ui_on() && let Some(s) = crate::ui::named_setting(m.os(), text) => {
+                let args = json!({"op": "open", "app": s["app"], "page": s["page"]});
+                let os = m.os();
+                let r = run.ui.call(os, &args, &mut |req| m.ui(req));
+                run.trace.push(json!({"intent": "named setting", "setting": s["setting"]}));
+                run.trace.push(json!({"tool": "ui", "args": args, "result": r}));
+                if let Some(n) = r["needs_user"].as_object() {
+                    let mut n = Value::Object(n.clone());
+                    n["offer"]["setting"] = s["setting"].clone();
+                    out.status = "needs_user".into();
+                    out.summary = n["prompt"].as_str().unwrap_or(crate::ui::QUESTION).into();
+                    out.needs_user = Some(n);
+                    Ok(())
+                } else {
+                    intake(&mut run, m, &opening, &user, text, &mut out)
+                }
+            }
             // "Which?" about the offer still waiting: answered from it and asked again, no model, nothing re-checked.
             _ if about.is_some() => {
                 out.needs_user = about.take();
@@ -1850,7 +1911,8 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 run.trace.push(json!({"follow_up": "fix did not help", "next_step": "in the app"}));
                 Ok(())
             }
-            Some(c) if convo::same_problem(text, c) => {
+            // An order typed in a conversation is a new request (below), never an answer to the offer still waiting.
+            Some(c) if convo::same_problem(text, c) && !action_request(text) => {
                 if let Some(cat) = c.category() {
                     out.category = cat.into();
                 }
@@ -1878,18 +1940,11 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
             _ => intake(&mut run, m, &opening, &user, text, &mut out),
         },
     };
-    // The intake model named no language (or did not run): the user's words, then earlier ones, then the app's language.
-    if out.language.is_empty() {
-        let before: Vec<&str> = earlier.iter().flat_map(|c| c.turns.iter().map(|t| t.user.as_str())).collect();
-        // An answer to "May Autoheal…?" is a click ("Yes, go ahead."), no sign of the user's language: earlier words first.
-        let said = if cfg.ui_granted.is_some() { None } else { guess_language(text) };
-        let (l, from) = match said.or_else(|| guess_language(&before.join("\n"))).or_else(|| guess_language(text)) {
-            Some(l) => (l, "cue words"),
-            None => (cfg.locale, "app language"),
-        };
-        out.language = l.into();
-        run.trace.push(json!({"language": l, "from": from}));
-    }
+    // This answer's language, once (issue #29). An answer to "May Autoheal…?" is a click ("Yes, go ahead."), no sign
+    // of the user's language: the conversation's.
+    let (l, from) = turn_language(cfg.ui_granted.is_none().then_some(text), run.heard, earlier, cfg.locale);
+    out.language = l.into();
+    run.trace.push(json!({"language": l, "from": from}));
     if out.status == "needs_user" && out.rules.is_null() && !out.escalated && out.needs_user.is_none() {
         // Small talk gets the greeting; a rule's own answer (`media::next_due`) keeps its line.
         out.summary = autoheal_core::i18n::tr(if out.summary.is_empty() { GREETING } else { &out.summary }, &out.language);
@@ -1914,6 +1969,9 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
         out.needs_user = None;
         (out.summary, out.details, out.steps_for_user, out.tips, out.os_limit, out.steps_reason) = (line, String::new(), vec![], vec![], false, None);
         run.trace.push(json!({"guard": true, "close": "refusal only"}));
+    } else if out.needs_user.is_none() && out.status != "fixed" && let Some(line) = crate::repair::close_not_open(&run.trace) {
+        (out.summary, out.details, out.steps_for_user, out.tips, out.os_limit, out.steps_reason) = (line, String::new(), vec![], vec![], false, None);
+        run.trace.push(json!({"guard": true, "close": "not open"}));
     }
     let said: Vec<&str> = earlier.iter().flat_map(|c| c.turns.iter().map(|t| t.user.as_str())).chain([text]).collect();
     chain_first(m, &mut out, earlier, &said.join("\n"), &mut run.trace);
@@ -2004,10 +2062,12 @@ fn bluetooth_rule(m: &mut dyn Machine, cfg: &Config, out: &mut Outcome, said: &s
     if m.os() != Os::MacOs || !cfg.ui_tool || !m.ui_on() || cfg.ui_granted.is_some() || cfg.intake_only || asked || fixed || (out.needs_user.is_some() && !generic_ui && !(again && kept_bt)) || OFF.is_match(text) {
         return;
     }
-    if !again && !subjects(said).contains(&"bluetooth") && out.category != "bluetooth" {
+    // The internet checks found an iPhone's hotspot that needs Bluetooth (issue #27): the user asked about WiFi.
+    let hotspot = out.rules["root_cause"] == crate::ui::HOTSPOT_BT;
+    if !again && !hotspot && !subjects(said).contains(&"bluetooth") && out.category != "bluetooth" {
         return;
     }
-    let found = if out.rules["category"] == "bluetooth" {
+    let found = if hotspot || out.rules["category"] == "bluetooth" {
         bluetooth_off(&out.rules)
     } else {
         let r = m.run_rules("bluetooth", false);
@@ -2030,9 +2090,10 @@ fn elsewhere(c: &caps::Cap, category: &str) -> bool {
     !c.categories.is_empty() && CATEGORIES.contains(&category) && !c.categories.iter().any(|x| *x == category || (call(x) && call(category)))
 }
 
-/// The Bluetooth checks found it switched off (`bluetooth.off`).
+/// The Bluetooth checks found it switched off (`bluetooth.off`), or the internet checks an iPhone's hotspot the Mac
+/// can't join while it is (`ui::HOTSPOT_BT`).
 fn bluetooth_off(r: &Value) -> bool {
-    r["root_cause"] == "bluetooth.off" || r["findings"].as_array().is_some_and(|f| f.iter().any(|x| x["id"] == "bluetooth.off" && x["ok"] == false))
+    r["root_cause"] == "bluetooth.off" || r["root_cause"] == crate::ui::HOTSPOT_BT || r["findings"].as_array().is_some_and(|f| f.iter().any(|x| x["id"] == "bluetooth.off" && x["ok"] == false))
 }
 
 /// The checks found that the OS doesn't let an app use the microphone or camera (`audio.app_denied` /
@@ -2144,7 +2205,7 @@ pub fn limit_message(limit: u64, resets: &str) -> String {
 /// The rules asked their own yes/no question (empty the Trash? fix these 2?) about what the user's words cover: it
 /// becomes the answer, whatever the intake model did instead (escalated it, or gave no decision). False: not so.
 fn rules_question(run: &mut Run, text: &str, out: &mut Outcome, why: &str) -> bool {
-    if run.preference || uncovered(text, &out.category).is_some() || out.rules["status"] != "needs_user" || !out.rules["needs_user"]["kind"].as_str().is_some_and(|k| k.starts_with("confirm_")) {
+    if run.preference || orders(text) || uncovered(text, &out.category).is_some() || out.rules["status"] != "needs_user"|| !out.rules["needs_user"]["kind"].as_str().is_some_and(|k| k.starts_with("confirm_")) {
         return false;
     }
     run.trace.push(json!({"guard": true, "intake": "the rules' own question, not escalated", "reason": why}));
@@ -2190,16 +2251,9 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
             match name.as_str() {
                 "run_rules" => {
                     let cat = args["category"].as_str().filter(|c| CATEGORIES.contains(c)).unwrap_or("internet");
-                    if let Some(l) = language_of(&args["language"]).filter(|_| out.language.is_empty()) {
-                        // "other" for plain Italian or English words (seen from GLM flash in the evals): the cue words win.
-                        // So do they when they clearly say another language than English and the intake says otherwise
-                        // (gate 1e03d9b: GLM gave "en" for "macos erlaubt discord die Kamera nicht", 1 run in 3).
-                        let (l, from) = match guess_language(text) {
-                            Some(g) if l == OTHER || (g != l && g != "en") => (g, "cue words"),
-                            _ => (l, "intake"),
-                        };
-                        out.language = l.into();
-                        run.trace.push(json!({"language": l, "from": from}));
+                    if let Some(l) = language_of(&args["language"]).filter(|_| run.heard.is_none()) {
+                        run.heard = Some(l);
+                        run.trace.push(json!({"intake_language": l}));
                     }
                     let r = m.run_rules(cat, run.may_change());
                     out.category = cat.into();
@@ -2238,12 +2292,14 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
                         run.trace.push(json!({"escalate": format!("The checks fixed {what}, but the user also named {app}, which those checks do not cover."), "guard": true}));
                         return Ok(());
                     }
-                    out.status = args["status"].as_str().unwrap_or("failed").into();
                     if let Some(c) = args["category"].as_str().filter(|c| CATEGORIES.contains(c)) {
                         out.category = c.into();
                     }
-                    // The rules' own words beat the model's for anything the rules decided.
-                    out.summary = out.rules["summary"].as_str().filter(|s| !s.is_empty()).or(args["summary"].as_str()).unwrap_or("").into();
+                    // The rules' own words, and the status that goes with them, beat the model's for anything the rules
+                    // decided (gate 8ba5ea4 hotspot-bluetooth-macos-no-ui@it: GLM finished needs_reboot on the Bluetooth step).
+                    let words = out.rules["summary"].as_str().filter(|s| !s.is_empty());
+                    out.status = words.and(out.rules["status"].as_str()).or(args["status"].as_str()).unwrap_or("failed").into();
+                    out.summary = words.or(args["summary"].as_str()).unwrap_or("").into();
                     out.root_cause = out.rules["root_cause"].as_str().map(String::from);
                     out.steps_for_user = serde_json::from_value(out.rules["steps_for_user"].clone()).unwrap_or_default();
                     out.os_limit = out.rules["os_limit"] == true;
@@ -2348,9 +2404,11 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
             o
         )),
         (Some(true), o) => context.push_str(&format!(
-            "\nThe user said yes to Autoheal operating {} for this task: call ui with op open now ({}), make the change, check the result it returns, then finish.",
+            "\nThe user said yes to Autoheal operating {} for this task: call ui with op open now ({}), make the change, check the result it returns, then finish.{}",
             o.as_ref().and_then(|o| o["app"].as_str()).unwrap_or("Settings"),
-            o.as_ref().map_or_else(String::new, |o| o.to_string())
+            o.as_ref().map_or_else(String::new, |o| o.to_string()),
+            // `ui::named_setting`: the one the user's words name (its label may be in the Mac's own language).
+            o.as_ref().and_then(|o| o["setting"].as_str()).map_or_else(String::new, |s| format!(" The setting the user means is \"{s}\" on that page."))
         )),
         (Some(false), _) => context.push_str("\nThe user said no to Autoheal operating Settings: finish with the plain steps for them to do it."),
         _ => {}
@@ -2359,7 +2417,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
         system.push_str(PREFERENCE_RULES);
         // Printers in several places: the ways to choose the default, as one question, without the model.
         let said: Vec<&str> = cfg.earlier.iter().flat_map(|c| c.turns.iter().map(|t| t.user.as_str())).chain([user]).collect();
-        if let Some(t) = facts.as_ref().and_then(|ev| printer_end(m, &said.join("\n"), cfg.earlier.as_ref(), cfg.locale, out, ev, &can)) {
+        if let Some(t) = facts.as_ref().and_then(|ev| printer_end(m, &said.join("\n"), cfg.earlier.as_ref(), autoheal_core::i18n::answer_locale(&out.language, cfg.locale), out, ev, &can)) {
             run.trace.push(t);
             return Ok(());
         }
@@ -2393,7 +2451,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
         if let Some(why) = settled.take().or_else(|| run.closing()) {
             run.trace.push(json!({"answer_now": why}));
             answer_now(run, m, &mut msgs, &model, &why, out, &can)?;
-            if let Some(t) = printer_options(&said.join("\n"), cfg.earlier.as_ref(), cfg.locale, out, facts.as_ref(), &can) {
+            if let Some(t) = printer_options(&said.join("\n"), cfg.earlier.as_ref(), autoheal_core::i18n::answer_locale(&out.language, cfg.locale), out, facts.as_ref(), &can) {
                 run.trace.push(t);
             }
             return Ok(());
@@ -2470,7 +2528,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                         if let Some(t) = cap.and_then(|c| offer_instead(m, c, out, &format!("{opening} {args}"), run.device)) {
                             run.trace.push(t);
                         }
-                        if let Some(t) = printer_options(&said.join("\n"), cfg.earlier.as_ref(), cfg.locale, out, facts.as_ref(), &can) {
+                        if let Some(t) = printer_options(&said.join("\n"), cfg.earlier.as_ref(), autoheal_core::i18n::answer_locale(&out.language, cfg.locale), out, facts.as_ref(), &can) {
                             run.trace.push(t);
                         }
                         return Ok(());
@@ -2597,6 +2655,15 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                         }
                         run.trace.push(json!({"tool": name, "args": args, "result": short(&r)}));
                         return Ok(());
+                    }
+                    // A fix Autoheal offers, applied by the model on a yes in words the rules missed: done in this
+                    // conversation like a pressed Yes (`answer_action`), so it is never offered again (`no_repeat`).
+                    if r["outcome"] == "applied"
+                        && let Some(c) = caps::find(m.os(), &name, &args).filter(|c| c.offer != caps::Offer::Direct)
+                    {
+                        let mut a = if matches!(c.args, caps::Args::Fixed(_)) { c.call().1 } else { args.clone() };
+                        a.as_object_mut().map(|o| o.remove("agreed"));
+                        out.applied.push(json!({"tool": c.tool, "args": a}));
                     }
                     if name == "browser_media_permissions" {
                         perms = Some(r.clone());
@@ -2782,7 +2849,7 @@ fn updates_answer(m: &mut dyn Machine, out: &mut Outcome, trace: &mut Vec<Value>
 
 /// Updates are part of the health sweep (#7): when the slow rules answered with the sweep, or found nothing, and this
 /// machine has `check_updates`, it is read too. Behind with nothing else offered: the update offer is the answer;
-/// behind next to the sweep's own "Fix these?": its line joins the details (three fixes at a time).
+/// behind next to the sweep's own question: its line joins the details (three fixes at a time).
 fn sweep_updates(m: &mut dyn Machine, out: &mut Outcome, trace: &mut Vec<Value>) {
     let sweep = out.rules["findings"].as_array().is_some_and(|f| f.iter().any(|f| f["id"].as_str().is_some_and(|i| i.starts_with("health."))));
     let fine = out.category == "slow" && out.rules["category"] == "slow" && out.status == "healthy";
@@ -3011,7 +3078,9 @@ fn next_offer(m: &mut dyn Machine, tool: &str, args: &Value, app: &str, n: u64, 
 /// steps for when the repairs are used up, and otherwise to asking whether it works now.
 fn no_repeat(m: &mut dyn Machine, out: &mut Outcome, earlier: Option<&Convo>, text: &str, trace: &mut Vec<Value>) {
     // "Does it work now?" about a fix that ran is no offer to run it again.
-    let Some(o) = out.needs_user.as_ref().filter(|n| n["kind"] != WORKS_OFFER).map(|n| n["offer"].clone()).filter(|o| earlier.is_some_and(|c| c.was_applied(o))) else { return };
+    // Done earlier in the conversation, or in this very run (a yes in words the rules missed, the model applied it).
+    let done = |o: &Value| earlier.is_some_and(|c| c.was_applied(o)) || out.applied.iter().any(|a| convo::same_offer(a, o));
+    let Some(o) = out.needs_user.as_ref().filter(|n| n["kind"] != WORKS_OFFER).map(|n| n["offer"].clone()).filter(|o| done(o)) else { return };
     trace.push(json!({"repeat": o}));
     let next = json!({"tool": o["tool"], "args": {"app": o["args"]["app"], "device": o["args"]["device"], "step": "settings"}});
     if o["tool"] == "app_media_access" && !earlier.is_some_and(|c| c.was_applied(&next)) {
@@ -3619,7 +3688,8 @@ mod tests {
     #[test]
     fn italian_words_with_an_english_app_get_haiku_and_an_italian_answer() {
         let p = routed(Some("it"), 0.001);
-        let o = run(&p, &mut Fake::default(), &Config::default(), "non sento niente dalle casse", None);
+        // No cue word of any language: the intake model's say.
+        let o = run(&p, &mut Fake::default(), &Config::default(), "casse mute ieri sera", None);
         let bodies = p.1.borrow();
         let models: Vec<&str> = bodies.iter().filter_map(|b| b["model"].as_str()).collect();
         assert_eq!(models, [GLM, GLM, HAIKU], "intake stays, the fix model is Haiku");
@@ -3730,7 +3800,42 @@ mod tests {
         assert_eq!(out.steps_for_user, fallback_steps("internet").iter().map(|s| autoheal_core::i18n::tr(s, "it")).collect::<Vec<_>>());
         let mut out = Outcome { category: "internet".into(), language: "en".into(), ..Outcome::default() };
         final_answer(&json!({"status": "needs_user", "root_cause": "x", "summary": "Edge is the cause.", "steps_for_user": ["Restart Edge."]}), false, &mut out, &[], Judging::default()).unwrap();
-        assert!(out.summary.ends_with(FOLLOW_Q), "English as before (an Italian app translates it on the way out)");
+        assert!(out.summary.ends_with(FOLLOW_Q), "English, and it goes out in English whatever the app's language (issue #29)");
+    }
+
+    /// Issue #29: one language per answer, decided once per turn: the words' when they clearly say one, the intake
+    /// model's for a longer message without cue words, the conversation's for "ok", "yes", a number or a click, the
+    /// app's when nothing else tells.
+    #[test]
+    fn the_answers_language_is_decided_once_per_turn() {
+        let c = |l: &str| Convo { turns: vec![crate::convo::Turn { user: "(The user pressed the internet button.)".into(), language: l.into(), ..Default::default() }] };
+        let (en, it, none) = (c("en"), c("it"), c(""));
+        for (text, heard, earlier, app, want) in [
+            // The owner's case: English words in a German app, whatever the intake model says.
+            (Some("can you figure out why my network is so slow"), Some("de"), None, "de", ("en", "cue words")),
+            (Some("Mein WLAN ist so langsam"), Some("en"), None, "en", ("de", "cue words")),
+            (Some("non funziona la stampante"), None, Some(&en), "en", ("it", "cue words")),
+            (Some("интернет очень медленный"), Some("de"), None, "de", ("ru", "cue words")),
+            // No cue words: the intake for a sentence, the conversation for a short reply.
+            (Some("casse mute ieri sera"), Some("it"), Some(&en), "en", ("it", "intake")),
+            (Some("ok"), Some("de"), Some(&en), "de", ("en", "conversation")),
+            (Some("3"), None, Some(&it), "de", ("it", "conversation")),
+            (None, None, Some(&en), "de", ("en", "conversation")),
+            (Some("Audio?"), Some("other"), None, "en", ("other", "intake")),
+            // Nothing tells: the app's (a conversation started from a button has no answer language yet).
+            (Some("ok"), None, Some(&none), "de", ("de", "app language")),
+            (None, None, None, "it", ("it", "app language")),
+        ] {
+            assert_eq!(turn_language(text, heard, earlier, app), want, "{text:?} heard {heard:?} app {app}");
+        }
+        // The owner's turn end to end: intake naming German, the answer, its follow-up line and steps all English.
+        let mut answer = call("finish", json!({"status": "needs_user", "root_cause": "x", "summary": "Your Wi-Fi is on the crowded 2.4 GHz band, channel 6.", "steps_for_user": ["Move closer to the router."], "steps_reason": "physical"}));
+        answer["usage"]["cost"] = json!(0.001);
+        let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "internet", "language": "de"})), call("escalate", json!({"category": "internet", "reason": "slow"})), answer]), RefCell::new(vec![]));
+        let o = run(&p, &mut Fake::default(), &Config { locale: autoheal_core::i18n::locale("de-DE"), ..Config::default() }, "can you figure out why my network is so slow", None);
+        assert_eq!(o.language, "en", "{:?}", o.trace);
+        assert_eq!(o.summary, format!("Your Wi-Fi is on the crowded 2.4 GHz band, channel 6. {FOLLOW_Q}"));
+        assert!(!p.1.borrow()[2]["messages"][0]["content"].as_str().unwrap().contains("Language:"), "the fix model writes English");
     }
 
     #[test]
@@ -3898,6 +4003,50 @@ mod tests {
         for text in ["Zoom won't open", "my wifi keeps dropping", "I want to close the app at startup"] {
             assert!(!action_request(text), "{text}");
         }
+        // Owner's Mac 0.7.0: a greeting before the order sent it to the checks.
+        for text in [
+            "hi, can you close microsoft teams", "can you close teams", "please quit Microsoft Teams", "hi, close teams", "close teams",
+            "Hey there, could you please close Teams?", "good morning autoheal, quit Microsoft Teams", "ciao, puoi chiudere microsoft teams",
+            "Hallo, kannst du Microsoft Teams schließen?", "Guten Tag, können Sie Microsoft Teams beenden?", "привет, можешь закрыть microsoft teams",
+            "Здравствуйте, закройте Microsoft Teams, пожалуйста",
+        ] {
+            assert!(action_request(text), "{text}");
+        }
+        for text in ["hi, teams won't open", "hello", "hi, my mac is slow", "there is no sound"] {
+            assert!(!action_request(text), "{text}");
+        }
+        assert!(orders("my Mac is slow, can you close Teams"));
+        assert!(!orders("my Mac is slow, can you speed it up?") && !orders("Teams is stuck, close it"));
+        // Only action verbs after the polite words make an order; asking to look, check, explain or help is a request
+        // for diagnosis (gate 8ba5ea4 slow-network-en-in-de-app-macos).
+        for text in [
+            "can you close teams", "could you quit Zoom", "please turn off bluetooth", "can you open Safari", "can you launch Spotify", "can you mute the Mac",
+            "hi, can you switch on wifi", "can you restart Finder", "puoi chiudere Teams?", "per favore spegni il bluetooth", "kannst du Bluetooth ausschalten",
+            "bitte öffne Safari", "можешь закрыть Teams", "пожалуйста, выключи блютуз",
+        ] {
+            assert!(action_request(text) && orders(text), "{text}");
+        }
+        for text in [
+            "can you figure out why my network is so slow", "can you check my wifi", "can you tell me why my Mac is slow", "can you help me with my printer",
+            "could you look at why the sound is gone", "can you see what's wrong with Zoom", "riesci a capire perché la mia rete è così lenta?", "puoi controllare il wifi?",
+            "Können Sie herausfinden, warum mein Netzwerk so langsam ist?", "kannst du mir helfen?", "можешь выяснить, почему у меня такой медленный интернет?",
+            "можешь проверить wifi?",
+        ] {
+            assert!(!action_request(text) && !orders(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_rules_question_never_replaces_the_answer_to_an_order() {
+        // Owner's Mac 0.7.0: the slow checks' Low Power Mode question became the answer to "close Teams".
+        let lpm = json!({"category": "slow", "status": "needs_user", "summary": "Low Power Mode is on.", "needs_user": {"kind": "confirm_change_setting", "prompt": "Low Power Mode is on, which slows the Mac down. Turn it off?"}});
+        let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+        let cfg = Config::default();
+        let mut run = Run { p: &p, cfg: &cfg, start: Instant::now(), steps: 0, cost: 0.0, trace: vec![], dearest: 0.0, slowest: Duration::ZERO, preference: false, agreed: false, action: false, device: None, heard: None, ui: Default::default() };
+        let mut out = Outcome { rules: lpm, category: "slow".into(), ..Default::default() };
+        assert!(!rules_question(&mut run, "the Mac is so slow, can you close Teams", &mut out, "close Teams"));
+        assert!(out.needs_user.is_none());
+        assert!(rules_question(&mut run, "the Mac is so slow", &mut out, ""));
     }
 
     #[test]
@@ -4866,7 +5015,9 @@ mod tests {
             assert_eq!(o.trace.iter().filter(|t| t["result"]["reason"] == NOT_NAMED).count(), 2, "{said}: {:?}", o.trace);
         }
         let p = Script(RefCell::new(vec![call("reset_accessibility_toggle", json!({})), call("finish", json!({"status": "fixed", "summary": "Sticky Keys are off."}))]), RefCell::new(vec![]));
-        let mut m = sim();
+        // Sticky Keys on: the helper has something to switch off (a typed fix with nothing to do changes nothing).
+        let mut m = crate::sim::Sim::new(serde_json::from_value(json!({"id": "w", "rules": {"status": "healthy", "summary": "ok", "findings": [], "actions": []},
+            "faults": [{"id": "sticky", "describe": "Sticky Keys are on.", "fix": [{"tool": "reset_accessibility_toggle", "args": "\\{"}]}]})).unwrap(), None);
         run(&p, &mut m, &Config::default(), "turn off sticky keys", None);
         assert_eq!(m.actions.len(), 1, "the helper it names: {:?}", m.actions);
     }
@@ -5398,6 +5549,28 @@ mod tests {
         let mut fresh = Outcome { needs_user: Some(json!({"offer": offer})), ..Outcome::default() };
         no_repeat(&mut Fake::default(), &mut fresh, None, "no", &mut trace);
         assert!(fresh.needs_user.is_some());
+        // Applied in this very run (the model, on a yes in words the rules missed): not offered again either.
+        let mut now = Outcome { applied: vec![json!({"tool": "close_app", "args": {"name": "Firefox"}})], ..again() };
+        no_repeat(&mut Fake::default(), &mut now, None, "hmm", &mut trace);
+        assert_eq!(now.needs_user.as_ref().map(|n| n["kind"].clone()), Some(json!(WORKS_OFFER)), "{now:?}");
+    }
+
+    /// Gate 7fe5588 slow-network@ru: a yes the rules missed reached the model, which applied the offered fix and then
+    /// offered it again. The fix it applied is recorded like a pressed Yes, and the same offer never follows.
+    #[test]
+    fn a_fix_the_model_applied_is_recorded_and_not_offered_again() {
+        let key = "apply_fix:use_public_dns";
+        let q = "Website names can't be looked up. Use public name servers?";
+        let mut c = Convo::default();
+        let mut t = convo::Turn::new("почему медленный интернет?", &json!({"status": "needs_user", "category": "internet", "summary": q, "language": "ru"}));
+        t.offer = Some(json!({"kind": ACTION_OFFER, "prompt": q, "offer": {"tool": key, "args": {"name": "use_public_dns"}}}));
+        c.push(t);
+        let p = Script(RefCell::new(vec![call("apply_fix", json!({"name": "use_public_dns"})), call("propose_action", json!({"tool": key}))]), RefCell::new(vec![]));
+        let mut m = Fake { tool: Some(json!({"outcome": "applied", "summary": "Now using public name servers."})), ..Fake::default() };
+        let cfg = Config { earlier: Some(c), ..Config::default() };
+        let o = run(&p, &mut m, &cfg, "ну попробуй", None);
+        assert!(o.applied.iter().any(|a| a["tool"] == key && a["args"] == json!({"name": "use_public_dns"})), "{o:?}");
+        assert!(o.needs_user.as_ref().is_none_or(|n| n["offer"]["tool"] != key), "{o:?}");
     }
 
     /// #14: "it is turned on" after the settings step is the step done, not a failure: "Good. Can they hear you now?"
@@ -5453,6 +5626,7 @@ mod tests {
             assert!(!o.trace.iter().any(|t| t["tool"] == "run_rules" || t["tool"] == "run_probes") && o.trace.iter().any(|t| t["tool"] == "app_info"), "{text}: {:?}", o.trace);
             assert_eq!(o.status, if steps > 0 { "needs_user" } else { "healthy" });
             assert!(o.summary.starts_with("Comet is a web browser"));
+            assert!(o.summary.ends_with(" Installed on 28 November 2026."), "{}", o.summary);
         }
     }
 
@@ -5867,7 +6041,7 @@ mod tests {
     }
 
     /// Issues #6 and #7: "why is the CPU high" and "is my PC ok" reach the slow rules, and what those rules decided
-    /// (Defender scanning, two antivirus programs, the health sweep's "Fix these 3?") is the answer, no lecture.
+    /// (Defender scanning, two antivirus programs, the health sweep's "… Do both?") is the answer, no lecture.
     #[test]
     fn slow_rules_answer_defender_and_the_health_sweep() {
         for t in ["why is my CPU usage so high?", "Is my PC ok?", "can you check my computer", "my laptop is old, speed it up"] {
@@ -5875,7 +6049,7 @@ mod tests {
         }
         let scan = "Microsoft Defender is checking this computer for viruses (since 14:05), which keeps the processor busy. A quick scan usually ends within 15 minutes.";
         let two = "Two antivirus programs check every file at the same time (Avast Antivirus and Norton 360), which keeps the processor busy.";
-        let sweep = "Apps that start with Windows: 25, of which 6 are not needed at start. Old temporary files: 4 GB. Fix these 2?";
+        let sweep = "Delete 4 GB of temporary files. Stop 6 apps starting with Windows. Do both? Your documents and photos stay.";
         for (id, summary, needs_user) in [
             ("slow.defender_quick_scan", scan, Value::Null),
             ("slow.two_antivirus", two, Value::Null),
@@ -6032,6 +6206,67 @@ mod tests {
         assert!(!m.actions.iter().any(|a| a.contains("radio_on")), "{:?}", m.actions);
     }
 
+    /// An iPhone's hotspot the Mac can't join with Bluetooth off (`wlan.hotspot_bluetooth_off`); `still`: the Mac
+    /// stays offline after Bluetooth is on (the phone's own settings).
+    fn hotspot_mac(ui: bool, still: bool) -> crate::sim::Sim<'static> {
+        let pane = json!({"name": "Bluetooth", "children": [{"role": "toggle", "name": "Bluetooth", "on": false}]});
+        let after = if still {
+            json!({"status": "failed", "root_cause": "wlan.hotspot_not_connected", "summary": "The Mac is not connected to the phone hotspot \"iPhone\", even though it is nearby.",
+                "steps_for_user": ["On an iPhone 12 or later, also switch on \"Maximize Compatibility\" on that screen."], "findings": [], "actions": []})
+        } else {
+            json!({"status": "fixed", "root_cause": "wlan.hotspot_not_connected", "summary": "I connected to the hotspot \"iPhone\".", "findings": [], "actions": []})
+        };
+        let off = json!({"status": "needs_user", "root_cause": crate::ui::HOTSPOT_BT, "summary": "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot \"iPhone\".",
+            "steps_for_user": [crate::ui::BT_STEP], "findings": [{"id": crate::ui::HOTSPOT_BT, "ok": false, "evidence": {"ssid": "iPhone", "bluetooth": "off"}}], "actions": [],
+            "fault": "bt_off", "fixed": after});
+        let s: crate::sim::Scenario = serde_json::from_value(json!({"id": "hotspot", "os": "macos", "rules": {"status": "healthy", "summary": "ok", "findings": [], "actions": []},
+            "rules_by_category": {"internet": off}, "faults": [{"id": "bt_off", "describe": "Bluetooth is off.", "fix": [{"tool": "ui", "args": "Bluetooth on"}]}],
+            "ui": {"system_settings com.apple.BluetoothSettings": pane}})).unwrap();
+        let mut m = crate::sim::Sim::new(s, None);
+        m.ui_on = ui;
+        m
+    }
+
+    /// The owner's Mac (issue #27, de): WiFi on, only an iPhone's hotspot nearby, Bluetooth off. The internet checks'
+    /// cause is offered by rule as the one line "Bluetooth is off; iPhone hotspots need it…" though the user said
+    /// nothing about Bluetooth; the yes switches it on and checks the internet again (fixed only when it is online).
+    #[test]
+    fn an_iphone_hotspot_with_bluetooth_off_gets_the_bluetooth_offer() {
+        let ui = Config { ui_tool: true, ..Config::default() };
+        let intake = || Script(RefCell::new(vec![call("run_rules", json!({"category": "internet"})), call("finish", json!({"status": "needs_user", "summary": "Bluetooth ist aus."}))]), RefCell::new(vec![]));
+        let mut m = hotspot_mac(true, false);
+        let o = run(&intake(), &mut m, &ui, "Mein Mac verbindet sich nicht mit dem Hotspot vom iPhone", None);
+        let n = o.needs_user.clone().expect("the offer");
+        assert_eq!((n["offer"].clone(), o.category.as_str(), o.root_cause.as_deref()), (json!({"bluetooth": "on", "then": "internet"}), "internet", Some(crate::ui::HOTSPOT_BT)), "{o:?}");
+        assert_eq!(o.summary, autoheal_core::i18n::tr(crate::ui::HOTSPOT_QUESTION, "de"));
+        assert_ne!(o.summary, crate::ui::HOTSPOT_QUESTION, "translated");
+        assert!(o.summary.chars().count() <= autoheal_core::SHORT_LINE * 135 / 100 && m.actions.is_empty());
+        let yes = crate::ui::bluetooth_answer(&mut m, true, &n["offer"]);
+        assert_eq!((yes.status.as_str(), yes.summary.as_str()), ("fixed", "Switched Bluetooth on, and the Mac is connected to the hotspot now."), "{yes:?}");
+        assert!(yes.trace.iter().any(|t| t["tool"] == "run_rules" && t["category"] == "internet"));
+        // Still offline with Bluetooth on: not fixed, the phone's settings.
+        let mut m = hotspot_mac(true, true);
+        let yes = crate::ui::bluetooth_answer(&mut m, true, &n["offer"]);
+        assert_eq!((yes.status.as_str(), yes.steps_for_user.len()), ("needs_user", 1), "{yes:?}");
+        // A no: Bluetooth's step, then choosing the hotspot.
+        let no = crate::ui::bluetooth_answer(&mut hotspot_mac(true, false), false, &n["offer"]);
+        assert_eq!((no.status.as_str(), no.steps_for_user.len(), no.category.as_str()), ("needs_user", 2, "internet"));
+        // "Let Autoheal do it" on the internet check's result.
+        let mut m = hotspot_mac(true, false);
+        let r = m.run_rules("internet", false);
+        assert!(can_assist(Os::MacOs, true, &r) && !can_assist(Os::Windows, true, &r));
+        assert_eq!(assist(&mut m, &r).unwrap().summary, crate::ui::HOTSPOT_QUESTION);
+        // No ui group: the rules' steps, no offer.
+        let o = run(&intake(), &mut hotspot_mac(false, false), &Config::default(), "Mein Mac verbindet sich nicht mit dem Hotspot vom iPhone", None);
+        assert!(o.needs_user.is_none() && !o.steps_for_user.is_empty(), "{o:?}");
+        // The intake model's own status never replaces the rules' (gate 8ba5ea4 hotspot-bluetooth-macos-no-ui@it: needs_reboot).
+        for slip in ["needs_reboot", "fixed", "healthy", "failed"] {
+            let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "internet"})), call("finish", json!({"status": slip, "summary": "Attiva il Bluetooth."}))]), RefCell::new(vec![]));
+            let o = run(&p, &mut hotspot_mac(false, false), &Config::default(), "il mio Mac non si connette all'hotspot dell'iPhone", None);
+            assert!(o.status == "needs_user" && !o.steps_for_user.is_empty() && o.needs_user.is_none(), "{slip}: {o:?}");
+        }
+    }
+
     fn bt_intake(cat: &str) -> Script {
         Script(RefCell::new(vec![call("run_rules", json!({"category": cat})), call("finish", json!({"status": "needs_user", "summary": "Bluetooth ist ausgeschaltet."}))]), RefCell::new(vec![]))
     }
@@ -6049,18 +6284,18 @@ mod tests {
         assert_eq!((n["kind"].as_str(), n["offer"].clone(), o.os_limit, o.steps_for_user.len()), (Some(crate::ui::UI_OFFER), json!({"bluetooth": "on"}), false, 0), "{o:?}");
         assert_eq!((o.summary.as_str(), o.category.as_str()), ("Bluetooth ist ausgeschaltet. Einschalten?", "bluetooth"));
         assert!(m.actions.is_empty(), "nothing before the yes: {:?}", m.actions);
-        let yes = crate::ui::bluetooth_answer(&mut m, true);
+        let yes = crate::ui::bluetooth_answer(&mut m, true, &json!({"bluetooth": "on"}));
         assert_eq!((yes.status.as_str(), yes.summary.as_str()), ("fixed", "Switched Bluetooth on."));
         assert_eq!(m.ui_report, [json!({"summary": "Switched Bluetooth on.", "undo": true})]);
         assert_eq!(yes.applied, [json!({"tool": "ui", "args": {"bluetooth": "on"}})]);
         assert_eq!(autoheal_core::i18n::tr("Switched Bluetooth on.", "de"), "Ich habe Bluetooth eingeschaltet.");
 
-        let no = crate::ui::bluetooth_answer(&mut bt_mac(true), false);
+        let no = crate::ui::bluetooth_answer(&mut bt_mac(true), false, &json!({"bluetooth": "on"}));
         assert_eq!((no.status.as_str(), no.steps_for_user.clone(), no.os_limit), ("needs_user", vec![crate::ui::BT_STEP.to_string()], false));
         assert_ne!(autoheal_core::i18n::tr(crate::ui::BT_STEP, "de"), crate::ui::BT_STEP, "the rule's own step, translated");
         // No GUI after all: the step.
         let mut gone = bt_mac(false);
-        assert_eq!(crate::ui::bluetooth_answer(&mut gone, true).steps_for_user.len(), 1);
+        assert_eq!(crate::ui::bluetooth_answer(&mut gone, true, &json!({"bluetooth": "on"})).steps_for_user.len(), 1);
 
         // Not in the ui group: the rules' step and no "macOS doesn't let apps" lock line.
         let mut m = bt_mac(false);

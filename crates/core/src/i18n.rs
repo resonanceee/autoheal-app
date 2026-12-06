@@ -1,5 +1,6 @@
 //! Localization. Engine, agent and service make every user-facing text in English (the base language) and saved
-//! reports stay English; the service renders what it sends in the asker's locale on the way out (`localize`). So
+//! reports stay English; the service renders what it sends in the asker's locale on the way out (`localize`; an
+//! Ask Autoheal answer in the language it was written in, `answer_locale`). So
 //! history reads in the user's current language, and probes and fixes never deal with locales.
 //!
 //! One folder per language, `locales/<locale>/`, embedded by build.rs (a new language is only new files):
@@ -377,6 +378,13 @@ pub fn locales() -> Vec<&'static str> {
 pub fn locale(tag: &str) -> &'static str {
     let primary = tag.split(['-', '_', '.', '@']).next().unwrap_or("").to_ascii_lowercase();
     locales().into_iter().find(|l| *l == primary).unwrap_or(BASE)
+}
+
+/// The locale an answer goes out in (issue #29): the language it was written in (`language`, the agent's
+/// `Outcome::language`: en, it... or `other`) when Autoheal has texts for it, else the app's (`app`). One language per answer:
+/// its checks, rule texts and buttons follow the model's reply, never the app's language next to it.
+pub fn answer_locale(language: &str, app: &'static str) -> &'static str {
+    locales().into_iter().find(|l| *l == language).unwrap_or(app)
 }
 
 /// The language's English name ("Italian"), for telling the AI which language to write in.

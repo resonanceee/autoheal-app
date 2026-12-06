@@ -4,7 +4,7 @@
   import { fade, slide } from "svelte/transition";
   import * as api from "$lib/api";
   import { save, shortWhen } from "$lib/report";
-  import { catText, lang, languages, osName, setLang, t, type Lang } from "$lib/strings.svelte";
+  import { answerStrings, catText, lang, languages, osName, setLang, t, type Lang } from "$lib/strings.svelte";
   import { look, looks, setLook, type Look } from "$lib/theme.svelte";
   import { iconFor } from "$lib/icons";
   import { newer } from "$lib/version";
@@ -12,6 +12,7 @@
   import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
   import { needsGuide } from "$lib/a11yguide";
   import { forGood, goesOn } from "$lib/flagrow";
+  import { fileName } from "$lib/savedfile";
   import A11yGuide from "$lib/A11yGuide.svelte";
   import FdaGuide from "$lib/FdaGuide.svelte";
   import { Run, checkRows, pastLine, pastOutcome, pastState, printerChoices, shortLine, stepRows } from "$lib/run.svelte";
@@ -26,7 +27,8 @@
   import Tour from "$lib/Tour.svelte";
   import Logo from "$lib/Logo.svelte";
   import HelperSetup from "$lib/HelperSetup.svelte";
-  import CodeDialog from "$lib/CodeDialog.svelte";
+  import SignIn from "$lib/SignIn.svelte";
+  import SignInDialog from "$lib/SignInDialog.svelte";
   import Recover from "$lib/Recover.svelte";
   import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
   import { demoRecover } from "$lib/demo-content";
@@ -57,9 +59,12 @@
   let why = $state("");
   /** The service's own sentence for "limit_reached" (when the questions reset), already in the user's language. */
   let note = $state("");
-  // Beta: Ask Autoheal needs an invite code; the chat then shows only the code form (never with an own OpenRouter key).
-  const invite = $derived(why === "invite_required" || why === "code_disabled");
-  const assistant = $derived(!demo && (!linux || online || invite));
+  // Ask Autoheal needs signing in (older services: an invite code); the chat then shows only sign-in (never with an own
+  // OpenRouter key).
+  const needsSignIn = $derived(why === "sign_in_required" || why === "invite_required" || why === "code_disabled");
+  const assistant = $derived(!demo && (!linux || online || needsSignIn));
+  /** The signed-in account; null: none; undefined: the service doesn't say (older, or not reachable): no Account rows. */
+  let account = $state<api.Account | null | undefined>(undefined);
   // The service's state as Settings shows it: "Running" only after it answered `status`.
   let helper = $state<"checking" | "pipe" | "mock" | "none">("checking");
   // The service's per-user preferences; null when it keeps none (older service, or not reachable).
@@ -125,7 +130,7 @@
    *  (Bluetooth on, an app's microphone or camera), with its Yes/No first as always. */
   async function fixFlag(f: api.Flag) {
     const run = await start({ category: f.category }, false);
-    if (run && goesOn(run.result, assistant && (online || invite))) assist(run);
+    if (run && goesOn(run.result, assistant && (online || needsSignIn))) assist(run);
   }
   let text = $state("");
   let fixRun = $state<Run | null>(null);
@@ -439,7 +444,12 @@
     try {
       localStorage.setItem(TELL_KEY, "1");
     } catch {} // private mode: the hint just shows again next time
+    if (!online && needsSignIn) {
+      signInAsk = { then: () => stillBroken(run, fromChat) };
+      return;
+    }
     if (!online) {
+      run.saved = ""; // the reveal button goes with the save note only
       run.note = note || (why === "not_set_up" ? t.stillNotSetUp : t.stillOffline);
       return;
     }
@@ -450,10 +460,10 @@
     start({ category: "freeform", text: run.params.text, escalate: true, run_id: r.run_id, conversation_id: convo }, true, t.chatStill);
   }
 
-  /** The invite code popup while open; `then`: what goes on once the code worked. */
-  let codeAsk = $state<{ then: () => void } | null>(null);
+  /** The sign-in popup while open; `then`: what goes on once signed in. */
+  let signInAsk = $state<{ then: () => void } | null>(null);
   /** "Let Autoheal do it" on a check's result (`assist`): Ask Autoheal starts from that result with its own one-line
-   *  offer, no typing. Without an invite code the code popup comes first, and a code that works goes straight on. */
+   *  offer, no typing. Not signed in: the sign-in popup comes first, and signing in goes straight on. */
   function assist(run: Run) {
     const go = () => {
       const r = run.result!;
@@ -461,12 +471,12 @@
       turns.push({ prior: r });
       start({ category: "freeform", text: t.assistDo, assist: true, run_id: r.run_id, conversation_id: convo }, true, t.assistDo);
     };
-    if (invite) codeAsk = { then: go };
+    if (needsSignIn) signInAsk = { then: go };
     else go();
   }
-  function codeDone(ok: boolean) {
-    const then = codeAsk?.then;
-    codeAsk = null;
+  function signInDone(ok: boolean) {
+    const then = signInAsk?.then;
+    signInAsk = null;
     if (ok) then?.();
     else focusHeading();
   }
@@ -490,7 +500,7 @@
   async function saveRun(run: Run) {
     try {
       run.saved = await save(run.result!);
-      run.note = t.saved;
+      run.note = t.savedTo(fileName(run.saved));
     } catch {
       run.saved = "";
       run.note = t.saveFailed;
@@ -508,6 +518,7 @@
       refreshRecent();
     } catch {
       run.undo = "idle";
+      run.saved = "";
       run.note = t.undoFailed;
     }
   }
@@ -516,6 +527,7 @@
     try {
       await api.restart();
     } catch {
+      run.saved = "";
       run.note = t.restartFailed;
     }
   }
@@ -538,6 +550,7 @@
       testBuild = !!st.test_build;
       why = st.assistant && st.assistant !== "ready" ? st.assistant : "";
       note = st.limit?.summary ?? "";
+      account = st.account;
       // Prefs (the rows' × and the brightness switch) come from the service too: not there yet when the window opened
       // before it (the macOS app sets its helper up after starting, a login item can start before the service).
       if (!prefs) loadPrefs();
@@ -563,6 +576,7 @@
       online = st.online;
       why = st.assistant && st.assistant !== "ready" ? st.assistant : "";
       note = st.limit?.summary ?? "";
+      account = st.account;
     } catch {
       online = false;
     }
@@ -573,7 +587,9 @@
   async function checkHelper() {
     helper = "checking";
     try {
-      online = (await api.status()).online;
+      const st = await api.status();
+      online = st.online;
+      account = st.account;
       helper = api.isMock() ? "mock" : "pipe";
       loadPrefs();
     } catch {
@@ -592,12 +608,33 @@
     document.querySelector<HTMLElement>(".cats .cat.flagged")?.focus();
   }
 
-  /** Beta: binds this computer to an invite code. "" when it worked (status then says the assistant is ready), else the error. */
-  async function redeem(code: string) {
-    const r = await api.redeem(code).catch(() => ({ error: "unreachable" }));
-    if (r.error) return r.error;
+  // Settings' Account rows: Sign out, Delete account (asked first: it can't be undone).
+  let accountBusy = $state(false);
+  let deleting = $state<"" | "ask" | "failed">("");
+  const resetsOn = $derived(account ? new Intl.DateTimeFormat(t.locale, { day: "numeric", month: "short" }).format(new Date(account.resets + "T00:00")) : "");
+  async function accountDone() {
     await refreshStatus();
-    return "";
+    await tick();
+    document.querySelector<HTMLElement>(".account .primary")?.focus();
+  }
+  async function signOut() {
+    accountBusy = true;
+    await api.signOut().catch(console.error);
+    accountBusy = false;
+    await accountDone();
+  }
+  async function deleteAccount() {
+    accountBusy = true;
+    const r = await api.deleteAccount().catch(() => ({ error: "unreachable" }));
+    accountBusy = false;
+    if (r.error) return void (deleting = "failed");
+    deleting = "";
+    await accountDone();
+  }
+  async function askDelete(ask: boolean) {
+    deleting = ask ? "ask" : "";
+    await tick();
+    document.querySelector<HTMLElement>(ask ? ".confirm .btn" : ".delete .btn")?.focus();
   }
 
   function closeTour() {
@@ -690,7 +727,7 @@
   {#if !demo && (r.details || r.findings.length)}<button class="link to-details" onclick={() => showDetails(r)}>{t.details}</button>{/if}
 {/snippet}
 
-<div class="app" class:demo inert={tour || required || !!a11y || !!codeAsk}>
+<div class="app" class:demo inert={tour || required || !!a11y || !!signInAsk}>
   <!-- macOS overlay title bar: the traffic lights sit here; the strip drags the window. -->
   <div class="chrome" data-tauri-drag-region><span class="title" data-tauri-drag-region><Logo size={19} />{t.appName}</span></div>
 
@@ -743,7 +780,8 @@
           {@const fix = scanFixable(scan).length}
           <div class="banner {found ? 'calm' : 'ok'}" role="status" transition:slide={motion}>
             <Lamp tone={found ? "ask" : "ok"} size={30} />
-            <p>{t.firstScan(found)}{#if fix} {t.fixThem(fix, found)}{/if}</p>
+            <!-- The space as an expression: Svelte trims whitespace at the start of an {#if} block ("2 things.Fix them?"). -->
+            <p>{t.firstScan(found)}{#if fix}{" "}{t.fixThem(fix, found)}{/if}</p>
             {#if fix}
               <button class="btn primary" onclick={() => fixScan(true)}>{t.yes}</button>
               <button class="btn" onclick={() => fixScan(false)}>{t.no}</button>
@@ -846,7 +884,7 @@
       <!-- Ends with steps only the user can do (no question): what's wrong in one line first, then the steps. -->
       {@const userSteps = r?.status === "needs_user" && !r.needs_user && !run.calm}
       <!-- Steps Ask Autoheal does itself here (`assist`): its one line and button first, the steps stay as the other way. -->
-      {@const assistable = userSteps && !!r?.assist && assistant && (online || invite)}
+      {@const assistable = userSteps && !!r?.assist && assistant && (online || needsSignIn)}
       <!-- A fix Autoheal offers shows only its one-line question; the why and the checks are behind Details. -->
       {@const offer = r?.status === "needs_user" && !!r.needs_user?.kind.startsWith("confirm_") && !run.calm}
       <!-- Healthy with tips: the short line is the heading (a longer answer goes under the usual one), the tips fold under it.
@@ -860,6 +898,7 @@
             <Lamp tone={run.tone} />
             <h1 tabindex="-1">
               {#if run.error}{t.errorTitle}
+              {:else if !r && Object.values(run.params.answer ?? {}).includes("no")}{t.declinedTitle}
               {:else if !r}{catText(run.category).working}…
               {:else if run.undo === "done"}{t.undoneTitle}
               {:else if run.calm}{t.declinedTitle}
@@ -960,7 +999,7 @@
               {/if}
               {#if r.status === "healthy" && !tips}<p class="hint">{t.healthyHint}</p>{/if}
             {/if}
-            {#if run.note && run.undo !== "done"}<p class="note" role="status">{run.note}{#if run.saved && run.note === t.saved} <button class="btn" onclick={() => api.revealFile(run.saved).catch(console.error)}>{t.showInFolder}</button>{/if}</p>{/if}
+            {#if run.note && run.undo !== "done"}<p class="note" role="status">{run.note}{#if run.saved} <button class="btn" onclick={() => api.revealFile(run.saved).catch(console.error)}>{t.showIn(osName)}</button>{/if}</p>{/if}
           </div>
         </div>
       </div>
@@ -996,11 +1035,8 @@
         {why}
         {note}
         busy={!!active}
-        onredeem={async (code) => {
-          const err = await redeem(code);
-          if (!err) await tick().then(() => document.getElementById("reply")?.focus());
-          return err;
-        }}
+        signedIn={!!account}
+        onsignedin={refreshStatus}
         onnew={() => { clearChat(); document.getElementById("reply")?.focus(); }}
         onsend={(s) => (active ? queued.push({ id: ++queueNo, text: s }) : ask(s, false))}
         onunqueue={(id) => (queued = queued.filter((q) => q.id !== id))}
@@ -1010,7 +1046,12 @@
         onsave={saveRun}
         onrestart={restart}
         onretry={(run) => { const { answer: _, ...again } = run.params; start(again, true); }}
-        onworks={() => { api.chatClick(convo, "done"); turns.push({ me: t.chatWorks }, { ai: t.chatGlad }); }}
+        onworks={() => {
+          api.chatClick(convo, "done");
+          // In the language of the answer it replies to (issue #29).
+          const s = answerStrings((turns.findLast((x) => "run" in x) as { run: { result: api.Result | null } } | undefined)?.run.result);
+          turns.push({ me: s.chatWorks }, { ai: s.chatGlad });
+        }}
         onstill={(run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
         onlist={() => go("fix")}
         ondetails={demo ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
@@ -1024,6 +1065,34 @@
     {:else}
       <div class="scroll">
         <h1 tabindex="-1">{t.settingsTitle}</h1>
+        {#if assistant && (account !== undefined || needsSignIn)}
+          <dl class="group settings account">
+            {#if account}
+              <div><dt>{t.account.label}</dt><dd class="license">{account.email}<button class="btn" onclick={signOut} disabled={accountBusy}>{t.account.signOut}</button></dd></div>
+              <div>
+                <dt>{t.account.plan}</dt>
+                <dd class="license">{t.account.plans[account.plan] ?? account.plan}<button class="btn" disabled={!account.upgrade_url} onclick={() => api.openAccountPage(account!.upgrade_url!).catch(console.error)}>{t.account.upgrade}</button></dd>
+              </div>
+              <div><dt>{t.chatTitle}</dt><dd>{t.account.usage(account.used, account.limit, resetsOn)}</dd></div>
+              {#if deleting}
+                <div class="confirm">
+                  <dt>{t.account.delete}</dt>
+                  <dd>
+                    <p role="alert">{deleting === "failed" ? t.account.deleteFailed : t.account.deleteWarn}</p>
+                    <span class="yesno">
+                      <button class="btn" onclick={() => askDelete(false)} disabled={accountBusy}>{t.cancel}</button>
+                      <button class="btn danger" onclick={deleteAccount} disabled={accountBusy}>{deleting === "failed" ? t.tryAgain : t.account.deleteYes}</button>
+                    </span>
+                  </dd>
+                </div>
+              {:else}
+                <div class="delete"><dt>{t.account.delete}</dt><dd><button class="btn" onclick={() => askDelete(true)}>{t.account.deleteButton}</button></dd></div>
+              {/if}
+            {:else}
+              <div><dt>{t.account.label}</dt><dd><SignIn ondone={accountDone} /></dd></div>
+            {/if}
+          </dl>
+        {/if}
         <dl class="group settings">
           <div><dt>{t.settingsHelper}</dt><dd>{t.helperState[helper]}</dd></div>
           {#if assistant}<div><dt>{t.settingsInternet}</dt><dd>{t.internetState(online)}</dd></div>{/if}
@@ -1129,11 +1198,11 @@
       <button class="link" onclick={() => api.openDownload(release?.url ?? api.DOWNLOAD)}>{t.download}</button>
     {/if}
   </div>
-{:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} invite={invite ? why : ""} onredeem={redeem} onclose={closeTour} />{/if}
+{:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} signIn={needsSignIn} onsignedin={refreshStatus} onclose={closeTour} />{/if}
 <HelperSetup onchange={refreshStatus} />
 {#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
 {#if fdaFor}<FdaGuide check={fdaCheck} onlater={fdaLater} />{/if}
-{#if codeAsk}<CodeDialog {why} onredeem={redeem} ondone={codeDone} />{/if}
+{#if signInAsk}<SignInDialog other={!!account && why === "code_disabled"} onsignedin={refreshStatus} ondone={signInDone} />{/if}
 {#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
 
 <style>
@@ -1231,6 +1300,10 @@
   .x :global(.ic) { width: 16px; height: 16px; }
   .cat:hover:not(:disabled) { background: var(--row-hover); }
   .cat:active:not(:disabled) { background: var(--row-press); color: var(--w-sub); }
+  /* A flagged row is its button plus Fix / keep-it under it: the fill covers the whole row, not its top half (#30). */
+  .line:has(.acts) .cat:hover:not(:disabled), .line:has(.acts) .cat:active:not(:disabled) { background: none; }
+  .line:has(.acts):has(.cat:not(:disabled)):hover { background: var(--row-hover); }
+  .line:has(.acts):has(.cat:active:not(:disabled)) { background: var(--row-press); }
   .cat:focus-visible { outline-offset: -3px; border-radius: var(--r); } /* .group clips rings drawn outside */
   .cat:disabled { opacity: 0.55; cursor: not-allowed; }
   .what { flex: 1; display: grid; min-width: 0; }
@@ -1305,6 +1378,15 @@
   .settings label { cursor: pointer; }
   .dismissed div { align-items: center; }
   .license .btn { margin-left: 10px; }
+  .account > div:not(.confirm) { align-items: center; }
+  .settings .confirm { flex-direction: column; gap: 10px; }
+  .confirm dd { display: grid; gap: 10px; text-align: left; color: var(--w-fg); }
+  .confirm p { margin: 0; }
+  .confirm .yesno { display: flex; gap: 8px; flex-wrap: wrap; }
+  /* Signing in from Settings: the button and the waiting line sit at the row's end like every value. */
+  .account dd :global(.signin) { justify-items: end; }
+  .account dd :global(.signin .row) { justify-content: flex-end; }
+  .btn.danger { background: var(--bad); color: var(--surface); border-color: transparent; }
   .notices { max-height: 50vh; overflow: auto; margin: 12px 0 0; padding: 13px 16px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .settings select { min-height: 36px; padding: 0 10px; border-radius: 8px; background: var(--glass); border: 1px solid var(--hair); }
   /* A Windows-style toggle: native checkbox (keyboard, screen readers), drawn as a pill. */

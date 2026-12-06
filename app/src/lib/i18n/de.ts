@@ -54,7 +54,8 @@ export const de: Strings = {
   workingDoneList: "Bereits geprüft",
 
   saveReport: "Bericht speichern",
-  saved: "Bericht gespeichert",
+  savedTo: (file: string) => `In Downloads gespeichert: ${file}`,
+  showIn: (os: string) => (os === "macOS" ? "Im Finder zeigen" : os === "Windows" ? "Im Explorer zeigen" : "In Dateien zeigen"),
   showInFolder: "Im Ordner anzeigen",
   saveFailed: "Der Bericht konnte nicht gespeichert werden. Versuchen Sie es gleich noch einmal.",
 
@@ -168,7 +169,6 @@ export const de: Strings = {
   tour: {
     label: "Willkommen bei Autoheal",
     language: { title: "In welcher Sprache soll Autoheal mit Ihnen sprechen?" },
-    invite: { title: "Ihr Einladungscode" },
     steps: [
       { icon: "check", title: "Autoheal repariert Ihren Computer für Sie", body: "Sagen Sie, was nicht stimmt. Autoheal prüft alles und behebt selbst, was es kann. Eine Änderung gefällt Ihnen nicht? Dann machen Sie sie einfach rückgängig." },
       { icon: "wrench", title: "Wählen Sie, was nicht geht", body: (n: number) => `Klicken Sie auf ein Problem in der Liste. Mit der Tastatur geht es auch: ${n === 1 ? "Taste 1 wählt es aus" : `die Tasten 1 bis ${n} wählen eine Zeile`}, Tab springt weiter, Enter bestätigt.` },
@@ -339,7 +339,8 @@ export const de: Strings = {
   bgFixedBanner: (summary: string) => `Während Sie weg waren, hat Autoheal etwas behoben: ${summary}`,
   firstScan: (n: number): string =>
     n ? p(n, { one: "Autoheal hat Ihren Computer geprüft und 1 Auffälligkeit gefunden.", other: "Autoheal hat Ihren Computer geprüft und # Auffälligkeiten gefunden." }) : "Autoheal hat Ihren Computer geprüft. Alles sieht gut aus.",
-  fixThem: (fix: number, n: number): string => (fix === n ? "Soll Autoheal das beheben?" : p(fix, { other: "Soll Autoheal # davon beheben?" })),
+  fixThem: (fix: number, n: number): string =>
+    fix === n ? (fix === 1 ? "Soll Autoheal das beheben?" : "Soll Autoheal sie nacheinander beheben?") : p(fix, { other: "Soll Autoheal # davon beheben? Der Rest ist vielleicht Ihre eigene Wahl." }),
   dismiss: "Schließen",
   updateAvailable: "Update verfügbar",
   updateRequired: "Update erforderlich",
@@ -347,8 +348,27 @@ export const de: Strings = {
   updating: "Wird aktualisiert…",
   updateFailed: "Das Update hat nicht geklappt.",
   download: "Herunterladen",
-  inviteTitle: "Geben Sie Ihren Einladungscode ein",
-  inviteError: { empty: "Geben Sie zuerst Ihren Einladungscode ein.", invalid_code: "Unbekannter Code.", code_disabled: "Dieser Code gilt nicht mehr.", code_full: "Dieser Code ist aufgebraucht.", unreachable: "Autoheal ist gerade nicht erreichbar." },
+  account: {
+    label: "Konto",
+    title: "Melden Sie sich an, um Autoheal zu fragen",
+    signIn: "Anmelden",
+    waiting: "Schließen Sie die Anmeldung in Ihrem Browser ab.",
+    openAgain: "Seite erneut öffnen",
+    expired: "Der Anmeldelink ist abgelaufen.",
+    unreachable: "Autoheal ist gerade nicht erreichbar.",
+    codeDisabled: "Der Einladungscode dieses Kontos gilt nicht mehr.",
+    other: "Mit einem anderen Konto anmelden",
+    plan: "Tarif",
+    plans: { free: "Kostenlos" },
+    upgrade: "Upgrade",
+    usage: (used: number, limit: number, resets: string): string => `${used} von ${p(limit, { one: "1 Frage", other: "# Fragen" })} in diesem Monat, zurückgesetzt am ${resets}`,
+    signOut: "Abmelden",
+    delete: "Konto löschen",
+    deleteButton: "Löschen",
+    deleteWarn: "Damit werden Ihr Konto und Ihre E-Mail-Adresse gelöscht, und Sie werden überall abgemeldet. Das lässt sich nicht rückgängig machen.",
+    deleteYes: "Endgültig löschen",
+    deleteFailed: "Das Konto konnte nicht gelöscht werden. Versuchen Sie es später erneut.",
+  },
   assistNote: "Autoheal kann das für Sie erledigen.",
   assistDo: "Autoheal machen lassen",
   flagFix: "Beheben",

@@ -1239,7 +1239,7 @@
        "id": "audio.mic",
        "layer": "local",
        "ok": true,
-       "summary": "The microphone works and is not muted."
+       "summary": "The microphone is on."
       }
      ],
      "actions": []

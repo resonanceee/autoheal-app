@@ -1,7 +1,7 @@
 // Fake engine for demos and UI work. Pick a scenario with ?scenario=<name> (and ?offline, ?stepMs=),
 // VITE_AUTOHEAL_SCENARIO / VITE_AUTOHEAL_OFFLINE=1, or the dev panel at the bottom of the window.
 // Every scenario has content for every category; confirm_* scenarios are Slow-computer questions.
-import type { Action, Finding, Flag, Found, Known, NeedsUser, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, Status } from "./api";
+import type { Account, Action, Finding, Flag, Found, Known, NeedsUser, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, ServiceStatus, Status } from "./api";
 import { lang } from "./strings.svelte";
 import { demoRecover } from "./demo-content";
 
@@ -51,19 +51,25 @@ export const scenarios = [
   // switched off, so the other one is offered straight away. Answered: that printer is made the default (fixed).
   "printer_choose", "printer_off",
   // macOS Bluetooth switched off, in the ui group: the result's steps with "Let Autoheal do it" (`assist`), which opens
-  // Ask Autoheal on "Bluetooth is switched off. Switch it on?"; Yes switches it on. With `?offline&assistant=invite_required`
-  // the invite code popup comes first.
+  // Ask Autoheal on "Bluetooth is switched off. Switch it on?"; Yes switches it on. With `?assistant=sign_in_required`
+  // the sign-in popup comes first.
   "bt_off",
 ] as const;
 export type Scenario = (typeof scenarios)[number];
 
 const q = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+const ada = { email: "ada@example.com", plan: "free" as const, used: 12, limit: 50, resets: "2027-01-06" };
 export const settings = {
   scenario: (q.get("scenario") ?? import.meta.env.VITE_AUTOHEAL_SCENARIO ?? "fixed") as Scenario,
-  online: !(q.has("offline") || import.meta.env.VITE_AUTOHEAL_OFFLINE === "1"),
+  /** `?assistant=…` other than "ready" also means it can't run. */
+  online: !(q.has("offline") || import.meta.env.VITE_AUTOHEAL_OFFLINE === "1" || (q.has("assistant") && q.get("assistant") !== "ready")),
   stepMs: Number(q.get("stepMs") ?? 900),
-  /** `?assistant=not_set_up|offline`: why the assistant can't run, as the service says it (with `?offline`). */
+  /** `?assistant=not_set_up|offline|limit_reached|sign_in_required|code_disabled`: why the assistant can't run, as the
+   *  service says it. */
   assistant: q.get("assistant") ?? undefined,
+  /** `?account`: signed in as Ada (Settings shows the account); with `?assistant=code_disabled`, her invite code no
+   *  longer works. Signing in (`?signin=expired`: the link expires instead) makes the assistant ready. */
+  account: q.has("account") ? ada : (null as Account | null),
   /** Website demo (lib/Demo.svelte): resolves when it may go on (paused while the visitor looks). */
   gate: undefined as (() => Promise<void>) | undefined,
 };
@@ -605,7 +611,7 @@ export const setEmitter = (fn: typeof emit) => (emit = fn);
 // `?categories=internet,slow`: a service that reports its supported categories (left out: an older service).
 const categories = q.get("categories")?.split(",");
 
-export async function status(): Promise<{ online: boolean; flagged: Flag[]; categories?: string[] }> {
+export async function status(): Promise<ServiceStatus> {
   if (settings.scenario === "service_down") throw new Error("mock: service not reachable");
   if (flagsFor !== settings.scenario) {
     flagsFor = settings.scenario;
@@ -622,17 +628,28 @@ export async function status(): Promise<{ online: boolean; flagged: Flag[]; cate
   // The website demo shows only the rows it has a scripted fix for (lib/Demo.svelte fills them before the first call).
   const cats = demo ? [...scripted.keys()] : categories;
   const assistant = settings.assistant;
-  return { online: settings.online, flagged: flags.filter(shown), ...(cats && { categories: cats }), ...(assistant && { assistant }) };
+  return { online: settings.online, flagged: flags.filter(shown), ...(cats && { categories: cats }), ...(assistant && { assistant }), account: settings.account };
 }
 
-/** Beta: a code redeems (any but an empty one), and then the assistant is ready. */
-export async function redeem(code: string): Promise<{ ok?: boolean; error?: string }> {
-  if (!code.trim()) return { error: "invalid_code" };
-  await wait(400);
-  settings.online = true;
-  settings.assistant = undefined;
+let polls = 0;
+export async function signIn() {
+  await wait(300);
+  polls = 0;
+  return { flow: "mock", url: "https://api.autoheal.app/signin?flow=mock" };
+}
+/** Pending twice, then done (or expired with `?signin=expired`). */
+export async function signInPoll(): Promise<{ status: "pending" | "done" | "expired" }> {
+  if (++polls <= 2) return { status: "pending" };
+  if (q.get("signin") === "expired") return { status: "expired" };
+  Object.assign(settings, { account: { ...ada }, assistant: undefined, online: true });
+  return { status: "done" };
+}
+export async function signOut(): Promise<{ ok: true }> {
+  await wait(300);
+  Object.assign(settings, { account: null, assistant: "sign_in_required", online: false });
   return { ok: true };
 }
+export const deleteAccount = signOut;
 
 const mockPrefs: Prefs = { auto_brightness: false, dismissed: [], share_chats: true, warn_bluetooth: false };
 /** The service's per-user preferences (in memory here). */

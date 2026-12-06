@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "autoheal-agent",
  "autoheal-core",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-a11y"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "icu_normalizer",
  "libc",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-agent"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "autoheal-a11y",
  "autoheal-core",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "intl_pluralrules",
  "libc",

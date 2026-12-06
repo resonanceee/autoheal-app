@@ -9,10 +9,10 @@ way `lab/lab.ps1` does on the Windows laptop. Rules: `rules/linux/internet.toml`
   (`/etc/resolv.conf` is the 127.0.0.53 stub). iptables 1.8.7 **legacy** (Docker), nftables 1.0.2.
 - WiFi `wlP1p1s0` (Realtek RTL8822CE on PCIe, module `rtl8822ce`), profile `GuestWiFi` (an **open** network, no
   password, locked to `wlP1p1s0`), default route metric 600. Five other SSIDs are in range (OfficeWiFi, ...).
-- Wired `eno1` 192.168.2.60/24, profile `Wired connection 1` (manual, gateway 192.168.2.50 = the jumphost, metric 20100).
+- Wired `eno1` 192.168.1.60/24, profile `Wired connection 1` (manual, gateway 192.168.1.50 = the jumphost, metric 20100).
   It has no internet of its own: the jumphost does not route for it.
 - SSH: Mac -> jumphost (Tailscale) -> lab-linux over eno1. Phase 2 (eno1 faults) uses the Jetson's own Tailscale address
-  instead (`ssh -o ProxyJump=none -o HostName=100.64.0.10 -o HostKeyAlias=192.168.2.60 lab-linux`: the alias checks the
+  instead (`ssh -o ProxyJump=none -o HostName=100.64.0.10 -o HostKeyAlias=192.168.1.60 lab-linux`: the alias checks the
   host key already trusted for the LAN address), which rides WiFi.
 - The jump host is only a jump host: nothing on it is changed. Docker (open-webui),
   `l4tbr0`, `usb0/1`, `can0/1` and `tailscale0` are never touched.
@@ -49,7 +49,7 @@ Engine binary: cross-built on the Mac (`aarch64-unknown-linux-musl`, static, rus
 - **check** (WiFi): healthy = `GET http://www.msftconnecttest.com/connecttest.txt` returns "Microsoft Connect Test"
   with curl bound to `wlP1p1s0`; the name comes from `/etc/hosts` first, else `resolvectl query -4 -i wlP1p1s0
   --cache=no` (the WiFi link's own DNS servers only); the proxy is the one a new login gets from `/etc/environment`.
-  **check eth**: eno1 has the snapshot address and the LAN gateway 192.168.2.50 answers ping from eno1.
+  **check eth**: eno1 has the snapshot address and the LAN gateway 192.168.1.50 answers ping from eno1.
 
 ## Phase 1: WiFi faults (`--iface wlP1p1s0`)
 
@@ -120,7 +120,7 @@ Dropped:
 
 SSH moves to the Jetson's own Tailscale address (rides WiFi; WiFi, its profile, `tailscale0` and WiFi DNS/routes
 are then untouchable), checked before the first eno1 inject. eno1 has no internet of its own, so for `--iface eno1`
-"healthy" in the lab means the snapshot address plus the jumphost (192.168.2.50) answering ping from eno1; the engine's
+"healthy" in the lab means the snapshot address plus the jumphost (192.168.1.50) answering ping from eno1; the engine's
 own last word on eno1 is always "internet unreachable" (its default route via the jumphost leads nowhere).
 
 | fault | injection |
@@ -131,7 +131,7 @@ own last word on eno1 is always "internet unreachable" (its default route via th
 | eth_disconnected | `nmcli device disconnect eno1` |
 | eth_profile_missing | `nmcli connection delete` of `Wired connection 1` |
 | eth_static_ip_bad | `ipv4.addresses 192.168.77.60/24`, `ipv4.gateway 192.168.77.50` + `connection up` |
-| eth_gateway_wrong | `ipv4.gateway 192.168.2.254` (nobody there) + `connection up` |
+| eth_gateway_wrong | `ipv4.gateway 192.168.1.254` (nobody there) + `connection up` |
 | eth_dhcp_no_server | fixed setup switched to `ipv4.method auto` on a LAN without a DHCP server |
 | eth_nft_drop | table `inet ahlab`, output hook, `oifname "eno1" drop` |
 

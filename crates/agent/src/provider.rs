@@ -148,6 +148,19 @@ pub const UPDATE_REQUIRED: &str = "update_required";
 /// Beta: the proxy serves Ask Autoheal only to a device with an active invite code (403, or `invite` in `/v1/usage`).
 pub const INVITE_REQUIRED: &str = "invite_required";
 pub const CODE_DISABLED: &str = "code_disabled";
+/** Accounts: this app must sign in to ask (`invite` in `/v1/usage`, or 403). */
+pub const SIGN_IN_REQUIRED: &str = "sign_in_required";
+/// The proxy no longer knows this session (signed out elsewhere, expired, account deleted): the app forgets it.
+pub const SIGNED_OUT: &str = "signed_out";
+
+/// The signed-in account's session token, next to the device pass (same folder, same protection). Sent in place of the
+/// pass when there; the proxy may hand out a rotated one in `/v1/usage`.
+fn session_file() -> std::path::PathBuf {
+    autoheal_core::data_dir().join("account-session.env")
+}
+fn read_env(path: &std::path::Path, key: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok().and_then(|t| env_value(&t, key))
+}
 
 /// Autoheal's hosted proxy (a separate program, not in this repository). Registers once for an anonymous device pass, kept in
 /// `<data_dir>/device-pass.env` (the service's data dir: SYSTEM or root only, like the key file; the `.env` name also
@@ -165,14 +178,32 @@ pub struct Hosted {
 impl Hosted {
     /// Reads this device's usage, registering first when it has no pass yet (or the proxy no longer knows it).
     pub fn connect(base: &str) -> Result<Self, String> {
-        Self::open(base, &autoheal_core::data_dir().join("device-pass.env"))
+        Self::open(base, &autoheal_core::data_dir().join("device-pass.env"), &session_file())
     }
 
-    fn open(base: &str, path: &std::path::Path) -> Result<Self, String> {
+    /// Signed in (`session` holds a token): that session, rotated when the proxy says so; one the proxy no longer knows
+    /// is forgotten and the device pass is used again.
+    fn open(base: &str, path: &std::path::Path, session: &std::path::Path) -> Result<Self, String> {
         let http = ureq::Agent::config_builder().timeout_global(Some(CALL_TIMEOUT)).http_status_as_error(false).build().into();
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let mut h = Hosted { base: base.trim_end_matches('/').into(), pass: String::new(), question: format!("{nanos:x}-{:x}", std::process::id()), http, usage: Value::Null };
-        if let Some(p) = std::fs::read_to_string(path).ok().and_then(|t| env_value(&t, "AUTOHEAL_DEVICE_PASS")) {
+        if let Some(s) = read_env(session, "AUTOHEAL_SESSION") {
+            h.pass = s;
+            match h.call("GET", "/v1/usage", None) {
+                Err(e) if e == SIGNED_OUT => {
+                    let _ = std::fs::remove_file(session);
+                }
+                r => {
+                    h.usage = r?;
+                    if let Some(new) = h.usage["session"].as_str().filter(|t| !t.is_empty()) {
+                        save_env(session, "AUTOHEAL_SESSION", new)?;
+                        h.pass = new.into();
+                    }
+                    return Ok(h);
+                }
+            }
+        }
+        if let Some(p) = read_env(path, "AUTOHEAL_DEVICE_PASS") {
             h.pass = p;
             match h.call("GET", "/v1/usage", None) {
                 Err(e) if e == "bad_pass" => {}
@@ -184,7 +215,7 @@ impl Hosted {
         }
         let reg = h.call("POST", "/v1/register", Some(&serde_json::json!({})))?;
         h.pass = reg["pass"].as_str().filter(|p| !p.is_empty()).ok_or("no pass in the register answer")?.into();
-        save_pass(path, &h.pass)?;
+        save_env(path, "AUTOHEAL_DEVICE_PASS", &h.pass)?;
         h.usage = h.call("GET", "/v1/usage", None)?;
         Ok(h)
     }
@@ -195,9 +226,22 @@ impl Hosted {
         (used >= limit).then(|| (limit, self.usage["resets"].as_str().unwrap_or("").into()))
     }
 
-    /// `INVITE_REQUIRED` or `CODE_DISABLED` while this device can't ask (beta invite codes), else None.
+    /// `SIGN_IN_REQUIRED`, `INVITE_REQUIRED` or `CODE_DISABLED` while this device can't ask, else None.
     pub fn invite_blocked(&self) -> Option<&'static str> {
-        [INVITE_REQUIRED, CODE_DISABLED].into_iter().find(|c| self.usage["invite"] == *c)
+        [SIGN_IN_REQUIRED, INVITE_REQUIRED, CODE_DISABLED].into_iter().find(|c| self.usage["invite"] == *c)
+    }
+
+    /// The signed-in account for the GUI: `{email, plan, used, limit, resets, upgrade_url?}`, or Null when not signed in.
+    pub fn account(&self) -> Value {
+        let u = &self.usage;
+        if !u["account"].is_object() {
+            return Value::Null;
+        }
+        let mut a = serde_json::json!({"email": u["account"]["email"], "plan": u["account"]["plan"], "used": u["used"], "limit": u["limit"], "resets": u["resets"]});
+        if let Some(url) = u["upgrade_url"].as_str() {
+            a["upgrade_url"] = url.into();
+        }
+        a
     }
 
     /// The proxy serves no questions to this version (the proxy's `MIN_VERSION`).
@@ -257,11 +301,12 @@ impl Hosted {
     }
 }
 
-/// POSTs `body` to the proxy's `path` with this device's saved pass, without registering (beta telemetry). Err: no
-/// pass yet, or the proxy or the network said no.
+/// POSTs `body` to the proxy's `path` with this device's session when signed in, else its saved pass, without
+/// registering (beta telemetry, sign-in). Err: no pass yet, or the proxy or the network said no.
 pub fn post_with_pass(base: &str, path: &str, body: &Value) -> Result<Value, String> {
-    let file = autoheal_core::data_dir().join("device-pass.env");
-    let pass = std::fs::read_to_string(file).ok().and_then(|t| env_value(&t, "AUTOHEAL_DEVICE_PASS")).ok_or("no device pass")?;
+    let pass = read_env(&session_file(), "AUTOHEAL_SESSION")
+        .or_else(|| read_env(&autoheal_core::data_dir().join("device-pass.env"), "AUTOHEAL_DEVICE_PASS"))
+        .ok_or("no device pass")?;
     let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).build().into();
     Hosted { base: base.trim_end_matches('/').into(), pass, question: String::new(), http, usage: Value::Null }.call("POST", path, Some(body))
 }
@@ -278,14 +323,52 @@ impl Provider for Hosted {
     }
 }
 
-fn save_pass(path: &std::path::Path, pass: &str) -> Result<(), String> {
+/// Sign-in: `{flow, url}` to open in the browser (registers a device pass first when there is none).
+pub fn sign_in_start(base: &str, lang: &str) -> Result<Value, String> {
+    let h = Hosted::connect(base)?;
+    h.call("POST", "/v1/auth/start", Some(&serde_json::json!({ "lang": lang })))
+}
+
+/// `{status: "pending"}`, or `{status: "done", account}` with the session saved; Err("expired") when it timed out.
+pub fn sign_in_poll(base: &str, flow: &str) -> Result<Value, String> {
+    let mut v = post_with_pass(base, "/v1/auth/poll", &serde_json::json!({ "flow": flow }))?;
+    if let Some(s) = v.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        save_env(&session_file(), "AUTOHEAL_SESSION", s)?;
+    }
+    if let Some(o) = v.as_object_mut() {
+        o.remove("session"); // stays in the service: the GUI never sees the token
+    }
+    Ok(v)
+}
+
+/// Ends this computer's session (on the proxy when reachable) and forgets it here either way.
+pub fn sign_out(base: &str) {
+    if read_env(&session_file(), "AUTOHEAL_SESSION").is_some() {
+        let _ = post_with_pass(base, "/v1/auth/logout", &serde_json::json!({}));
+    }
+    let _ = std::fs::remove_file(session_file());
+}
+
+/// Deletes the signed-in account on the proxy, then forgets the session. Err: not signed in, or the proxy said no.
+pub fn delete_account(base: &str) -> Result<(), String> {
+    read_env(&session_file(), "AUTOHEAL_SESSION").ok_or(SIGNED_OUT)?;
+    match post_with_pass(base, "/v1/account/delete", &serde_json::json!({})) {
+        Ok(_) => {}
+        Err(e) if e == SIGNED_OUT => {}
+        Err(e) => return Err(e),
+    }
+    let _ = std::fs::remove_file(session_file());
+    Ok(())
+}
+
+fn save_env(path: &std::path::Path, key: &str, value: &str) -> Result<(), String> {
     use std::io::Write;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     let mut f = o.open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    writeln!(f, "AUTOHEAL_DEVICE_PASS={pass}").map_err(|e| format!("{}: {e}", path.display()))
+    writeln!(f, "{key}={value}").map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// UX-test builds only (`baked-key` feature, tools/build-installer.ps1 -BakeKeyFrom): a key compiled into the exe.
@@ -361,7 +444,7 @@ mod tests {
             (200, r#"{"used":50,"limit":50,"resets":"2026-12-01"}"#),
             (429, r#"{"error":"limit_reached","limit":50,"resets":"2026-12-01"}"#),
         ]);
-        let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap();
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
         assert_eq!(h.limit_reached(), None);
         h.chat(&serde_json::json!({"model": "m"})).unwrap();
         h.chat(&serde_json::json!({"model": "m"})).unwrap();
@@ -372,7 +455,7 @@ mod tests {
         assert!(heads[2].contains("Bearer p1"));
         assert_eq!(std::fs::read_to_string(dir.join("device-pass.env")).unwrap(), "AUTOHEAL_DEVICE_PASS=p1\n");
 
-        let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap(); // the saved pass: no second registration
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap(); // the saved pass: no second registration
         assert_eq!(h.limit_reached(), Some((50, "2026-12-01".into())));
         assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), "limit_reached 50 2026-12-01");
         assert!(rx.try_iter().next().unwrap().starts_with("GET /v1/usage"));
@@ -388,7 +471,7 @@ mod tests {
             (200, r#"{"used":0,"limit":50,"resets":"2026-12-01","update_required":true,"invite":"code_disabled","ui_tool":true}"#),
             (426, r#"{"error":"update_required"}"#),
         ]);
-        let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap();
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
         assert!(h.update_required());
         assert_eq!(h.invite_blocked(), Some(CODE_DISABLED));
         assert!(h.ui_tool(), "the A/B flag from /v1/usage");
@@ -408,10 +491,38 @@ mod tests {
             (200, r#"{"pass":"p1","limit":50}"#),
             (200, r#"{"used":0,"limit":50,"resets":"2026-12-01","invite":"invite_required"}"#),
         ]);
-        let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap();
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
         assert_eq!(h.invite_blocked(), Some(INVITE_REQUIRED));
         let heads: Vec<String> = rx.try_iter().collect();
         assert!(heads[0].starts_with("POST /v1/register") && heads[1].starts_with("GET /v1/usage") && heads[1].contains("Bearer p1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Signed in: the session goes in place of the pass, a rotated one is saved, and one the proxy no longer knows is
+    /// forgotten (the pass is used again: never a new registration).
+    #[test]
+    fn a_session_is_used_rotated_and_forgotten_when_signed_out() {
+        let dir = std::env::temp_dir().join(format!("autoheal-hosted-s-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("device-pass.env"), "AUTOHEAL_DEVICE_PASS=p1\n").unwrap();
+        std::fs::write(dir.join("account-session.env"), "AUTOHEAL_SESSION=ahs_old\n").unwrap();
+        let (url, rx) = mock(vec![
+            (200, r#"{"used":12,"limit":50,"resets":"2027-01-06","account":{"email":"ada@example.com","plan":"free"},"session":"ahs_new","upgrade_url":"https://autoheal.app/upgrade/"}"#),
+            (200, r#"{"choices":[]}"#),
+            (401, r#"{"error":"signed_out"}"#),
+            (200, r#"{"used":0,"limit":50,"resets":"2027-01-06","invite":"sign_in_required"}"#),
+        ]);
+        let open = || Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
+        let h = open();
+        assert_eq!(h.account(), serde_json::json!({"email": "ada@example.com", "plan": "free", "used": 12, "limit": 50, "resets": "2027-01-06", "upgrade_url": "https://autoheal.app/upgrade/"}));
+        assert_eq!(std::fs::read_to_string(dir.join("account-session.env")).unwrap(), "AUTOHEAL_SESSION=ahs_new\n");
+        h.chat(&serde_json::json!({})).unwrap();
+        let h = open();
+        assert_eq!((h.invite_blocked(), h.account()), (Some(SIGN_IN_REQUIRED), Value::Null));
+        assert!(!dir.join("account-session.env").exists());
+        let heads: Vec<String> = rx.try_iter().collect();
+        assert!(heads[0].contains("Bearer ahs_old") && heads[1].contains("Bearer ahs_new") && heads[2].contains("Bearer ahs_new"));
+        assert!(heads[3].starts_with("GET /v1/usage") && heads[3].contains("Bearer p1"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -432,11 +543,11 @@ mod tests {
 
     #[test]
     fn the_proxy_route_retries_a_stalled_call_too() {
-        let dir = std::env::temp_dir().join(format!("autoheal-hosted-s-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("autoheal-hosted-stall-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("device-pass.env"), "AUTOHEAL_DEVICE_PASS=p1\n").unwrap();
         let (url, rx) = mock(vec![(200, r#"{"used":0,"limit":50}"#), (0, ""), (200, r#"{"choices":[]}"#)]);
-        let h = Hosted::open(&url, &dir.join("device-pass.env")).unwrap();
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
         assert_eq!(h.chat(&serde_json::json!({"model": "m1", FALLBACK: "m2"})).unwrap(), serde_json::json!({"choices": []}));
         let heads: Vec<String> = rx.try_iter().collect();
         assert_eq!(heads.len(), 3);

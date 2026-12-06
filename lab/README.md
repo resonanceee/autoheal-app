@@ -80,7 +80,7 @@ reads only the permission entries (`BrBlocks`), never anything else from the pro
 | slow | recycle_bin_full | the same filler as a `$R`/`$I` pair in alice's Recycle Bin | slow.disk_full → empty_recycle_bin (asks `confirm_empty_recycle_bin`) |
 | slow | power_throttled | `powercfg` PROCTHROTTLEMAX 20 on AC and DC on the active plan | slow.cpu_capped → full_cpu_speed |
 | pointer | touchpad_off | Settings > Bluetooth & devices > Touchpad switch Off (UIA, `SystemSettings_Input_Touch_EnableTouchPad_ToggleSwitch`) | pointer.touchpad_off → turn_on_touchpad (UIA as the signed-in user) |
-| pointer | touchpad_device_disabled | Disable-PnpDevice on the touchpad's I2C HID device (`ACPI\DELL0A6F`) | pointer.touchpad_disabled → enable_touchpad |
+| pointer | touchpad_device_disabled | Disable-PnpDevice on the touchpad's I2C HID device (`ACPI\FAKE0001`) | pointer.touchpad_disabled → enable_touchpad |
 | pointer | touchpad_driver_broken | `hidi2c` Start=4 + `pnputil /restart-device` → Code 32 | pointer.touchpad_driver_problem → enable_touchpad_driver |
 | bluetooth | bluetooth_off | Settings > Bluetooth & devices > Bluetooth switch Off (UIA, `SystemSettings_Device_BluetoothRadioToggle_ToggleSwitch`) | bluetooth.off → bluetooth_on (Windows.Devices.Radios) |
 | bluetooth | bluetooth_service_stopped | Bluetooth Support Service `bthserv` Disabled + stopped | bluetooth.service_stopped → start_bluetooth_service |
@@ -112,7 +112,7 @@ Findings for these categories (verified on this laptop, 2026-11-27):
 - The laptop's mic was **muted** before this work. It was unmuted once to get a healthy audio baseline.
 
 Findings for the pointer category (verified on this laptop, 2026-11-28):
-- The touchpad is a Synaptics (`VID_06CB`) **Precision Touchpad** on I2C HID: parent `ACPI\DELL0A6F` (driver `hidi2c.inf`, service `hidi2c`), collections COL01 mouse (`msmouse.inf`), COL02 touch pad (`HID_DEVICE_UP:000D_U:0005`, `input.inf`), COL03 input configuration (`mtconfig.inf`), COL04 vendor-defined. All inbox drivers, no OEM package. Its I2C controller `ACPI\AMDI0010\3` has no other child, and `hidi2c` drives nothing else. The keyboard is separate (PS/2 `ACPI\DLLK0A6F` + USB `VID_0D62`). `TpGuard` re-checks all of this before every inject.
+- The touchpad is a Synaptics (`VID_06CB`) **Precision Touchpad** on I2C HID: parent `ACPI\FAKE0001` (driver `hidi2c.inf`, service `hidi2c`), collections COL01 mouse (`msmouse.inf`), COL02 touch pad (`HID_DEVICE_UP:000D_U:0005`, `input.inf`), COL03 input configuration (`mtconfig.inf`), COL04 vendor-defined. All inbox drivers, no OEM package. Its I2C controller `ACPI\AMDI0010\3` has no other child, and `hidi2c` drives nothing else. The keyboard is separate (PS/2 `ACPI\FAKE0002` + USB `VID_0D62`). `TpGuard` re-checks all of this before every inject.
 - The Settings "Touchpad" switch writes `HKU\<sid>\…\PrecisionTouchPad\Status` `Enabled` 0/1 (not documented, but it tracks the switch, which is what the engine reads as SYSTEM). `SPI_GETTOUCHPADPARAMETERS` agrees (`touchpadEnabled`); its `touchpadActive` stayed true with the switch off, so `check` uses `enabled`.
 - `SPI_GETTOUCHPADPARAMETERS` only answers in the user's session: in the SSH session (session 0) it reports no touchpad. Hence `tpstate.ps1` runs through `runui.ps1`.
 - With the I2C HID device disabled, uninstalled, or its driver service disabled, SPI reports `present` false: Windows itself sees no touchpad, so the faults are faithful.

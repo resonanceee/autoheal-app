@@ -17,7 +17,7 @@
        "id": "camera.device",
        "layer": "local",
        "ok": true,
-       "summary": "A camera is connected: FaceTime HD Camera."
+       "summary": "The camera is found and switched on."
       },
       {
        "id": "camera.browser_sites",
@@ -646,13 +646,13 @@
        "id": "camera.device",
        "layer": "local",
        "ok": true,
-       "summary": "A camera is connected and switched on."
+       "summary": "The camera is found and switched on."
       },
       {
        "id": "camera.privacy",
        "layer": "local",
        "ok": true,
-       "summary": "Apps may use the camera."
+       "summary": "Apps are allowed to use the camera."
       },
       {
        "id": "camera.browser_sites",

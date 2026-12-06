@@ -17,6 +17,7 @@
         { "url": "https://www.dropbox.com/*" },
         { "url": "https://www.icloud.com/*" },
         { "url": "https://autoheal.app/*" },
+        { "url": "https://api.autoheal.app/auth*" },
         { "url": "https://github.com/resonanceee/autoheal-app" }
       ]
     },

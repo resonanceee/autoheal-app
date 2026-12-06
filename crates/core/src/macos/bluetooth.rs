@@ -42,7 +42,7 @@ fn daemon_running() -> bool {
 }
 
 /// What `system_profiler` reports about Bluetooth (its first item), Null when bluetoothd didn't answer.
-fn report() -> Value {
+pub fn report() -> Value {
     read::profiler("SPBluetoothDataType").into_iter().next().unwrap_or_default()
 }
 

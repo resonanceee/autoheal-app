@@ -63,10 +63,27 @@ async fn chat_event(conversation_id: String, action: String, label: Option<Strin
     pipe::request("telemetry", json!({ "conversation_id": conversation_id, "action": action, "label": label }), |_| {}).await
 }
 
-/// Beta: Ask Autoheal's invite code: `{"ok": true}` or `{"error": "invalid_code" | "code_disabled" | "code_full" | "unreachable"}`.
+/// Accounts: `{flow, url}` (the page opens the url in the browser) or `{"error": "unreachable"}`.
 #[tauri::command]
-async fn redeem(code: String) -> Result<Value, String> {
-    pipe::request("redeem", json!({ "code": code }), |_| {}).await
+async fn sign_in(lang: String) -> Result<Value, String> {
+    pipe::request("sign_in", json!({ "lang": lang }), |_| {}).await
+}
+
+/// `{"status": "pending" | "done" | "expired"}` or `{"error": …}`; the session itself stays in the service.
+#[tauri::command]
+async fn sign_in_poll(flow: String) -> Result<Value, String> {
+    pipe::request("sign_in_poll", json!({ "flow": flow }), |_| {}).await
+}
+
+#[tauri::command]
+async fn sign_out() -> Result<Value, String> {
+    pipe::request("sign_out", json!({}), |_| {}).await
+}
+
+/// Deletes the signed-in account (its email, sessions and sign-in methods) on the proxy: `{"ok": true}` or `{"error": …}`.
+#[tauri::command]
+async fn delete_account() -> Result<Value, String> {
+    pipe::request("delete_account", json!({}), |_| {}).await
 }
 
 /// Hides a background flag from this user (`again`: shows it again); answers their prefs.
@@ -470,7 +487,7 @@ pub fn run_app() {
         .plugin(tauri_plugin_opener::init())
         // Used from Rust only (update.rs): no updater permission for the page.
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, redeem, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
+        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, sign_in, sign_in_poll, sign_out, delete_account, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
             stt::stt_available, stt::stt_model, stt::stt_start, stt::stt_stop,
             recover_search, recover_restore, recover_preview, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,

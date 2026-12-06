@@ -96,6 +96,8 @@ fn locale_negotiation_falls_back_to_english() {
     assert_eq!(locales(), ["de", "en", "it", "ru"]);
     assert_eq!(language("it"), "Italian");
     assert_eq!(language("en"), "English");
+    // Issue #29: an answer goes out in the language it was written in; one Autoheal has no texts for, in the app's.
+    assert_eq!([answer_locale("en", "de"), answer_locale("de", "en"), answer_locale("ru", "de"), answer_locale("other", "it"), answer_locale("", "de"), answer_locale("fr", "en")], ["en", "de", "ru", "it", "de", "en"]);
 }
 
 #[test]
@@ -134,7 +136,8 @@ fn healthy_results_come_out_translated_with_their_tips() {
     }
 }
 
-/// Names the code puts into sentences (winlogic::TOGGLES, linux/keyboard.rs HELPERS, linux::load_module's `what`).
+/// Names the code puts into sentences (winlogic::TOGGLES, linux/keyboard.rs HELPERS, linux::load_module's `what`,
+/// appinfo::install_line's months).
 const WORDS: &[&str] = &[
     "{a} and {b}",
     "Sticky Keys",
@@ -151,6 +154,19 @@ const WORDS: &[&str] = &[
     "High Contrast",
     "camera",
     "Bluetooth",
+    // appinfo::install_line's months.
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
 #[test]
@@ -564,12 +580,18 @@ const INTERNAL: &[&str] = &[
     // agent.rs bluetooth_rule's pattern; ui.rs BT_STEP is rules/macos/bluetooth.toml's step, translated with the rules
     "OFF is valid",
     "Click the {ui} Control Center icon in the menu bar (two small switches)",
+    // ui.rs HOTSPOT_JOIN is rules/macos/internet.toml's wlan.not_connected step, translated with the rules
+    "Click the {ui} Wi-Fi icon at the top right of the screen and choose your network",
+    // agent.rs: the ui yes-run's context for the model (ui::named_setting)
+    "The setting the user means is",
 ];
 
 /// Exact strings that are never shown: engine.rs's prefix test, values read from the system (sysfs battery status,
 /// xinput, kernel log, a unit name), a test message, the name of the folder recovered files are copied to (one name
 /// on disk, kept as is in every language so the sentence names the folder the user sees).
-const INTERNAL_EXACT: &[&str] = &["You chose", "Not charging", "This device is disabled", "Unknown symbol", "NetworkManager.service", "{id} needs a wait line", "Recovered by Autoheal", "DISM.exe", "UsoClient.exe", "InfoPlist.loctable", "{l}.lproj/InfoPlist.strings"];
+const INTERNAL_EXACT: &[&str] = &["You chose", "Not charging", "This device is disabled", "Unknown symbol", "NetworkManager.service", "{id} needs a wait line", "Recovered by Autoheal", "DISM.exe", "UsoClient.exe", "InfoPlist.loctable", "{l}.lproj/InfoPlist.strings",
+    // ui::named_setting: System Settings' own label, for the model (the Mac shows it in its own language)
+    "Allow wallpaper tinting in windows"];
 
 /// Markers of code (PowerShell, SQL, Rust paths, environment lines, file paths) rather than words for a person.
 const CODE: &[&str] = &["$", "| ", " -EA", "SELECT ", "INSERT ", "DELETE FROM", "{{", "::", "\\", "Get-", "Set-", "New-", "Remove-", "Enable-", "Disable-", "Stop-", "Start-Service", "Restart-", "Add-", "Invoke-", "=", "/.", "/max_", "}/"];

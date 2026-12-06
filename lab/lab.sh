@@ -141,7 +141,7 @@ do_inject() {
     eth_profile_missing) nmcli connection delete uuid "$(base eno1_uuid)" ;;
     eth_static_ip_bad) nmcli connection modify uuid "$(base eno1_uuid)" ipv4.addresses 192.168.77.60/24 ipv4.gateway 192.168.77.50 \
       && nmcli -w 30 connection up uuid "$(base eno1_uuid)" ;;
-    eth_gateway_wrong) nmcli connection modify uuid "$(base eno1_uuid)" ipv4.gateway 192.168.2.254 && nmcli -w 30 connection up uuid "$(base eno1_uuid)" ;;
+    eth_gateway_wrong) nmcli connection modify uuid "$(base eno1_uuid)" ipv4.gateway 192.168.1.254 && nmcli -w 30 connection up uuid "$(base eno1_uuid)" ;;
     eth_dhcp_no_server) # the fixed setup switched to automatic on a LAN without a DHCP server
       nmcli connection modify uuid "$(base eno1_uuid)" ipv4.method auto ipv4.addresses "" ipv4.gateway "" && { nmcli -w 5 connection up uuid "$(base eno1_uuid)"; true; } ;;
     eth_nft_drop) nft add table inet $TABLE && nft add chain inet $TABLE out '{ type filter hook output priority 0; policy accept; }' \

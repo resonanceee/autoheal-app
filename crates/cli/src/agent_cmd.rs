@@ -229,7 +229,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                     }))
                 }
                 // "Bluetooth is switched off. Switch it on?": the GUI switches it on, no model.
-                autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["bluetooth"].is_string()) => Some(autoheal_agent::ui::bluetooth_answer(&mut m, yes)),
+                autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["bluetooth"].is_string()) => Some(autoheal_agent::ui::bluetooth_answer(&mut m, yes, kept.expect("checked"))),
                 // "Turn on Signal for you?": the GUI does that one switch, no model.
                 autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["grant"].is_object()) => Some(autoheal_agent::media::grant_answer(&mut m, yes, &kept.expect("checked")["grant"], &q.category)),
                 // "May Autoheal take control…?": the assistant goes on with the same task (a no: it gives the steps).
@@ -252,7 +252,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             match o {
                 Some(o) => (Ok(o), words, q.text),
                 None if q.kind == "confirm_data_loss" => (Err(json!({"category": q.category, "status": "failed", "summary": "Autoheal left your files as they are, as you asked. Nothing else was changed.", "findings": [], "actions": [], "steps_for_user": []})), words, q.text),
-                // A rules question (the health sweep's "Fix these 3?", a rule's own confirm_*): the rules of the
+                // A rules question (the health sweep's "… Do both?", a rule's own confirm_*): the rules of the
                 // category that asked run again with the answer; the scenario's `rules_by_category` is what they do.
                 None => {
                     let cat = if q.kind == autoheal_core::health::KIND { autoheal_core::health::CATEGORY } else { q.category.as_str() };
@@ -285,6 +285,11 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             Ok(o) => chat_result(o, i),
             Err(r) => r.clone(),
         };
+        // The answer's language, as the service decides it (`service::answer_language`): the assistant's, else the
+        // words typed, else the conversation's, else the app's.
+        if v["language"].as_str().is_none_or(str::is_empty) {
+            v["language"] = json!(agent::turn_language(t["say"].as_str().map(str::trim).filter(|s| !s.is_empty()), None, Some(&c).filter(|c| !c.turns.is_empty()), cfg.locale).0);
+        }
         // What the ui tool changed, as the report lists it (the service's `ui::record`), with whether Undo can.
         for u in &m.ui_report[ui_before..] {
             if let Some(a) = v["actions"].as_array_mut() {
@@ -305,14 +310,14 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             asked = Some(Asked { kind: n["kind"].as_str().unwrap_or("").into(), prompt: n["prompt"].as_str().unwrap_or("").into(), offer: n["offer"].clone(), category: v["category"].as_str().unwrap_or("freeform").into(), text: text.clone() });
         }
         let tools: Vec<Value> = o.as_ref().map_or(vec![], |o| o.trace.iter().filter(|x| x["tool"].is_string()).map(|x| json!({"tool": x["tool"], "args": x["args"], "result": x["result"], "offer": x["offer"]})).collect());
-        // What the user reads: the service sends every result in the app's language (`i18n::localize`).
+        // What the user reads: the service sends every result in its answer's language (`i18n::answer_locale`).
         let mut shown = json!({"v": v, "need": need});
-        autoheal_core::i18n::localize(&mut shown, cfg.locale);
+        autoheal_core::i18n::localize(&mut shown, autoheal_core::i18n::answer_locale(v["language"].as_str().unwrap_or(""), cfg.locale));
         let (v, need) = (&shown["v"], Some(shown["need"].clone()).filter(|n| !n.is_null()));
         out.push(json!({
             "turn": i + 1, "user": t, "said": words, "status": v["status"], "category": v["category"], "summary": v["summary"], "details": v["details"],
             "steps_for_user": v["steps_for_user"], "tips": v["tips"], "steps_reason": v["steps_reason"], "os_limit": v["os_limit"] == true, "needs_user": need, "actions": v["actions"],
-            "language": o.as_ref().map(|o| o.language.clone()), "escalated": o.as_ref().map(|o| o.escalated), "stopped": o.as_ref().and_then(|o| o.stopped.clone()),
+            "language": v["language"], "findings": v["findings"], "escalated": o.as_ref().map(|o| o.escalated), "stopped": o.as_ref().and_then(|o| o.stopped.clone()),
             "cost": turn_cost, "tools": tools, "changed": m.actions[before..], "trace": o.as_ref().map(|o| o.trace.clone()),
         }));
     }
@@ -328,7 +333,7 @@ fn chat_result(o: &agent::Outcome, i: usize) -> Value {
         n.remove("offer");
     }
     let mut v = json!({"run_id": format!("sim-{}", i + 1), "category": o.category, "status": status, "summary": o.summary, "root_cause": o.root_cause, "findings": [], "actions": actions,
-        "needs_user": need, "steps_for_user": o.steps_for_user, "tips": o.tips, "os_limit": o.os_limit, "details": o.details, "steps_reason": o.steps_reason});
+        "needs_user": need, "steps_for_user": o.steps_for_user, "tips": o.tips, "os_limit": o.os_limit, "details": o.details, "steps_reason": o.steps_reason, "language": o.language});
     // What the yes did, as the service adds it (`service::applied`): the conversation never offers it again.
     if !o.applied.is_empty() {
         v["applied"] = json!(o.applied);

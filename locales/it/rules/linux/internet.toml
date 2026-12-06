@@ -228,3 +228,12 @@ steps = [
 title = "L'icona della rete mostra un punto interrogativo"
 problem = "Il punto interrogativo sull'icona della rete viene dal controllo di Internet del computer stesso, che questa rete blocca. Internet funziona."
 steps = ["Non devi fare niente. Il punto interrogativo può restare finché usi questa rete."]
+
+[rule."wlan.hotspot_not_connected"]
+problem = "Il computer non è connesso all'hotspot del telefono \"{ssid}\", anche se è vicino."
+fixed = "Ho connesso il computer all'hotspot \"{ssid}\"."
+steps = [
+  "Sul telefono, controlla che l'hotspot sia attivo. Su un iPhone: Impostazioni, poi Hotspot personale, attiva \"Consenti accesso ad altri\" e resta su quella schermata finché il computer non si è connesso.",
+  "Su un iPhone 12 o successivo, attiva anche \"Massimizza compatibilità\" nella stessa schermata.",
+  "Apri il {ui:system_menu} menu di rete (di solito in un angolo in alto o in basso dello schermo) e scegli \"{ssid}\".",
+]

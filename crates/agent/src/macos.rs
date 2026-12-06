@@ -382,7 +382,7 @@ impl Machine for MacMachine<'_> {
             }
             "app_info" => {
                 let Some(user) = macos::session::console() else { return json!({"error": "Nobody is signed in at the screen."}) };
-                crate::appinfo::app_info(args, &mut |a: &[String]| app_exec(&user, a))
+                crate::appinfo::app_info(args, &mut |a: &[String]| app_exec(&user, a), crate::updates::today())
             }
             "app_media_access" => {
                 if args["agreed"] == true {

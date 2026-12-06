@@ -57,7 +57,8 @@ export const ru: Strings = {
   workingDoneList: "Уже проверено",
 
   saveReport: "Сохранить отчёт",
-  saved: "Отчёт сохранён",
+  savedTo: (file: string) => `Сохранено в «Загрузки»: ${file}`,
+  showIn: (os: string) => (os === "macOS" ? "Показать в Finder" : os === "Windows" ? "Показать в Проводнике" : "Показать в «Файлах»"),
   showInFolder: "Показать в папке",
   saveFailed: "Не удалось сохранить отчёт. Попробуйте ещё раз чуть позже.",
 
@@ -172,7 +173,6 @@ export const ru: Strings = {
   tour: {
     label: "Добро пожаловать в Autoheal",
     language: { title: "На каком языке говорить Autoheal?" },
-    invite: { title: "Ваш код приглашения" },
     steps: [
       { icon: "check", title: "Autoheal чинит компьютер за вас", body: "Расскажите, что не так. Autoheal всё проверит и сам исправит что сможет. Изменение не понравилось? Его можно отменить." },
       { icon: "wrench", title: "Выберите, что не работает", body: (n: number) => `Нажмите на проблему в списке. Клавиатура тоже работает: ${n === 1 ? "клавиша 1 выбирает её" : `клавиши от 1 до ${n} выбирают строку`}, Tab переходит дальше, Enter подтверждает.` },
@@ -343,7 +343,8 @@ export const ru: Strings = {
   bgFixedBanner: (summary: string) => `Пока вас не было, Autoheal кое-что исправил: ${summary}`,
   firstScan: (n: number): string =>
     n ? p(n, { one: "Autoheal проверил ваш компьютер и нашёл # проблему.", few: "Autoheal проверил ваш компьютер и нашёл # проблемы.", many: "Autoheal проверил ваш компьютер и нашёл # проблем.", other: "Autoheal проверил ваш компьютер и нашёл # проблемы." }) : "Autoheal проверил ваш компьютер. Всё в порядке.",
-  fixThem: (fix: number, n: number): string => (fix === n ? (fix === 1 ? "Исправить её?" : "Исправить их?") : p(fix, { other: "Исправить # из них?" })),
+  fixThem: (fix: number, n: number): string =>
+    fix === n ? (fix === 1 ? "Пусть Autoheal её исправит?" : "Пусть Autoheal исправит их по очереди?") : p(fix, { other: "Пусть Autoheal исправит # из них? Остальное, возможно, ваш выбор." }),
   dismiss: "Закрыть",
   updateAvailable: "Доступно обновление",
   updateRequired: "Требуется обновление",
@@ -351,8 +352,27 @@ export const ru: Strings = {
   updating: "Обновление…",
   updateFailed: "Не удалось обновить.",
   download: "Скачать",
-  inviteTitle: "Введите код приглашения",
-  inviteError: { empty: "Сначала введите код приглашения.", invalid_code: "Неизвестный код.", code_disabled: "Этот код больше не действует.", code_full: "Этот код уже исчерпан.", unreachable: "Autoheal сейчас недоступен." },
+  account: {
+    label: "Аккаунт",
+    title: "Войдите, чтобы спрашивать Autoheal",
+    signIn: "Войти",
+    waiting: "Завершите вход в браузере.",
+    openAgain: "Открыть страницу снова",
+    expired: "Срок действия ссылки для входа истёк.",
+    unreachable: "Autoheal сейчас недоступен.",
+    codeDisabled: "Код приглашения этого аккаунта больше не действует.",
+    other: "Войти с другим аккаунтом",
+    plan: "Тариф",
+    plans: { free: "Бесплатный" },
+    upgrade: "Улучшить",
+    usage: (used: number, limit: number, resets: string): string => `Вопросов в этом месяце: ${used} из ${limit}, сброс ${resets}`,
+    signOut: "Выйти",
+    delete: "Удалить аккаунт",
+    deleteButton: "Удалить",
+    deleteWarn: "Ваш аккаунт и адрес электронной почты будут удалены, и вы выйдете на всех устройствах. Это нельзя отменить.",
+    deleteYes: "Удалить навсегда",
+    deleteFailed: "Не удалось удалить аккаунт. Попробуйте позже.",
+  },
   assistNote: "Autoheal может сделать это за вас.",
   assistDo: "Пусть это сделает Autoheal",
   flagFix: "Исправить",

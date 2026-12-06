@@ -81,8 +81,8 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         "prefs" => return prefs(p, owner),
         // Beta: a click in Ask Autoheal only the app sees (Details, Done...), for the shared conversation.
         "telemetry" => return crate::telemetry::click(owner, p),
-        // Beta: Ask Autoheal's invite code for this computer's device pass.
-        "redeem" => return Ok(redeem(p)),
+        // Accounts: sign-in in the browser, handed back by polling; the session token stays in the service.
+        "sign_in" | "sign_in_poll" | "sign_out" | "delete_account" => return Ok(account(method, p)),
         // Linux "Update now": installs the newest signed .deb (update.rs). Never asked for in the background.
         "update" => return crate::update::install(),
         "dismiss" | "undismiss" => return dismiss(p, owner, method == "undismiss", &crate::prefs::dir(), &mut flag::flags()),
@@ -154,7 +154,9 @@ fn status(owner: &str) -> Value {
     let a = assistant().map(|_| ());
     let flagged = flag::flags().list_for(owner, &crate::prefs::load(&crate::prefs::dir(), owner));
     let limit = a.as_ref().err().filter(|e| e.0 == "assistant.limit_reached").map(|e| json!({"summary": e.2}));
-    json!({"online": a.is_ok(), "assistant": a.as_ref().err().map_or("ready", |e| e.0.trim_start_matches("assistant.")), "limit": limit, "flagged": flagged, "categories": autoheal_core::quick::categories(),
+    // `account`: the signed-in account (`{email, plan, used, limit, resets, upgrade_url?}`) as the proxy last said, else null.
+    let account = ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    json!({"online": a.is_ok(), "assistant": a.as_ref().err().map_or("ready", |e| e.0.trim_start_matches("assistant.")), "limit": limit, "account": account, "flagged": flagged, "categories": autoheal_core::quick::categories(),
         "version": env!("CARGO_PKG_VERSION"), "build": option_env!("AUTOHEAL_BUILD"), "test_build": cfg!(feature = "baked-key")})
 }
 
@@ -303,7 +305,7 @@ fn first_scan(data: &std::path::Path, categories: &[&str], check: fn(&str) -> Op
     }
     let mut r = autoheal_core::failed_report("first_scan", "");
     // The health sweep (startup apps, disk, duplicate antivirus...) joins the quick checks: the first scan is the
-    // proactive one. Its top `MAX` are flagged (each opens the sweep's own "Fix these?"), all are in the report.
+    // proactive one. Its top `MAX` are flagged (each opens the sweep's own question), all are in the report.
     let health = (autoheal_core::health::CATEGORY.to_string(), sweep());
     for (c, found) in flag::Rounds::default().run(categories, flag::CHECK_TIMEOUT, check).into_iter().chain([health]) {
         for f in &found {
@@ -337,6 +339,7 @@ fn fix(p: &Value, progress: Progress, who: Option<&Caller>) -> Result<Value, Str
     // The chat gets one short line; the explanation stays in `details` (report and History only).
     let r = fix_run(p, progress, earlier.clone(), prior.clone()).map(|mut v| {
         autoheal_core::fit_json(&mut v);
+        answer_language(&mut v, p, earlier.as_ref());
         v
     });
     if let Ok(v) = &r {
@@ -362,6 +365,16 @@ fn fix(p: &Value, progress: Progress, who: Option<&Caller>) -> Result<Value, Str
     r
 }
 
+/// The language the answer `v` goes out in (`language`, issue #29): the assistant's when it ran, else this turn's words,
+/// else the conversation's (a Yes to its offer keeps it), else the app's (`agent::turn_language`).
+fn answer_language(v: &mut Value, p: &Value, earlier: Option<&Convo>) {
+    if v["language"].as_str().is_some_and(|l| !l.is_empty()) {
+        return;
+    }
+    let typed = p["text"].as_str().map(str::trim).filter(|t| !t.is_empty() && p["answer"].as_object().is_none_or(|a| a.is_empty()));
+    v["language"] = json!(agent::turn_language(typed, None, earlier, i18n::locale(p["locale"].as_str().unwrap_or(""))).0);
+}
+
 /// The offer `v` asks, as `remember` kept it for the yes (with what the yes does, which the result doesn't carry).
 fn kept_offer(v: &Value) -> Option<Value> {
     let (kind, prompt) = (v["needs_user"]["kind"].as_str()?, v["needs_user"]["prompt"].as_str()?);
@@ -384,7 +397,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
     // that question (`convo::typed_yes`), no model.
     let typed = p["answer"].as_object().is_none_or(|a| a.is_empty()).then(|| convo::typed_yes(earlier.as_ref(), text)).flatten();
     let answer = |kind: &str| p["answer"][kind].as_str().or(typed.filter(|k| *k == kind).map(|_| "yes"));
-    // The health sweep's "Fix these 3?", asked from any button, the chat or the first scan: the yes goes to the sweep,
+    // The health sweep's question ("… Do both?"), asked from any button, the chat or the first scan: the yes goes to the sweep,
     // which runs only what that question named (bound to it in core); no model runs.
     if p["answer"][autoheal_core::health::KIND].is_string() {
         let mut q = p.clone();
@@ -484,7 +497,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
             let mut m = OsMachine::new(None)?;
             m.progress = Some(progress);
             m.ui = ui_bridge();
-            let o = ui::bluetooth_answer(&mut m, yes);
+            let o = ui::bluetooth_answer(&mut m, yes, kept.as_ref().expect("checked"));
             let rep = m.result(&o);
             crate::telemetry::stash(&o.trace, Value::Null, 0.0);
             remember(&o);
@@ -663,6 +676,7 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
         ));
     }
     if let Ok(p) = OpenRouter::from_env() {
+        *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Value::Null;
         UI_GROUP.store(p.ui_tool(), Ordering::SeqCst);
         return Ok(Box::new(p));
     }
@@ -672,31 +686,59 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
         ("assistant.unreachable", "Autoheal's assistant could not be reached.", "Autoheal's assistant can't be reached right now. Try again in a while.".into(), STEPS)
     })?;
     UI_GROUP.store(h.ui_tool(), Ordering::SeqCst);
+    *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = h.account();
     if h.update_required() {
         return Err(("assistant.update_required", "This version of Autoheal is too old for its assistant.", "Autoheal needs an update. Download the new version from autoheal.app.".into(), STEPS));
     }
+    // Signing in is the way on for all three (the invite code is asked during sign-up in the browser).
     match h.invite_blocked() {
-        Some(autoheal_agent::provider::INVITE_REQUIRED) => {
-            return Err(("assistant.invite_required", "Autoheal's assistant needs an invite code during the beta.", "Enter your invite code in Ask Autoheal.".into(), STEPS));
-        }
-        Some(_) => return Err(("assistant.code_disabled", "This computer's invite code no longer works.", "Enter another invite code in Ask Autoheal.".into(), STEPS)),
+        Some(autoheal_agent::provider::SIGN_IN_REQUIRED) => return Err(("assistant.sign_in_required", "Autoheal's assistant needs you to sign in.", "Sign in in Ask Autoheal.".into(), STEPS)),
+        Some(autoheal_agent::provider::INVITE_REQUIRED) => return Err(("assistant.invite_required", "Autoheal's assistant needs you to sign in.", "Sign in in Ask Autoheal.".into(), STEPS)),
+        Some(_) => return Err(("assistant.code_disabled", "This invite code no longer works.", "Sign in with another account in Ask Autoheal.".into(), STEPS)),
         None => {}
     }
     if let Some((limit, resets)) = h.limit_reached() {
-        return Err(("assistant.limit_reached", "This computer has used all of this month's questions to Autoheal's assistant.", agent::limit_message(limit, &resets), STEPS));
+        return Err(("assistant.limit_reached", "All of this month's questions to Autoheal's assistant are used.", agent::limit_message(limit, &resets), STEPS));
     }
     Ok(Box::new(h))
 }
 
-/// `{"code"}` -> `{"ok": true}`, or `{"error": "invalid_code" | "code_disabled" | "code_full" | "unreachable"}`. The
-/// device pass exists by then: `status` registered it when it found the invite missing.
-fn redeem(p: &Value) -> Value {
+/// The signed-in account as the proxy last said (`status`), Null when signed out or on a local key.
+static ACCOUNT: Mutex<Value> = Mutex::new(Value::Null);
+
+/// `sign_in {lang}` -> `{flow, url}`; `sign_in_poll {flow}` -> `{status: "pending" | "done" | "expired"}`;
+/// `sign_out` -> `{ok}`; `delete_account` -> `{ok}`. A failure the user can't fix here is `{"error": "unreachable"}`
+/// (or the proxy's own code). The session token never leaves the service.
+fn account(method: &str, p: &Value) -> Value {
+    use autoheal_agent::provider as pr;
     let url = if cfg!(test) { "http://127.0.0.1:9".into() } else { Config::load().api_url };
-    let code: String = p["code"].as_str().unwrap_or("").chars().take(64).collect();
-    match autoheal_agent::provider::post_with_pass(&url, "/v1/redeem", &json!({ "code": code })) {
-        Ok(_) => json!({"ok": true}),
-        Err(e) if matches!(e.as_str(), "invalid_code" | "code_disabled" | "code_full") => json!({"error": e}),
-        Err(_) => json!({"error": "unreachable"}),
+    let err = |e: String| json!({"error": if e.contains(' ') || e.is_empty() { "unreachable".into() } else { e }});
+    let forget = || *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Value::Null;
+    match method {
+        "sign_in" => {
+            let lang: String = p["lang"].as_str().unwrap_or("en").chars().take(8).collect();
+            pr::sign_in_start(&url, &lang).map(|v| json!({"flow": v["flow"], "url": v["url"]})).unwrap_or_else(err)
+        }
+        "sign_in_poll" => {
+            let flow: String = p["flow"].as_str().unwrap_or("").chars().take(128).collect();
+            match pr::sign_in_poll(&url, &flow) {
+                Ok(v) => json!({"status": v["status"]}),
+                Err(e) if e == "expired" => json!({"status": "expired"}),
+                Err(e) => err(e),
+            }
+        }
+        "sign_out" => {
+            pr::sign_out(&url);
+            forget();
+            json!({"ok": true})
+        }
+        _ => match pr::delete_account(&url) {
+            Ok(()) => {
+                forget();
+                json!({"ok": true})
+            }
+            Err(e) => err(e),
+        },
     }
 }
 
@@ -748,6 +790,7 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
     }
     let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
     let mut v = applied(to_json(rep)?, &o);
+    v["language"] = json!(o.language);
     // `ui_tool` and `ui` go to Ask Autoheal telemetry with the answer, so fixed rates compare by A/B group.
     v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped, "ui_tool": cfg.ui_tool, "ui": o.ui});
     Ok(v)
@@ -893,12 +936,11 @@ fn client(pipe: Conn) {
         },
         Some((&pipe, &who)),
     );
-    let mut msg = match res {
+    let msg = match res {
         Ok(r) => json!({"id": id, "result": r}),
         Err(e) => json!({"id": id, "error": e}),
     };
-    i18n::localize(&mut msg, loc);
-    send(&pipe, &msg);
+    send(&pipe, &reply_in(msg, loc));
     transport::flush(&pipe);
 }
 
@@ -1060,6 +1102,12 @@ fn push_to(ev: &Value, only: Option<&str>) {
 
 fn shown(ev: &Value, owner: &str, dir: &std::path::Path, flags: &flag::Flags) -> bool {
     ev["event"] != "flagged" || !flags.hidden_from(owner, &crate::prefs::load(dir, owner), ev)
+}
+
+/// A reply rendered for the asker: an answer in its own language (`answer_language`), whatever the app's (`app`) is,
+/// so its checks, rule texts and steps are in the model's language (issue #29); anything else in the app's.
+fn reply_in(msg: Value, app: &'static str) -> Value {
+    localized(&msg, i18n::answer_locale(msg["result"]["language"].as_str().unwrap_or(""), app))
 }
 
 fn localized(v: &Value, loc: &str) -> Value {
@@ -1324,6 +1372,57 @@ mod tests {
         assert!(escalate("audio", &r("fixed"), &json!({"escalate": true})), "user says still broken");
         assert!(!escalate("internet", &r("needs_user"), &json!({"escalate": true})), "answer the question first");
         assert!(!escalate("scanner", &r("failed"), &json!({})), "unknown categories never reach the agent");
+    }
+
+    /// Issue #29, the owner's case: an English question in a German app. The answer, its checks, the rules' follow-up
+    /// and its steps all go out in English; the other way round (German words, English app) every line is German. A
+    /// Yes or "ok" later keeps the conversation's language; a click with no conversation is in the app's.
+    #[test]
+    fn one_language_per_answer() {
+        let answer = |lang: &str| {
+            json!({"id": 1, "result": {"run_id": "r", "category": "internet", "status": "needs_user", "language": lang,
+                "summary": format!("Your Wi-Fi is on the crowded 2.4 GHz band. {}", autoheal_core::i18n::tr(autoheal_core::FOLLOW_Q, lang)),
+                "findings": [{"id": "wifi.hw", "ok": true, "summary": "The Wi-Fi hardware and its network service are there."}, {"id": "wifi.on", "ok": true, "summary": "Wi-Fi is switched on."}],
+                "actions": [], "needs_user": null, "steps_for_user": ["Restart the computer."]}})
+        };
+        let lines = |v: &Value| {
+            let r = &v["result"];
+            let mut l: Vec<String> = r["findings"].as_array().unwrap().iter().map(|f| f["summary"].as_str().unwrap().to_string()).collect();
+            l.extend(r["steps_for_user"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()));
+            l.extend(autoheal_core::sentences(r["summary"].as_str().unwrap()).into_iter().skip(1));
+            l
+        };
+        let en = answer("en");
+        assert_eq!(reply_in(en.clone(), i18n::locale("de")), en, "an English answer in a German app stays English, every line");
+        let de = reply_in(answer("de"), i18n::locale("en"));
+        for (shown, said) in lines(&de).iter().zip(lines(&answer("en"))) {
+            assert_ne!(shown, &said, "a German answer in an English app: every check, step and rule line German");
+            assert_eq!(agent::guess_language(shown).unwrap_or("de"), "de", "{shown}");
+        }
+        assert_eq!(de["result"]["findings"][1]["summary"], "WLAN ist eingeschaltet.");
+        // A language Autoheal has no texts for: the app's.
+        assert_ne!(reply_in(answer("other"), i18n::locale("it")), answer("other"));
+        // Not an answer (an error): the app's language.
+        assert_ne!(reply_in(json!({"id": 1, "error": "Autoheal could not tell which user is asking."}), i18n::locale("de"))["error"], "Autoheal could not tell which user is asking.");
+
+        // The language each answer goes out in: the assistant's; else the words typed; else the conversation's.
+        let convo = |l: &str| Convo { turns: vec![Turn { user: "can you figure out why my network is so slow".into(), language: l.into(), ..Turn::default() }] };
+        let decide = |v: Value, p: Value, c: Option<&Convo>| {
+            let mut v = v;
+            answer_language(&mut v, &p, c);
+            v["language"].as_str().unwrap().to_string()
+        };
+        let de_app = |p: Value| {
+            let mut p = p;
+            p["locale"] = json!("de-DE");
+            p
+        };
+        assert_eq!(decide(json!({"language": "en"}), de_app(json!({"text": "can you figure out why my network is so slow"})), None), "en", "the assistant's own");
+        assert_eq!(decide(json!({}), de_app(json!({"answer": {"confirm_action": "yes"}})), Some(&convo("en"))), "en", "a Yes keeps the conversation's");
+        assert_eq!(decide(json!({}), de_app(json!({"text": "ok"})), Some(&convo("en"))), "en", "\"ok\" too");
+        assert_eq!(decide(json!({}), de_app(json!({"text": "the sound is gone"})), None), "en", "the words typed (the assistant offline)");
+        assert_eq!(decide(json!({}), de_app(json!({"category": "audio"})), None), "de", "a button and no conversation: the app's");
+        assert_eq!(decide(json!({}), json!({"text": "Не помогло"}), Some(&convo("de"))), "ru", "clear words beat the conversation");
     }
 
     #[test]

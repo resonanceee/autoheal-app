@@ -2,6 +2,7 @@
 
 use super::{Ctx, is_root, net, run, sc, wifi};
 use crate::engine::Probe;
+use crate::net::Hotspot;
 use crate::{Finding, Layer, router};
 use serde_json::{Value, json};
 use std::net::{Ipv4Addr, ToSocketAddrs};
@@ -92,8 +93,7 @@ fn connection(c: &mut Ctx) -> Vec<Finding> {
         match wifi::in_range(&w.name, p) {
             Ok(n) if n > 0 => {
                 c.target = Some(p.clone());
-                ev["ssid"] = json!(p);
-                return vec![Finding::bad("wlan.not_connected", l, &format!("Not connected to \"{p}\" even though it is nearby."), ev)];
+                return vec![not_joined(p, ev, true)];
             }
             Ok(_) => {}
             Err(e) => {
@@ -105,10 +105,33 @@ fn connection(c: &mut Ctx) -> Vec<Finding> {
     if blind {
         // Can't see what's nearby: try the most preferred network.
         c.target = Some(first.clone());
-        ev["ssid"] = json!(first);
-        return vec![Finding::bad("wlan.not_connected", l, &format!("Not connected to \"{first}\"."), ev)];
+        return vec![not_joined(&first, ev, false)];
     }
     vec![Finding::bad("wlan.ssid_absent", l, "The Wi-Fi networks this Mac knows are not in range.", ev)]
+}
+
+/// Not joined to the saved network `ssid`, which is nearby (`nearby`; else it may be). A phone's hotspot is no router
+/// (its own rules: the phone's settings, issue #27), and an iPhone's needs Bluetooth on the Mac (Instant Hotspot).
+fn not_joined(ssid: &str, ev: Value, nearby: bool) -> Finding {
+    let bt = || super::bluetooth::power_of(&super::bluetooth::report()).id == "bluetooth.off";
+    not_joined_of(ssid, ev, nearby, bt)
+}
+
+pub fn not_joined_of(ssid: &str, mut ev: Value, nearby: bool, bluetooth_off: impl FnOnce() -> bool) -> Finding {
+    let l = Layer::Association;
+    ev["ssid"] = json!(ssid);
+    match crate::net::phone_hotspot(ssid) {
+        Some(h) => {
+            ev["hotspot"] = json!(if h == Hotspot::Apple { "apple" } else { "android" });
+            if h == Hotspot::Apple && bluetooth_off() {
+                ev["bluetooth"] = json!("off");
+                return Finding::bad("wlan.hotspot_bluetooth_off", l, &format!("Not connected to the iPhone hotspot \"{ssid}\": Bluetooth is switched off."), ev);
+            }
+            Finding::bad("wlan.hotspot_not_connected", l, &format!("Not connected to the phone hotspot \"{ssid}\"."), ev)
+        }
+        None if nearby => Finding::bad("wlan.not_connected", l, &format!("Not connected to \"{ssid}\" even though it is nearby."), ev),
+        None => Finding::bad("wlan.not_connected", l, &format!("Not connected to \"{ssid}\"."), ev),
+    }
 }
 
 pub struct Ipv4 {
@@ -437,6 +460,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn phone_hotspot_not_joined() {
+        let ev = || json!({"preferred_count": 42});
+        // The owner's Mac (issue #27): "iPhone" nearby, Bluetooth off.
+        let f = not_joined_of("iPhone", ev(), true, || true);
+        assert_eq!((f.id.as_str(), f.evidence["ssid"].as_str(), f.evidence["bluetooth"].as_str()), ("wlan.hotspot_bluetooth_off", Some("iPhone"), Some("off")));
+        assert_eq!(not_joined_of("Anna's iPhone", ev(), false, || false).id, "wlan.hotspot_not_connected");
+        // Bluetooth plays no part for an Android phone's hotspot: not even read.
+        assert_eq!(not_joined_of("Galaxy S21", ev(), true, || panic!("Bluetooth read")).id, "wlan.hotspot_not_connected");
+        assert_eq!(not_joined_of("HomeWiFi-1234", ev(), true, || panic!("Bluetooth read")).id, "wlan.not_connected");
+        let rules = crate::engine::Rules::parse(super::super::RULES).unwrap();
+        for id in ["wlan.hotspot_bluetooth_off", "wlan.hotspot_not_connected"] {
+            let r = rules.find(id).unwrap().filled(&json!({"ssid": "iPhone"}));
+            assert!(!r.steps.iter().any(|s| s.contains("router")), "{id}: a phone is no router");
+            assert!(r.problem.contains("\"iPhone\""), "{id}");
+        }
+        assert!(rules.find("wlan.hotspot_bluetooth_off").unwrap().steps[0].contains("Bluetooth"));
+    }
 
     #[test]
     fn hosts_detection() {

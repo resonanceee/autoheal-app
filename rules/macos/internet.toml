@@ -75,6 +75,33 @@ steps = [
   "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
 ]
 
+# A phone's hotspot (crate::net::phone_hotspot, by its name) is no router: the phone's own settings instead (issue #27).
+# An iPhone's needs Bluetooth on the Mac (support.apple.com/en-us/109321: "have Wi-Fi and Bluetooth turned on"). No
+# background service can switch Bluetooth on: with the ui tool the assistant offers it (agent::bluetooth_rule).
+[[rule]]
+id = "wlan.hotspot_bluetooth_off"
+os_limit = false
+title = "Bluetooth is off, so the iPhone hotspot can't connect"
+status = "needs_user"
+problem = "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot \"{ssid}\"."
+steps = [
+  "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.",
+  "Then click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose \"{ssid}\".",
+]
+
+[[rule]]
+id = "wlan.hotspot_not_connected"
+os_limit = false
+title = "Not connected to the phone's hotspot"
+fixes = ["connect_wifi"]
+problem = "The Mac is not connected to the phone hotspot \"{ssid}\", even though it is nearby."
+fixed = "I connected to the hotspot \"{ssid}\"."
+steps = [
+  "On the phone, check the hotspot is on. On an iPhone: Settings, then Personal Hotspot, switch on \"Allow Others to Join\" and stay on that screen until the Mac has joined.",
+  "On an iPhone 12 or later, also switch on \"Maximize Compatibility\" on that screen.",
+  "Click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose \"{ssid}\". To join an iPhone's hotspot without its password, the Mac and the iPhone must use the same Apple Account.",
+]
+
 [[rule]]
 id = "wlan.no_profile"
 os_limit = false

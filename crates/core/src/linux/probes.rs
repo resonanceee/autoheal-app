@@ -432,6 +432,9 @@ fn connection(c: &mut Ctx) -> Vec<Finding> {
         ev["ssid"] = json!(n.ssid);
         return vec![if !p.autoconnect {
             Finding::bad("wlan.autoconnect_off", l, &format!("WiFi is set not to join \"{}\" automatically.", n.ssid), ev)
+        } else if crate::net::phone_hotspot(&n.ssid).is_some() {
+            // A phone's hotspot is no router: the phone's own settings instead (issue #27).
+            Finding::bad("wlan.hotspot_not_connected", l, &format!("Not connected to \"{}\" even though it is nearby.", n.ssid), ev)
         } else {
             Finding::bad("wlan.not_connected", l, &format!("Not connected to \"{}\" even though it is nearby.", n.ssid), ev)
         }];
@@ -983,7 +986,7 @@ mod tests {
         let mut c = f.ctx();
         (c.dev, c.manager, c.conn) = (Some("eth0".into()), Manager::NetworkManager, Some("Wired".into()));
         f.on("nmcli -t -f ipv4.method connection show id Wired", Ok("ipv4.method:manual\n"))
-            .on("ip -j -4 addr show dev eth0", Ok(r#"[{"addr_info":[{"family":"inet","local":"192.168.2.50","prefixlen":24}]}]"#))
+            .on("ip -j -4 addr show dev eth0", Ok(r#"[{"addr_info":[{"family":"inet","local":"192.168.1.50","prefixlen":24}]}]"#))
             .on("ip -j -4 route show default dev eth0", Ok("[]"))
             .on("ip -j -4 route show default", Ok(r#"[{"dst":"default","gateway":"10.0.0.1","dev":"wlan0"}]"#));
         let r = ip_config(&mut c);

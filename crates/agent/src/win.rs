@@ -468,7 +468,7 @@ impl Machine for WinMachine<'_> {
             "app_info" => crate::appinfo::app_info(args, &mut |a: &[String]| match (a[0].as_str(), a.get(1)) {
                 ("@app-info", Some(n)) => ps_json(&crate::appinfo::win_script(n)).map(|v| v.to_string()),
                 _ => Err(a[0].clone()),
-            }),
+            }, crate::updates::today()),
             "app_media_access" => {
                 if args["agreed"] == true {
                     self.say(crate::tool_step(name));

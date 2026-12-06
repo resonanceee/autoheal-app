@@ -4,6 +4,7 @@
   import { tick } from "svelte";
   import { lang, languages, setLang, t, type Lang } from "./strings.svelte";
   import { declineTray, promoteTray, setPrefs, trayHost, type TrayHost } from "./api";
+  import SignIn from "./SignIn.svelte";
   import Icon from "./Icon.svelte";
   import TrayPicture from "./TrayPicture.svelte";
   import UiText from "./UiText.svelte";
@@ -15,36 +16,25 @@
    *  `tray`: the OS, for a last step on where Autoheal's dot is. Windows asks to keep it next to the clock; macOS shows
    *  the menu bar and what to do when the dot is missing; Linux says what this desktop shows, or that the window is
    *  the way in.
-   *  `invite`: "invite_required" | "code_disabled" while the service says Ask Autoheal needs a beta invite code (never
-   *  with a local key), else "". `onredeem`: "" when the code worked, else its error id.
+   *  `signIn`: the service says Ask Autoheal needs signing in (never with a local key); `onsignedin`: signed in (the
+   *  page refreshes its status).
    *  The first step picks the language (the system's is chosen until the user picks another); every later step is
    *  already in it. */
-  let { count, chat = true, brightness = false, bluetooth = false, sharing, tray = "", invite = "", onredeem, onclose, onprefs }: {
-    count: number; chat?: boolean; brightness?: boolean; bluetooth?: boolean; sharing?: boolean; tray?: string; invite?: string;
-    onredeem?: (code: string) => Promise<string>; onclose: () => void; onprefs?: () => void;
+  let { count, chat = true, brightness = false, bluetooth = false, sharing, tray = "", signIn = false, onsignedin, onclose, onprefs }: {
+    count: number; chat?: boolean; brightness?: boolean; bluetooth?: boolean; sharing?: boolean; tray?: string; signIn?: boolean;
+    onsignedin?: () => Promise<void>; onclose: () => void; onprefs?: () => void;
   } = $props();
-  type Step = { icon: string; title: string; body: string | ((n: number) => string); tray?: true; pref?: "auto_brightness" | "warn_bluetooth"; lang?: true; share?: true; code?: true };
-  // The invite step joins only while the language step shows (status can answer after the tour opened), so no step
-  // moves under the user; it leaves once the code worked, which shows the next step. Ask Autoheal keeps its own form.
+  type Step = { icon: string; title: string; body: string | ((n: number) => string); tray?: true; pref?: "auto_brightness" | "warn_bluetooth"; lang?: true; share?: true; account?: true };
+  // The sign-in step joins only while the language step shows (status can answer after the tour opened), so no step
+  // moves under the user; it leaves once signed in, which shows the next step. Ask Autoheal keeps its own sign-in.
   let i = $state(0);
-  let askCode = $state(false);
+  let askSignIn = $state(false);
   $effect(() => {
-    if (invite && i === 0 && onredeem) askCode = true;
+    if (signIn && i === 0 && onsignedin) askSignIn = true;
   });
-  let code = $state("");
-  let codeErr = $state("");
-  let redeeming = $state(false);
-  const codeWhy = $derived(codeErr || (invite === "code_disabled" ? "code_disabled" : ""));
-  async function redeemCode(e: SubmitEvent) {
-    e.preventDefault();
-    redeeming = true;
-    codeErr = (await onredeem?.(code.trim())) ?? "";
-    redeeming = false;
-    if (!codeErr) askCode = false;
-  }
   const steps = $derived<Step[]>([
     { icon: "globe", title: t.tour.language.title, body: "", lang: true },
-    ...(askCode ? [{ icon: "lock", title: t.tour.invite.title, body: "", code: true as const }] : []),
+    ...(askSignIn ? [{ icon: "lock", title: t.account.title, body: "", account: true as const }] : []),
     ...(chat ? t.tour.steps : t.tour.steps.filter((s) => s.icon !== "chat")),
     // Beta: a notice that Ask Autoheal conversations are shared (on by default), with the switch to turn it off.
     ...(chat && sharing !== undefined ? [{ icon: "chat", title: t.tour.share.title, body: t.tour.share.body, share: true as const }] : []),
@@ -74,7 +64,7 @@
   $effect(() => {
     void [i, asking];
     // setTimeout, not just tick: on first launch SvelteKit moves focus back to <body> after hydration.
-    tick().then(() => setTimeout(() => dialog?.querySelector<HTMLElement>(step.code ? "input" : ".primary")?.focus(), 30));
+    tick().then(() => setTimeout(() => dialog?.querySelector<HTMLElement>(".primary")?.focus(), 30));
   });
 
   /** A yes/no question's answer (very dark screen, Bluetooth off) goes to the service; either way the tour moves on
@@ -145,16 +135,11 @@
                 onclick={() => setLang(code as Lang)}>{l.name}</button>
             {/each}
           </div>
-        {:else if step.code}
-          <form id="tour-body" class="code" onsubmit={redeemCode}>
-            <div class="row">
-              <input bind:value={code} placeholder="AH-XXXX-XXXX" aria-labelledby="tour-title" aria-describedby="code-error"
-                autocomplete="off" autocapitalize="characters" spellcheck="false" />
-              <button class="btn primary" disabled={!code.trim() || redeeming}>{t.continue}</button>
-            </div>
-            <p id="code-error" class="err" role="status">{codeWhy ? t.inviteError[codeWhy as keyof typeof t.inviteError] ?? t.inviteError.unreachable : ""}</p>
+        {:else if step.account}
+          <div id="tour-body" class="account">
+            <SignIn ondone={async () => { await onsignedin?.(); askSignIn = false; }} />
             <button type="button" class="link" onclick={() => i++}>{t.later}</button>
-          </form>
+          </div>
         {:else if step.share}
           <p id="tour-body">{body}</p>
           <label class="share">
@@ -201,7 +186,7 @@
         <button class="btn primary" onclick={trayYes} disabled={trayState === "busy"}>
           {trayState === "busy" ? t.tour.tray.working : t.tour.tray.yes}
         </button>
-      {:else if !step.code}
+      {:else if !step.account}
         <button class="btn primary" onclick={() => (last ? onclose() : i++)}>{last ? t.tour.finish : t.tour.next}</button>
       {/if}
     </div>
@@ -228,10 +213,7 @@
   .done :global(.ic) { color: var(--ok); }
   .manual { display: grid; gap: 10px; justify-items: start; }
   .langs { display: flex; flex-wrap: wrap; gap: 8px; }
-  .code { display: grid; gap: 8px; justify-items: start; }
-  .code .row { display: flex; gap: 8px; width: 100%; }
-  .code input { flex: 1; min-width: 0; padding: 11px 14px; border-radius: var(--r); border: 1px solid var(--edge); background: var(--pane); letter-spacing: 0.04em; }
-  .code .err { min-height: 1.4em; color: var(--warn); }
+  .account { display: grid; gap: 8px; justify-items: start; }
   .link { background: none; border: 0; padding: 0; color: var(--w-sub); text-decoration: underline; font-size: 13px; cursor: pointer; }
   .share { display: flex; align-items: center; gap: 10px; font-weight: 600; }
   .dots { display: flex; gap: 6px; }

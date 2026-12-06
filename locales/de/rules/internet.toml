@@ -284,3 +284,14 @@ steps = [
   "Wenn Sie hinter dem Router des Anbieters einen eigenen Router angeschlossen haben, stellen Sie einen davon auf Bridge- oder Access-Point-Modus (siehe Handbuch), oder bitten Sie Ihren Anbieter darum.",
   "Wenn alles funktioniert, was Sie nutzen, können Sie die beiden Router so lassen.",
 ]
+
+[rule."wlan.hotspot_not_connected"]
+title = "Nicht mit dem Hotspot des Telefons verbunden"
+problem = "Der Computer ist nicht mit dem Telefon-Hotspot „{ssid}“ verbunden, obwohl er in der Nähe ist."
+fixed = "Ich habe die Verbindung zum Hotspot „{ssid}“ hergestellt."
+resolved = "Der Hotspot war nicht verbunden · verbunden"
+steps = [
+  "Prüfen Sie am Telefon, ob der Hotspot eingeschaltet ist. Auf einem iPhone: Einstellungen, dann „Persönlicher Hotspot“, „Zugriff für andere erlauben“ einschalten und auf diesem Bildschirm bleiben, bis der Computer verbunden ist.",
+  "Schalten Sie auf einem iPhone 12 oder neuer auf diesem Bildschirm auch „Kompatibilität maximieren“ ein.",
+  "Klicken Sie unten rechts auf dem Bildschirm auf das {ui:quick_settings} Netzwerksymbol und wählen Sie „{ssid}“.",
+]

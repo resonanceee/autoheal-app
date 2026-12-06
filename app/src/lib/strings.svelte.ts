@@ -6,6 +6,7 @@ import { en, type Strings } from "./i18n/en";
 import { it } from "./i18n/it";
 import { de } from "./i18n/de";
 import { ru } from "./i18n/ru";
+import { answerLang } from "./answerlang";
 
 /** Each language by its own name, as the picker shows it. */
 export const languages = {
@@ -52,6 +53,11 @@ export function setLang(l: Lang) {
   } catch {} // private mode: asked again next time
 }
 
+/** The words of an Ask Autoheal answer's own lines and buttons (issue #29): in the language the answer is written in
+ *  (`Result.language`) when the app has it, else the app's. Reactive to the app's language like `t`. */
+export const answerStrings = (r: { language?: string } | null | undefined): Strings =>
+  languages[answerLang(r?.language, lang.current, Object.keys(languages) as Lang[])].strings;
+
 /** The OS's own name (app.html's data-os), for texts that name it. */
 export const osName = ({ macos: "macOS", windows: "Windows", linux: "Linux" } as Record<string, string>)[
   typeof document === "undefined" ? "" : (document.documentElement.dataset.os ?? "")
@@ -59,5 +65,5 @@ export const osName = ({ macos: "macOS", windows: "Windows", linux: "Linux" } as
 
 type CatText = { label: string; hint: string; working: string; fixed: string; stuck: string };
 /** Texts for any category, including ones only background checks flag: generic ones for unknown categories. */
-export const catText = (c: string): CatText =>
-  (t.categories as Record<string, CatText>)[c] ?? { label: c[0].toUpperCase() + c.slice(1), ...t.otherCategory };
+export const catText = (c: string, s: Strings = t): CatText =>
+  (s.categories as Record<string, CatText>)[c] ?? { label: c[0].toUpperCase() + c.slice(1), ...s.otherCategory };

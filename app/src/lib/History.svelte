@@ -5,7 +5,8 @@
   import Rows from "./Rows.svelte";
   import Tips from "./Tips.svelte";
   import { checkRows, pastOutcome, pastState, stepRows } from "./run.svelte";
-  import { catText, t } from "./strings.svelte";
+  import { catText, osName, t } from "./strings.svelte";
+  import { fileName } from "./savedfile";
   import { tick } from "svelte";
 
   /** `focus`: a run_id whose entry opens and takes focus (a result's "Details" link). */
@@ -30,20 +31,22 @@
       const back = await api.rollback(r.run_id);
       // Trust the service's updated actions; fall back to marking them undone if it sent none.
       r.actions = back?.actions ?? r.actions.map((a) => (a.status === "applied" ? { ...a, status: "rolled_back" } : a));
+      delete saved[r.run_id];
       notes[r.run_id] = t.undone;
     } catch {
+      delete saved[r.run_id]; // the reveal button goes with the save note only
       notes[r.run_id] = t.undoFailed;
     }
     busy = null;
   }
 
-  /** Where each saved report went, for "Show in folder" (the path itself is never shown). */
+  /** Where each saved report went, for "Show in Finder" (the path itself is never shown). */
   let saved = $state<Record<string, string>>({});
 
   async function saveOne(r: api.Result) {
     try {
       saved[r.run_id] = await save(r);
-      notes[r.run_id] = t.saved;
+      notes[r.run_id] = t.savedTo(fileName(saved[r.run_id]));
     } catch {
       delete saved[r.run_id];
       notes[r.run_id] = t.saveFailed;
@@ -95,7 +98,7 @@
               <p role="status" class="note">
                 {notes[r.run_id]}
                 {#if saved[r.run_id]}
-                  <button class="btn" onclick={() => api.revealFile(saved[r.run_id]).catch(console.error)}>{t.showInFolder}</button>
+                  <button class="btn" onclick={() => api.revealFile(saved[r.run_id]).catch(console.error)}>{t.showIn(osName)}</button>
                 {/if}
               </p>
             {/if}

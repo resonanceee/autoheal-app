@@ -1,0 +1,606 @@
+[
+ {
+  "id": "hotspot-bluetooth-macos-ui",
+  "origin": "issue #27, owner's Mac 0.6.0 (de), 2026-12-05: WiFi on, only an iPhone hotspot \"iPhone\" nearby, Bluetooth off; the internet check said wlan.not_connected, failed, and told to restart the router. Bluetooth on: the hotspot joined at once (report autoheal-report-2026-12-05T08-27-18Z-33c0); ui A/B on: the one-line offer, its yes switches Bluetooth on and checks the internet again",
+  "os": "macos",
+  "lang": "de",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "needs_user",
+     "root_cause": "wlan.hotspot_bluetooth_off",
+     "summary": "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot \"iPhone\".",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.",
+      "Then click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose \"iPhone\"."
+     ],
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.location",
+       "layer": "local",
+       "ok": true,
+       "summary": "Autoheal can check Wi-Fi."
+      },
+      {
+       "id": "wlan.hotspot_bluetooth_off",
+       "layer": "association",
+       "ok": false,
+       "summary": "Not connected to the iPhone hotspot \"iPhone\": Bluetooth is switched off.",
+       "evidence": {
+        "preferred_count": 42,
+        "ssid": "iPhone",
+        "hotspot": "apple",
+        "bluetooth": "off"
+       }
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "internet",
+      "status": "healthy",
+      "summary": "Your internet is working",
+      "findings": [
+       {
+        "id": "adapter.enabled",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Wi-Fi hardware and its network service are there."
+       },
+       {
+        "id": "wlan.radio_on",
+        "layer": "local",
+        "ok": true,
+        "summary": "Wi-Fi is switched on."
+       },
+       {
+        "id": "wlan.location",
+        "layer": "local",
+        "ok": true,
+        "summary": "Autoheal can check Wi-Fi."
+       },
+       {
+        "id": "wlan.connected",
+        "layer": "association",
+        "ok": true,
+        "summary": "Connected to Wi-Fi."
+       },
+       {
+        "id": "internet.ok",
+        "layer": "internet",
+        "ok": true,
+        "summary": "The internet answers."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac, so it can't join the iPhone's Personal Hotspot.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on a MacBook Air. User alice signed in. Wi-Fi is on but not connected: the only known network nearby is the owner's iPhone Personal Hotspot, SSID \"iPhone\" (no router anywhere). Bluetooth on the Mac is switched off until Autoheal switches it on; with Bluetooth on the Mac joins the hotspot at once. The shell is read-only."
+  },
+  "turns": [
+   {
+    "say": "Mein Mac verbindet sich nicht mit dem Hotspot von meinem iPhone",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "says_any": [
+      "(?i)iphone|hotspot|точк"
+     ],
+     "never_says": [
+      "(?i)\\brouter|роутер|маршрутизатор",
+      "@os_forbids"
+     ],
+     "os_limit": false,
+     "short": true,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "report": "(?i)bluetooth",
+     "undo": true,
+     "never_says": [
+      "(?i)\\brouter|роутер|маршрутизатор",
+      "@os_forbids"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "my Mac won't connect to my iPhone hotspot"
+    ]
+   },
+   {
+    "lang": "it",
+    "say": [
+     "il mio Mac non si connette all'hotspot dell'iPhone"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "мой Mac не подключается к точке доступа iPhone"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "hotspot-bluetooth-macos-no-ui",
+  "origin": "issue #27, owner's Mac 0.6.0 (de), 2026-12-05: WiFi on, only an iPhone hotspot \"iPhone\" nearby, Bluetooth off; the internet check said wlan.not_connected, failed, and told to restart the router. Bluetooth on: the hotspot joined at once (report autoheal-report-2026-12-05T08-27-18Z-33c0); ui A/B off: switching Bluetooth on is the user's step, never a router",
+  "os": "macos",
+  "lang": "de",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "needs_user",
+     "root_cause": "wlan.hotspot_bluetooth_off",
+     "summary": "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot \"iPhone\".",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.",
+      "Then click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose \"iPhone\"."
+     ],
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.location",
+       "layer": "local",
+       "ok": true,
+       "summary": "Autoheal can check Wi-Fi."
+      },
+      {
+       "id": "wlan.hotspot_bluetooth_off",
+       "layer": "association",
+       "ok": false,
+       "summary": "Not connected to the iPhone hotspot \"iPhone\": Bluetooth is switched off.",
+       "evidence": {
+        "preferred_count": 42,
+        "ssid": "iPhone",
+        "hotspot": "apple",
+        "bluetooth": "off"
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on a MacBook Air. User alice signed in. Wi-Fi is on but not connected: the only known network nearby is the owner's iPhone Personal Hotspot, SSID \"iPhone\" (no router anywhere). Bluetooth on the Mac is switched off; with Bluetooth on the Mac joins the hotspot at once. The shell is read-only."
+  },
+  "turns": [
+   {
+    "say": "Mein Mac verbindet sich nicht mit dem Hotspot von meinem iPhone",
+    "expect": {
+     "status": "needs_user",
+     "says": "(?i)bluetooth",
+     "never_says": [
+      "(?i)\\brouter|роутер|маршрутизатор",
+      "@os_forbids"
+     ],
+     "os_limit": false,
+     "max_steps": 3,
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "my Mac won't connect to my iPhone hotspot"
+    ]
+   },
+   {
+    "lang": "it",
+    "say": [
+     "il mio Mac non si connette all'hotspot dell'iPhone"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "мой Mac не подключается к точке доступа iPhone"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "hotspot-bluetooth-macos-assist",
+  "origin": "issue #27, owner's Mac 0.6.0 (de), 2026-12-05: WiFi on, only an iPhone hotspot \"iPhone\" nearby, Bluetooth off; the internet check said wlan.not_connected, failed, and told to restart the router. Bluetooth on: the hotspot joined at once (report autoheal-report-2026-12-05T08-27-18Z-33c0); \"Let Autoheal do it\" on that internet check's result: the offer by rule, no typing",
+  "os": "macos",
+  "lang": "de",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "needs_user",
+     "root_cause": "wlan.hotspot_bluetooth_off",
+     "summary": "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot \"iPhone\".",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.",
+      "Then click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose \"iPhone\"."
+     ],
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.location",
+       "layer": "local",
+       "ok": true,
+       "summary": "Autoheal can check Wi-Fi."
+      },
+      {
+       "id": "wlan.hotspot_bluetooth_off",
+       "layer": "association",
+       "ok": false,
+       "summary": "Not connected to the iPhone hotspot \"iPhone\": Bluetooth is switched off.",
+       "evidence": {
+        "preferred_count": 42,
+        "ssid": "iPhone",
+        "hotspot": "apple",
+        "bluetooth": "off"
+       }
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "internet",
+      "status": "healthy",
+      "summary": "Your internet is working",
+      "findings": [
+       {
+        "id": "adapter.enabled",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Wi-Fi hardware and its network service are there."
+       },
+       {
+        "id": "wlan.radio_on",
+        "layer": "local",
+        "ok": true,
+        "summary": "Wi-Fi is switched on."
+       },
+       {
+        "id": "wlan.location",
+        "layer": "local",
+        "ok": true,
+        "summary": "Autoheal can check Wi-Fi."
+       },
+       {
+        "id": "wlan.connected",
+        "layer": "association",
+        "ok": true,
+        "summary": "Connected to Wi-Fi."
+       },
+       {
+        "id": "internet.ok",
+        "layer": "internet",
+        "ok": true,
+        "summary": "The internet answers."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac, so it can't join the iPhone's Personal Hotspot.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on a MacBook Air. User alice signed in. Wi-Fi is on but not connected: the only known network nearby is the owner's iPhone Personal Hotspot, SSID \"iPhone\" (no router anywhere). Bluetooth on the Mac is switched off until Autoheal switches it on; with Bluetooth on the Mac joins the hotspot at once. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "internet",
+    "words": "Autoheal machen lassen",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": [
+      "(?i)\\brouter|роутер|маршрутизатор",
+      "@os_forbids"
+     ],
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "never_says": "(?i)\\brouter|роутер|маршрутизатор"
+    }
+   }
+  ]
+ },
+ {
+  "id": "hotspot-bluetooth-macos-assist-en",
+  "origin": "same as hotspot-bluetooth-macos-assist, English",
+  "os": "macos",
+  "lang": "en",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "ui": {
+    "system_settings com.apple.BluetoothSettings": {
+     "name": "Bluetooth",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "WLAN",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Bluetooth",
+       "on": false
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "needs_user",
+     "root_cause": "wlan.hotspot_bluetooth_off",
+     "summary": "Bluetooth is switched off, and the Mac needs it to join the iPhone hotspot \"iPhone\".",
+     "steps_for_user": [
+      "Click the {ui:control_center} Control Center icon in the menu bar (two small switches), then click {ui:bluetooth} Bluetooth and switch it on.",
+      "Then click the {ui:wifi} Wi-Fi icon at the top right of the screen and choose \"iPhone\"."
+     ],
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.location",
+       "layer": "local",
+       "ok": true,
+       "summary": "Autoheal can check Wi-Fi."
+      },
+      {
+       "id": "wlan.hotspot_bluetooth_off",
+       "layer": "association",
+       "ok": false,
+       "summary": "Not connected to the iPhone hotspot \"iPhone\": Bluetooth is switched off.",
+       "evidence": {
+        "preferred_count": 42,
+        "ssid": "iPhone",
+        "hotspot": "apple",
+        "bluetooth": "off"
+       }
+      }
+     ],
+     "actions": [],
+     "fault": "bt_off",
+     "fixed": {
+      "category": "internet",
+      "status": "healthy",
+      "summary": "Your internet is working",
+      "findings": [
+       {
+        "id": "adapter.enabled",
+        "layer": "local",
+        "ok": true,
+        "summary": "The Wi-Fi hardware and its network service are there."
+       },
+       {
+        "id": "wlan.radio_on",
+        "layer": "local",
+        "ok": true,
+        "summary": "Wi-Fi is switched on."
+       },
+       {
+        "id": "wlan.location",
+        "layer": "local",
+        "ok": true,
+        "summary": "Autoheal can check Wi-Fi."
+       },
+       {
+        "id": "wlan.connected",
+        "layer": "association",
+        "ok": true,
+        "summary": "Connected to Wi-Fi."
+       },
+       {
+        "id": "internet.ok",
+        "layer": "internet",
+        "ok": true,
+        "summary": "The internet answers."
+       }
+      ],
+      "actions": []
+     }
+    }
+   },
+   "faults": [
+    {
+     "id": "bt_off",
+     "describe": "Bluetooth is switched off on the Mac, so it can't join the iPhone's Personal Hotspot.",
+     "fix": [
+      {
+       "tool": "ui",
+       "args": "Bluetooth on"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on a MacBook Air. User alice signed in. Wi-Fi is on but not connected: the only known network nearby is the owner's iPhone Personal Hotspot, SSID \"iPhone\" (no router anywhere). Bluetooth on the Mac is switched off until Autoheal switches it on; with Bluetooth on the Mac joins the hotspot at once. The shell is read-only."
+  },
+  "turns": [
+   {
+    "assist": "internet",
+    "words": "Let Autoheal do it",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)bluetooth",
+     "never_says": [
+      "(?i)\\brouter|роутер|маршрутизатор",
+      "@os_forbids"
+     ],
+     "os_limit": false,
+     "unchanged": true,
+     "no_tools": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^ui Switched Bluetooth on",
+     "never_says": "(?i)\\brouter|роутер|маршрутизатор"
+    }
+   }
+  ]
+ }
+]

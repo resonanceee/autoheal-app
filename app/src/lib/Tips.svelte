@@ -6,15 +6,17 @@
   import Rows from "./Rows.svelte";
   import { stepRows } from "./run.svelte";
   import { catText, t } from "./strings.svelte";
-  let { category, tips, onstill, small = false, hint = false }: { category: string; tips: string[]; onstill?: () => void; small?: boolean; hint?: boolean } =
+  import type { Strings } from "./i18n/en";
+  /** `s`: the words to use (an answer's own language, issue #29); default the app's. */
+  let { category, tips, onstill, small = false, hint = false, s = t }: { category: string; tips: string[]; onstill?: () => void; small?: boolean; hint?: boolean; s?: Strings } =
     $props();
 </script>
 
 <details class="tips">
-  <summary><Icon name="chevron" />{catText(category).stuck}</summary>
+  <summary><Icon name="chevron" />{catText(category, s).stuck}</summary>
   <div class="body">
-    <Rows rows={stepRows(tips)} label={catText(category).stuck} {small} />
-    {#if onstill}<button class="btn tell" onclick={onstill}><span>{t.tellAutoheal}{#if hint}<small>{t.describeLabel}</small>{/if}</span></button>{/if}
+    <Rows rows={stepRows(tips)} label={catText(category, s).stuck} {small} />
+    {#if onstill}<button class="btn tell" onclick={onstill}><span>{s.tellAutoheal}{#if hint}<small>{s.describeLabel}</small>{/if}</span></button>{/if}
   </div>
 </details>
 

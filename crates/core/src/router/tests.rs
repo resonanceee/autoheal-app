@@ -1,11 +1,11 @@
 use super::*;
 use std::net::TcpListener;
 
-/// Recorded 2026-11-29 from a ZTE router (ZTE, 192.168.1.1) with an M-SEARCH from the Windows lab laptop.
-const TIM_SSDP: &str = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nDATE: Sun, 29 Nov 2026 08:06:52 GMT\r\nEXT:\r\nLOCATION: http://192.168.1.1:52869/MGD.xml\r\nSECURELOCATION.UPNP.ORG: https://192.168.1.1:52443/MGD.xml\r\nOPT: \"http://schemas.upnp.org/upnp/1/0/\"; ns=01\r\n01-NLS: 4d8461da-53a6-11e2-b81e-d7bcfd2d670f\r\nSERVER: Linux, UPnP/1.0, Portable SDK for UPnP devices/2.0\r\nX-User-Agent: redsonic\r\nST: upnp:rootdevice\r\nUSN: uuid:60809696-105a-3721-e8b8-f01b24000001::upnp:rootdevice\r\n\r\n";
+/// Shaped like an ISP router's answer (ExampleNet Router X1, 192.168.1.1) to an M-SEARCH.
+const ISP_SSDP: &str = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nDATE: Sun, 29 Nov 2026 08:06:52 GMT\r\nEXT:\r\nLOCATION: http://192.168.1.1:52869/MGD.xml\r\nSECURELOCATION.UPNP.ORG: https://192.168.1.1:52443/MGD.xml\r\nOPT: \"http://schemas.upnp.org/upnp/1/0/\"; ns=01\r\n01-NLS: 00000000-0000-1000-8000-000000000001\r\nSERVER: Linux, UPnP/1.0, Portable SDK for UPnP devices/2.0\r\nX-User-Agent: examplenet\r\nST: upnp:rootdevice\r\nUSN: uuid:00000000-0000-1000-8000-0012bf000001::upnp:rootdevice\r\n\r\n";
 
-/// The TIM router's admin page <title>, as it sends it (every character a numeric entity).
-const TIM_TITLE: &str = "<html><head><meta charset=\"utf-8\" />\n<title>&#65;&#71;&#71;&#80;&#79;&#78;&#95;&#50;&#48;&#50;&#52;</title></head>";
+/// The ExampleNet router's admin page <title>, as it sends it (every character a numeric entity).
+const ISP_TITLE: &str = "<html><head><meta charset=\"utf-8\" />\n<title>&#82;&#111;&#117;&#116;&#101;&#114;&#32;&#88;&#49;</title></head>";
 
 /// IGD v1 description in the shape of a FRITZ!Box igddesc.xml (root -> WANDevice -> WANConnectionDevice).
 const IGD: &str = r#"<?xml version="1.0"?>
@@ -31,7 +31,7 @@ fn args(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn ssdp_answers_and_urls() {
-    let r = ssdp_reply(TIM_SSDP).unwrap();
+    let r = ssdp_reply(ISP_SSDP).unwrap();
     assert_eq!(r.location, "http://192.168.1.1:52869/MGD.xml");
     assert_eq!(r.server, "Linux, UPnP/1.0, Portable SDK for UPnP devices/2.0");
     assert_eq!(ssdp_reply("NOTIFY * HTTP/1.1\r\nLOCATION: x\r\n\r\n"), None);
@@ -63,7 +63,7 @@ fn description_fields_and_services() {
 
 #[test]
 fn text_helpers() {
-    assert_eq!(title(TIM_TITLE).as_deref(), Some("AGGPON_2024"));
+    assert_eq!(title(ISP_TITLE).as_deref(), Some("Router X1"));
     assert_eq!(title("<TITLE>\n  FRITZ!Box  </TITLE>").as_deref(), Some("FRITZ!Box"));
     assert_eq!(title("<title></title>"), None);
     assert_eq!(unescape("a &amp; b &lt;c&gt; &#x41;&#66; &bogus; & x"), "a & b <c> AB &bogus; & x");
@@ -75,11 +75,11 @@ fn text_helpers() {
 
 #[test]
 fn makers_by_oui() {
-    assert_eq!(maker("f0:1b:24:00:00:01"), Some("ZTE"), "a ZTE router");
-    assert_eq!(maker("F0-1B-24-00-00-01"), Some("ZTE"));
+    assert_eq!(maker("00:12:bf:00:00:01"), Some("Arcadyan"), "an ISP router's maker");
+    assert_eq!(maker("00-12-BF-00-00-01"), Some("Arcadyan"));
     assert_eq!(maker("0:4:e:0:0:1"), Some("AVM"), "macOS arp drops leading zeros");
     assert_eq!(maker("00:04:0e:00:00:01"), Some("AVM"));
-    assert_eq!(maker("f2:1b:24:00:00:01"), None, "locally administered");
+    assert_eq!(maker("02:12:bf:00:00:01"), None, "locally administered");
     assert_eq!(maker("00:00:00:00:00:00"), None);
     assert_eq!(maker("zz"), None);
 }
@@ -120,9 +120,9 @@ fn down_causes() {
     assert_eq!(down_cause(&with("Disconnected"), true), Some("router.wan_down"));
     assert_eq!(down_cause(&with("Connecting"), true), Some("router.wan_down"));
     assert_eq!(down_cause(&with("Connected"), true), Some("router.upstream_down"));
-    // The TIM router: no IGD, an admin page; nothing more exact than "the internet is down".
-    let tim = Router { admin_status: Some("HTTP/1.1 200 OK".into()), admin_title: Some("AGGPON_2024".into()), ..Router::default() };
-    assert_eq!(down_cause(&tim, true), None);
+    // The ExampleNet router: no IGD, an admin page; nothing more exact than "the internet is down".
+    let isp = Router { admin_status: Some("HTTP/1.1 200 OK".into()), admin_title: Some("Router X1".into()), ..Router::default() };
+    assert_eq!(down_cause(&isp, true), None);
     assert_eq!(down_cause(&Router::default(), false), Some("router.unresponsive"));
     assert_eq!(down_cause(&with("Disconnected"), false), Some("router.wan_down"), "its own word first");
 }
@@ -182,11 +182,11 @@ fn every_os_has_a_rule_for_every_cause() {
 #[test]
 fn a_look_is_cached_a_day_per_router() {
     let dir = std::env::temp_dir().join(format!("autoheal-router-{}", std::process::id()));
-    let r = Router { maker: Some("ZTE".into()), admin_title: Some("AGGPON_2024".into()), ..Router::default() };
-    let key = cache_key(Ipv4Addr::new(192, 168, 1, 1), Some("F0:1B:24:00:00:01"));
+    let r = Router { maker: Some("Arcadyan".into()), admin_title: Some("Router X1".into()), ..Router::default() };
+    let key = cache_key(Ipv4Addr::new(192, 168, 1, 1), Some("00:12:BF:00:00:01"));
     assert_eq!(cached(&dir, &key, 1000), None, "nothing saved yet");
     store(&dir, &key, 1000, &r);
-    assert_eq!(cached(&dir, "f0:1b:24:00:00:01", 1000 + 3600), Some(r), "same router, an hour later");
+    assert_eq!(cached(&dir, "00:12:bf:00:00:01", 1000 + 3600), Some(r), "same router, an hour later");
     assert_eq!(cached(&dir, &key, 1000 + CACHE_FOR), None, "a day later: look again");
     assert_eq!(cached(&dir, "00:04:0e:00:00:01", 1001), None, "another router");
     assert_eq!(cache_key(Ipv4Addr::new(10, 0, 0, 1), None), "10.0.0.1");

@@ -255,7 +255,12 @@ fn connection(c: &mut Ctx) -> Vec<Finding> {
                 return vec![Finding::bad("wlan.auth_failed", l, &format!("The saved password for \"{}\" is not accepted.", n.ssid), ev)];
             }
         }
-        return vec![Finding::bad("wlan.not_connected", l, &format!("Not connected to \"{}\" even though it is nearby.", n.ssid), ev)];
+        let line = format!("Not connected to \"{}\" even though it is nearby.", n.ssid);
+        // A phone's hotspot is no router: the phone's own settings instead (issue #27).
+        if crate::net::phone_hotspot(&n.ssid).is_some() {
+            return vec![Finding::bad("wlan.hotspot_not_connected", l, &line, ev)];
+        }
+        return vec![Finding::bad("wlan.not_connected", l, &line, ev)];
     }
 
     // Nothing saved is nearby. A network used before may be: its saved settings were lost (profile_missing,

@@ -214,3 +214,12 @@ steps = [
 title = "Das Netzwerksymbol zeigt ein Fragezeichen"
 problem = "Das Fragezeichen am Netzwerksymbol kommt von der eigenen Internetprüfung des Computers, die dieses Netzwerk blockiert. Ihr Internet funktioniert."
 steps = ["Sie müssen nichts tun. Das Fragezeichen kann bleiben, solange Sie dieses Netzwerk nutzen."]
+
+[rule."wlan.hotspot_not_connected"]
+problem = "Der Computer ist nicht mit dem Telefon-Hotspot „{ssid}“ verbunden, obwohl er in der Nähe ist."
+fixed = "Ich habe die Verbindung zum Hotspot „{ssid}“ hergestellt."
+steps = [
+  "Prüfen Sie am Telefon, ob der Hotspot eingeschaltet ist. Auf einem iPhone: Einstellungen, dann „Persönlicher Hotspot“, „Zugriff für andere erlauben“ einschalten und auf diesem Bildschirm bleiben, bis der Computer verbunden ist.",
+  "Schalten Sie auf einem iPhone 12 oder neuer auf diesem Bildschirm auch „Kompatibilität maximieren“ ein.",
+  "Öffnen Sie das {ui:system_menu} Netzwerkmenü (meist in einer Ecke oben oder unten auf dem Bildschirm) und wählen Sie „{ssid}“.",
+]

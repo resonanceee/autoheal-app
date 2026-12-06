@@ -1045,9 +1045,35 @@ pub fn close_refusal(text: &str, trace: &[Value]) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join(" "))
 }
 
+/// close_app found none of the apps it was asked about open, every time it was called (`trace`: the run's tool
+/// calls): its own line ("Microsoft Teams is not open."), never the model's guesses around it (gate: "it runs in the
+/// background, quit it in Activity Monitor"). None when close_app wasn't called or anything else came back.
+pub fn close_not_open(trace: &[Value]) -> Option<String> {
+    let calls: Vec<&Value> = trace.iter().filter(|t| t["tool"] == "close_app").collect();
+    let none_open = |t: &&Value| {
+        let s = t["result"]["summary"].as_str().unwrap_or("");
+        t["result"]["outcome"] == "refused" && !s.is_empty() && autoheal_core::sentences(s).iter().all(|l| l.starts_with("No open app called"))
+    };
+    if calls.is_empty() || !calls.iter().all(none_open) {
+        return None;
+    }
+    wanted(&calls[0]["args"]).first().map(|app| format!("{app} is not open."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_not_open_only_when_every_call_found_nothing() {
+        let call = |names: &[&str], r: Value| json!({"tool": "close_app", "args": {"names": names}, "result": r});
+        let none = json!({"outcome": "refused", "summary": "No open app called Microsoft Teams was found. No open app called Teams was found."});
+        assert_eq!(close_not_open(&[call(&["Microsoft Teams", "Teams"], none.clone())]).as_deref(), Some("Microsoft Teams is not open."));
+        let asks = json!({"outcome": "needs_user", "summary": "Close Microsoft Teams? Unsaved work in it may be lost."});
+        assert_eq!(close_not_open(&[call(&["Teams"], none.clone()), call(&["MS Teams"], asks)]), None);
+        assert_eq!(close_not_open(&[call(&["Finder"], json!({"outcome": "refused", "summary": "Finder is part of the system: Autoheal never closes it."}))]), None);
+        assert_eq!(close_not_open(&[]), None);
+    }
 
     fn procs() -> Vec<Proc> {
         parse_procs("4\tsvchost\tHost Process\t\n10\texplorer\tWindows Explorer\t\n11\tmspaint\tPaint\tUntitled - Paint\n12\tautoheal-app\tAutoheal\tAutoheal\n13\tchrome\tGoogle Chrome\tNews\n14\tchrome\tGoogle Chrome\t\n15\tChromium\tChromium\t\n")

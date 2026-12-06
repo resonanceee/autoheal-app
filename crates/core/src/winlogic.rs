@@ -795,9 +795,9 @@ mod tests {
     #[test]
     fn switched_off_devices_are_not_driver_problems() {
         let v = json!({"d": [
-            {"id": "PCI\\VEN_10DE&DEV_24DD&SUBSYS_0A971028&REV_A1\\4&1A2B3C4&0&0009", "kind": "display", "name": "NVIDIA GeForce RTX 3070 Laptop GPU", "problem": 22, "inf": "oem118.inf", "version": "32.0.16.1060", "provider": "NVIDIA", "installed": 1790696970, "first": 1749905030},
-            {"id": "PCI\\VEN_1002&DEV_1638&SUBSYS_0A6F1028&REV_C5\\4&5E6F7A8B&0&0041", "kind": "display", "name": "AMD Radeon(TM) Graphics", "problem": 0, "inf": "", "version": "", "provider": "", "installed": {}, "first": {}},
-            {"id": "ACPI\\DELL0A6F\\3&9C8D7E6F&0", "kind": "touchpad", "name": "I2C HID Device", "problem": 0, "installed": {}, "first": {}}]});
+            {"id": "PCI\\VEN_10DE&DEV_24DD&SUBSYS_00001234&REV_A1\\4&1A2B3C4&0&0009", "kind": "display", "name": "NVIDIA GeForce RTX 3070 Laptop GPU", "problem": 22, "inf": "oem118.inf", "version": "32.0.16.1060", "provider": "NVIDIA", "installed": 1790696970, "first": 1749905030},
+            {"id": "PCI\\VEN_1002&DEV_1638&SUBSYS_00005678&REV_C5\\4&5E6F7A8B&0&0041", "kind": "display", "name": "AMD Radeon(TM) Graphics", "problem": 0, "inf": "", "version": "", "provider": "", "installed": {}, "first": {}},
+            {"id": "ACPI\\FAKE0001\\3&9C8D7E6F&0", "kind": "touchpad", "name": "I2C HID Device", "problem": 0, "installed": {}, "first": {}}]});
         let devs: Vec<Dev> = ps_items(&ps_clean(v)["d"]).into_iter().filter_map(|d| serde_json::from_value(d).ok()).collect();
         assert_eq!(devs.len(), 3);
         assert_eq!(driver_problem(&devs, NOW).map(|x| x.0), None, "a recent driver change doesn't make it broken either");
@@ -868,7 +868,7 @@ mod tests {
 
     const REPORT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <BatteryReport xmlns="http://schemas.microsoft.com/battery/2012"><ReportInformation><ReportVersion>1</ReportVersion></ReportInformation>
-<Batteries><Battery><Id>DELL 5YHR4</Id><Manufacturer>SMP &amp; Co</Manufacturer><SerialNumber>1</SerialNumber><ManufactureDate/><Chemistry>LION</Chemistry>
+<Batteries><Battery><Id>FAKE 0001</Id><Manufacturer>SMP &amp; Co</Manufacturer><SerialNumber>1</SerialNumber><ManufactureDate/><Chemistry>LION</Chemistry>
 <LongTerm>1</LongTerm><RelativeCapacity>0</RelativeCapacity><DesignCapacity>56000</DesignCapacity><FullChargeCapacity>50400</FullChargeCapacity><CycleCount>312</CycleCount></Battery>
 <Battery><Id></Id><Manufacturer/><Chemistry>????</Chemistry><DesignCapacity>0</DesignCapacity><FullChargeCapacity>4294967295</FullChargeCapacity><CycleCount/></Battery></Batteries>
 <RecentUsage/></BatteryReport>"#;
@@ -877,7 +877,7 @@ mod tests {
     fn battery_report_xml_is_parsed() {
         let b = battery_report(REPORT);
         assert_eq!(b.len(), 2);
-        assert_eq!(b[0], BatteryInfo { id: "DELL 5YHR4".into(), manufacturer: "SMP & Co".into(), chemistry: "LION".into(), design: Some(56000), full: Some(50400), cycles: Some(312) });
+        assert_eq!(b[0], BatteryInfo { id: "FAKE 0001".into(), manufacturer: "SMP & Co".into(), chemistry: "LION".into(), design: Some(56000), full: Some(50400), cycles: Some(312) });
         assert_eq!((b[1].design, b[1].full, b[1].cycles, b[1].manufacturer.as_str()), (Some(0), Some(4294967295), None, ""));
         assert_eq!(b[0].health_pct(), Some(90));
         assert!(battery_report("<BatteryReport><Batteries/></BatteryReport>").is_empty());

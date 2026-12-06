@@ -15,13 +15,13 @@
        "id": "audio.mic",
        "layer": "local",
        "ok": true,
-       "summary": "The microphone works and is not muted."
+       "summary": "The microphone is on."
       },
       {
        "id": "audio.output",
        "layer": "local",
        "ok": true,
-       "summary": "Sound plays from the speakers."
+       "summary": "The speakers are on and audible."
       }
      ],
      "actions": []
@@ -207,13 +207,13 @@
        "id": "audio.mic",
        "layer": "local",
        "ok": true,
-       "summary": "The microphone works and is not muted."
+       "summary": "The microphone is on."
       },
       {
        "id": "audio.output",
        "layer": "local",
        "ok": true,
-       "summary": "Sound plays from the speakers."
+       "summary": "The speakers are on and audible."
       }
      ],
      "actions": []
@@ -363,7 +363,7 @@
        "id": "audio.mic",
        "layer": "local",
        "ok": true,
-       "summary": "The microphone works and is not muted."
+       "summary": "The microphone is on."
       }
      ],
      "actions": []
@@ -438,13 +438,13 @@
        "id": "camera.device",
        "layer": "local",
        "ok": true,
-       "summary": "A camera is connected and switched on."
+       "summary": "The camera is found and switched on."
       },
       {
        "id": "camera.privacy",
        "layer": "local",
        "ok": true,
-       "summary": "Apps may use the camera."
+       "summary": "Apps are allowed to use the camera."
       }
      ],
      "actions": []
@@ -515,7 +515,7 @@
        "id": "audio.mic",
        "layer": "local",
        "ok": true,
-       "summary": "The microphone works and is not muted."
+       "summary": "The microphone is on."
       }
      ],
      "actions": []
@@ -921,7 +921,7 @@
        "id": "camera.device",
        "layer": "local",
        "ok": true,
-       "summary": "The camera works."
+       "summary": "The camera is found and switched on."
       },
       {
        "id": "camera.allowed",

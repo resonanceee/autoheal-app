@@ -166,3 +166,21 @@ steps = [
   "Wenn Sie hinter dem Router des Anbieters einen eigenen Router angeschlossen haben, stellen Sie einen davon auf Bridge- oder Access-Point-Modus (siehe Handbuch), oder bitten Sie Ihren Anbieter darum.",
   "Wenn alles funktioniert, was Sie nutzen, können Sie die beiden Router so lassen.",
 ]
+
+[rule."wlan.hotspot_bluetooth_off"]
+title = "Bluetooth ist aus, daher verbindet sich der iPhone-Hotspot nicht"
+problem = "Bluetooth ist ausgeschaltet, und der Mac braucht es, um sich mit dem iPhone-Hotspot „{ssid}“ zu verbinden."
+steps = [
+  "Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum (zwei kleine Schalter), dann auf {ui:bluetooth} „Bluetooth“, und schalten Sie es ein.",
+  "Klicken Sie danach oben rechts auf dem Bildschirm auf das {ui:wifi} WLAN-Symbol und wählen Sie „{ssid}“.",
+]
+
+[rule."wlan.hotspot_not_connected"]
+title = "Nicht mit dem Hotspot des Telefons verbunden"
+problem = "Der Mac ist nicht mit dem Telefon-Hotspot „{ssid}“ verbunden, obwohl er in der Nähe ist."
+fixed = "Ich habe die Verbindung zum Hotspot „{ssid}“ hergestellt."
+steps = [
+  "Prüfen Sie am Telefon, ob der Hotspot eingeschaltet ist. Auf einem iPhone: Einstellungen, dann „Persönlicher Hotspot“, „Zugriff für andere erlauben“ einschalten und auf diesem Bildschirm bleiben, bis der Mac verbunden ist.",
+  "Schalten Sie auf einem iPhone 12 oder neuer auf diesem Bildschirm auch „Kompatibilität maximieren“ ein.",
+  "Klicken Sie oben rechts auf dem Bildschirm auf das {ui:wifi} WLAN-Symbol und wählen Sie „{ssid}“. Damit der Mac ohne Passwort beitritt, müssen Mac und iPhone denselben Apple Account verwenden.",
+]

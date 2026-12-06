@@ -417,7 +417,7 @@ impl Machine for LinuxMachine<'_> {
                         Ok(crate::appinfo::linux_facts(n, &home, &mut root, &mut user).to_string())
                     }
                     _ => Err(a[0].clone()),
-                })
+                }, crate::updates::today())
             }
             "app_media_access" => {
                 if args["agreed"] == true {

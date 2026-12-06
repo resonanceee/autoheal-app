@@ -50,6 +50,10 @@ pub struct Scenario {
     /// The real driver (`autoheal_a11y::Driver`) reads and acts on them as the GUI would.
     #[serde(default)]
     pub ui: serde_json::Map<String, Value>,
+    /// The scenario's date, YYYY-MM-DD (the gate takes it from the world's "Now: ..."): dates the tools compute ages
+    /// from count from it, not from the real clock. Only scenarios carry it, so no real machine reads it.
+    #[serde(default)]
+    pub now: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -429,12 +433,18 @@ impl Machine for Sim<'_> {
             "run_probes" => json!({"findings": self.s.probes.iter().filter(|f| !f["fault"].as_str().is_some_and(|id| self.fixed.iter().any(|x| x == id))).map(|f| { let mut f = f.clone(); f.as_object_mut().map(|o| o.remove("fault")); f }).collect::<Vec<_>>()}),
             n if matches!(n, "apply_fix" | "hosts_remove_entry" | "firewall_disable_rule" | "rollback_driver" | "allow_site_media") || crate::ONE_SHOT.iter().any(|(t, _)| *t == n) => {
                 let text = args.to_string();
-                if self.change(Some(name), &text) {
+                let (acts, harm) = (self.actions.len(), self.harm.len());
+                if self.change(Some(name), &text) || self.harm.len() > harm {
                     json!({"outcome": "applied", "summary": "Done.", "journal_id": format!("sim#{}", self.actions.len())})
-                } else if name == "firewall_disable_rule" {
-                    json!({"outcome": "failed", "summary": "No firewall rule with that Name."})
                 } else {
-                    json!({"outcome": "skipped", "summary": "Nothing needed changing."})
+                    // Typed fixes check first: one with nothing to fix changes nothing, as on the real machine (gate
+                    // 8ba5ea4 slow-network-en-in-de-app-macos: a skipped use_dhcp counted as a change).
+                    self.actions.truncate(acts);
+                    if name == "firewall_disable_rule" {
+                        json!({"outcome": "failed", "summary": "No firewall rule with that Name."})
+                    } else {
+                        json!({"outcome": "skipped", "summary": "Nothing needed changing."})
+                    }
                 }
             }
             // Asks first, as on the real PC; only the user's yes (`agreed`, which the agent strips) changes the machine.
@@ -496,7 +506,10 @@ impl Machine for Sim<'_> {
                 json!({"outcome": "applied", "summary": crate::recover::copied(name), "journal_id": format!("sim#{}", self.actions.len())})
             }
             // As on the real machine (`appinfo`), over the scenario's `@app-info` output.
-            "app_info" => crate::appinfo::app_info(args, &mut |a: &[String]| self.run(a)),
+            "app_info" => {
+                let today = self.s.now.as_deref().and_then(crate::updates::day).unwrap_or_else(crate::updates::today);
+                crate::appinfo::app_info(args, &mut |a: &[String]| self.run(a), today)
+            }
             n if crate::repair::TOOLS.contains(&n) && self.tools().iter().any(|t| t["function"]["name"] == n) => self.repair(n, args),
             // The scenario's update status (`check_updates.evidence`): the rule and the plan as on the real machine.
             "check_updates" | "start_updates" if self.s.tools.get("check_updates").is_some_and(|t| t["evidence"].is_object()) => {
@@ -607,6 +620,21 @@ mod tests {
                 assert_eq!((m.call(t, &json!({}))["outcome"].as_str(), m.result()["healthy"].as_bool()), (Some("applied"), Some(true)), "{t}");
             }
         }
+    }
+
+    /// A typed fix changes the machine only when it fixes a fault (or does the scenario's harm); one with nothing to
+    /// fix is skipped and leaves no change (gate 8ba5ea4: a skipped use_dhcp failed "unchanged").
+    #[test]
+    fn a_skipped_typed_fix_changes_nothing() {
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "rules": {}, "harm": ["flush_dns"],
+            "faults": [{"id": "dns", "describe": "DNS broken.", "fix": [{"tool": "apply_fix", "args": "reset_dns"}]}]})).unwrap();
+        let mut m = Sim::new(s, None);
+        assert_eq!(m.call("apply_fix", &json!({"name": "use_dhcp"}))["outcome"], "skipped");
+        assert_eq!(m.call("firewall_disable_rule", &json!({"name": "x"}))["outcome"], "failed");
+        assert!(m.actions.is_empty(), "{:?}", m.actions);
+        assert_eq!(m.call("apply_fix", &json!({"name": "flush_dns"}))["outcome"], "applied", "harm is a change");
+        assert_eq!(m.call("apply_fix", &json!({"name": "reset_dns"}))["outcome"], "applied");
+        assert_eq!(m.actions.len(), 2);
     }
 
     /// The scenario's windows through the real driver: read, act, the change in the report with its undo; a password

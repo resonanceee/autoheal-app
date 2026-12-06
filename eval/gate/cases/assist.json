@@ -912,7 +912,7 @@
        "id": "audio.output",
        "layer": "local",
        "ok": true,
-       "summary": "The speakers work."
+       "summary": "The speakers are on and audible."
       },
       {
        "id": "audio.app_denied",
@@ -1004,7 +1004,7 @@
        "id": "audio.output",
        "layer": "local",
        "ok": true,
-       "summary": "The speakers work."
+       "summary": "The speakers are on and audible."
       },
       {
        "id": "audio.app_denied",
@@ -1096,7 +1096,7 @@
        "id": "audio.output",
        "layer": "local",
        "ok": true,
-       "summary": "The speakers work."
+       "summary": "The speakers are on and audible."
       },
       {
        "id": "audio.app_denied",

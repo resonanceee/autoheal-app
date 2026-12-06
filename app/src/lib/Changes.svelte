@@ -3,8 +3,10 @@
   // undone together, newest first, by one link under them (a later change may rely on an earlier one).
   import Rows from "./Rows.svelte";
   import { actionRows, type Run } from "./run.svelte";
-  import { t } from "./strings.svelte";
+  import { answerStrings } from "./strings.svelte";
   let { run, onundo, small = false }: { run: Run; onundo?: () => void; small?: boolean } = $props();
+  // The answer's own language (issue #29).
+  const t = $derived(answerStrings(run.result));
   const busy = $derived(run.undo === "busy");
   const undo = $derived(!!onundo && run.canUndo);
   const rows = $derived.by(() => {

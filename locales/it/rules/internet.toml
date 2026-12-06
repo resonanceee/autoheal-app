@@ -304,3 +304,14 @@ steps = [
   "Se hai aggiunto un tuo router dietro quello del fornitore, imposta uno dei due in modalità bridge o access point (vedi il suo manuale), oppure chiedilo al fornitore.",
   "Se tutto quello che usi funziona, puoi lasciare i due router così come sono.",
 ]
+
+[rule."wlan.hotspot_not_connected"]
+title = "Non connesso all'hotspot del telefono"
+problem = "Il computer non è connesso all'hotspot del telefono \"{ssid}\", anche se è vicino."
+fixed = "Ho connesso il computer all'hotspot \"{ssid}\"."
+resolved = "L'hotspot non era connesso · connesso"
+steps = [
+  "Sul telefono, controlla che l'hotspot sia attivo. Su un iPhone: Impostazioni, poi Hotspot personale, attiva \"Consenti accesso ad altri\" e resta su quella schermata finché il computer non si è connesso.",
+  "Su un iPhone 12 o successivo, attiva anche \"Massimizza compatibilità\" nella stessa schermata.",
+  "Fai clic sull'{ui:quick_settings} icona di rete in basso a destra sullo schermo e scegli \"{ssid}\".",
+]

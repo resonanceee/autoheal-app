@@ -122,6 +122,18 @@ problem = "The computer is not connected to your WiFi, even though it is nearby.
 fixed = "I connected to your WiFi network."
 steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
 
+# A phone's hotspot (crate::net::phone_hotspot, by its name) is no router: the phone's own settings instead (issue #27).
+[[rule]]
+id = "wlan.hotspot_not_connected"
+fixes = ["connect_wifi"]
+problem = "The computer is not connected to the phone hotspot \"{ssid}\", even though it is nearby."
+fixed = "I connected to the hotspot \"{ssid}\"."
+steps = [
+  "On the phone, check the hotspot is on. On an iPhone: Settings, then Personal Hotspot, switch on \"Allow Others to Join\" and stay on that screen until the computer has joined.",
+  "On an iPhone 12 or later, also switch on \"Maximize Compatibility\" on that screen.",
+  "Open the {ui:system_menu} network menu (usually at the top or bottom corner of the screen) and choose \"{ssid}\".",
+]
+
 [[rule]]
 id = "wlan.no_profile"
 wait = "Waiting for WiFi to reconnect…"

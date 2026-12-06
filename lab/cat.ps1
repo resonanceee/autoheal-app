@@ -385,7 +385,7 @@ function RestoreSlow($b, $err) {
 
 # ---------- pointer ----------
 # The touchpad is the HID top-level collection Digitizer/Touch Pad (HID_DEVICE_UP:000D_U:0005, what a Precision
-# Touchpad exposes) plus its parent (here the I2C HID device ACPI\DELL0A6F, driver hidi2c). Nothing else is touched.
+# Touchpad exposes) plus its parent (here the I2C HID device ACPI\FAKE0001, driver hidi2c). Nothing else is touched.
 $TpUri = 'ms-settings:devices-touchpad'
 $TpSwitch = 'SystemSettings_Input_Touch_EnableTouchPad_ToggleSwitch'
 $TpStatus = "Registry::HKU\$Sid\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status"

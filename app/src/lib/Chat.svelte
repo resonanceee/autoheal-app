@@ -8,7 +8,8 @@
 <script lang="ts">
   // "Ask Autoheal": free-text problems go to the AI agent through the same `fix` call; each run is one assistant message.
   import { onDestroy, tick } from "svelte";
-  import { catText, lang, osName, t } from "./strings.svelte";
+  import { answerStrings, catText, lang, languages, osName, t, type Lang } from "./strings.svelte";
+  import { answerLang } from "./answerlang";
   import { checkRows, pastOutcome, stepRows } from "./run.svelte";
   import Icon from "./Icon.svelte";
   import Rows from "./Rows.svelte";
@@ -16,23 +17,26 @@
   import Changes from "./Changes.svelte";
   import Logo from "./Logo.svelte";
   import Preview from "./Preview.svelte";
+  import SignIn from "./SignIn.svelte";
   import { metaText } from "./found";
 
   let {
-    turns, queued, online, why, note, busy, onredeem, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover,
+    turns, queued, online, why, note, busy, signedIn, onsignedin, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover,
   }: {
     turns: Turn[];
     /** Messages sent while a run was going; the page sends them one by one, in order, as runs end. */
     queued: { id: number; text: string }[];
     online: boolean;
     /** Why it can't run when `online` is false: "not_set_up" (no key), "offline", "unreachable", "limit_reached", or
-     *  (beta) "invite_required" / "code_disabled": then the thread shows the invite code form. */
+     *  "sign_in_required" (older services: "invite_required" / "code_disabled"): then the thread shows sign-in. */
     why: string;
     /** The service's sentence for "limit_reached" (when the questions reset); shown in place of the offline text. */
     note: string;
     busy: boolean;
-    /** Beta: redeems an invite code; resolves "" when it worked (the page then has the assistant ready), else the error. */
-    onredeem: (code: string) => Promise<string>;
+    /** An account is signed in (with "code_disabled": its invite code no longer works, so another account is offered). */
+    signedIn: boolean;
+    /** Signed in: the page refreshes its status (the assistant is then ready). */
+    onsignedin: () => Promise<void>;
     /** "New chat": drops the conversation (no confirm; only context is lost). */
     onnew: () => void;
     /** Sends, or queues while `busy`. */
@@ -57,26 +61,7 @@
   let text = $state("");
   let canListen = $state(false);
   sttAvailable().then((ok) => (canListen = ok));
-  const invite = $derived(why === "invite_required" || why === "code_disabled");
-  let code = $state("");
-  let codeErr = $state("");
-  let redeeming = $state(false);
-  // A disabled code is said at once; the other errors after a try.
-  const codeWhy = $derived(codeErr || (why === "code_disabled" ? "code_disabled" : ""));
-  let codeInput = $state<HTMLInputElement>();
-  // The field is the first thing to use: a disabled button alone read as "broken" to a tester.
-  $effect(() => codeInput?.focus());
-  async function redeemCode(e: SubmitEvent) {
-    e.preventDefault();
-    if (!code.trim()) {
-      codeErr = "empty";
-      codeInput?.focus();
-      return;
-    }
-    redeeming = true;
-    codeErr = await onredeem(code.trim());
-    redeeming = false;
-  }
+  const signIn = $derived(why === "sign_in_required" || why === "invite_required" || why === "code_disabled");
   let thread: HTMLElement;
   let capsule = $state<HTMLElement>();
   // Messages scrolled under the capsule: it turns near-solid so their text doesn't show through it.
@@ -84,6 +69,9 @@
   const measure = () => (under = !!capsule && thread.lastElementChild!.getBoundingClientRect().bottom > capsule.getBoundingClientRect().top);
   const last = $derived(turns.at(-1));
   const lastRun = $derived(last && "run" in last ? last.run : null);
+  // Sign-in said in the thread after an answer is in that answer's language (issue #29); with none, the app's.
+  const lastResult = $derived((turns.findLast((x) => "run" in x) as { run: Run } | undefined)?.run.result);
+  const signInLang = $derived(answerLang(lastResult?.language, lang.current, Object.keys(languages) as Lang[]));
   // A pending free-text question (e.g. a WiFi password) is answered through the capsule; a yes/no or a choice by its chips.
   const pending = $derived(
     lastRun?.result?.status === "needs_user" && !lastRun.calm && !lastRun.result.needs_user?.kind.startsWith("confirm_") && !lastRun.result.needs_user?.options?.length
@@ -159,13 +147,13 @@
 
 {#snippet details(run: Run)}
   {@const r = run.result!}
-  {#if ondetails && (r.details || r.findings.length)}<button class="to-details" onclick={() => ondetails(run)}>{t.details}</button>{/if}
+  {#if ondetails && (r.details || r.findings.length)}<button class="to-details" onclick={() => ondetails(run)}>{answerStrings(r).details}</button>{/if}
 {/snippet}
 
 <div class="scroll" bind:this={thread} onscroll={measure}>
   <div class="head">
     <h1 tabindex="-1">{t.chatTitle}</h1>
-    {#if !invite}<small id="chat-why">{online ? t.chatNeedsNet : note || (why === "not_set_up" ? t.chatNotSetUp : t.chatOffline)}</small>{/if}
+    {#if !signIn}<small id="chat-why">{online ? t.chatNeedsNet : note || (why === "not_set_up" ? t.chatNotSetUp : t.chatOffline)}</small>{/if}
     {#if turns.length}<button class="new" onclick={onnew} disabled={busy}><Icon name="plus" />{t.chatNew}</button>{/if}
   </div>
   <div class="thread">
@@ -205,6 +193,8 @@
               <p>{t.errorTitle}. {t.errorHint}</p>
               {#if isLast}<div class="chips"><button class="chip" onclick={() => onretry(run)}>{t.tryAgain}</button></div>{/if}
             {:else if r}
+              <!-- One language per answer (issue #29): its lines and buttons in the language it is written in. -->
+              {@const s = answerStrings(r)}
               <!-- An escalated reply carries the checks it inherited: they already show above it. -->
               <!-- Ends with steps only the user can do (no question): what's wrong in one line, then the steps. -->
               <!-- A question back with no steps (which offices?) reads as a plain message, answered in the box. -->
@@ -213,18 +203,18 @@
                    checks are behind Details (History, the report). -->
               {@const offer = r.status === "needs_user" && !!r.needs_user?.kind.startsWith("confirm_") && !run.calm}
               {@const brief = offer || (r.status === "fixed" && !run.calm)}
-              {#if r.findings.length && !run.params.escalate && !userSteps && !brief}<Rows small rows={checkRows(r, 3)} label={t.stepsTitle} />{/if}
+              {#if r.findings.length && !run.params.escalate && !userSteps && !brief}<Rows small rows={checkRows(r, 3, s)} label={s.stepsTitle} />{/if}
               {#if userSteps}
                 <p>{r.summary}</p>
-                <Rows rows={stepRows(r.steps_for_user)} label={t.userStepsTitle(r.steps_for_user.length)} />
-                {#if r.os_limit}<p class="sub limit"><Icon name="lock" />{t.osLimit(osName)}</p>{/if}
+                <Rows rows={stepRows(r.steps_for_user)} label={s.userStepsTitle(r.steps_for_user.length)} />
+                {#if r.os_limit}<p class="sub limit"><Icon name="lock" />{s.osLimit(osName)}</p>{/if}
               {:else if run.calm}
-                <p>{r.status === "failed" ? r.summary : t.declinedLead}</p>
+                <p>{r.status === "failed" ? r.summary : s.declinedLead}</p>
               {:else if !offer}
                 <p>{r.summary}</p>
-                {#if (r.status === "healthy" || r.status === "fixed") && r.tips?.length}<Tips category={r.category} tips={r.tips} small />{/if}
+                {#if (r.status === "healthy" || r.status === "fixed") && r.tips?.length}<Tips category={r.category} tips={r.tips} small {s} />{/if}
               {/if}
-              {#if r.steps_for_user.length && !run.calm && !userSteps && !offer}<Rows rows={stepRows(r.steps_for_user)} label={t.notYourFaultSteps} />{/if}
+              {#if r.steps_for_user.length && !run.calm && !userSteps && !offer}<Rows rows={stepRows(r.steps_for_user)} label={s.notYourFaultSteps} />{/if}
               <!-- What it changed, with Undo as a quiet link there (on the latest answer only). -->
               {#if run.applied.length && run.undo !== "done"}
                 <Changes {run} small onundo={isLast && !run.calm && r.status !== "needs_reboot" ? () => onundo(run) : undefined} />
@@ -244,13 +234,13 @@
                           {#if isLast}<Preview {f} />{/if}
                         </span>
                         {#if need.kind === "choose_found" && isLast}
-                          <button class="chip" aria-describedby="find-{f.id}" onclick={() => onreply(run, need.kind, f.id)}>{t.recover.restore}</button>
+                          <button class="chip" aria-describedby="find-{f.id}" onclick={() => onreply(run, need.kind, f.id)}>{s.recover.restore}</button>
                         {/if}
                       </li>
                     {/each}
                   </ul>
                   {#if (need.more ?? 0) > 0 && isLast && onrecover}
-                    <div class="chips"><button class="chip" onclick={() => onrecover(need.query ?? "")}>{t.recover.showAll(need.finds.length + (need.more ?? 0))}</button></div>
+                    <div class="chips"><button class="chip" onclick={() => onrecover(need.query ?? "")}>{s.recover.showAll(need.finds.length + (need.more ?? 0))}</button></div>
                   {/if}
                 {/if}
                 <p class="question">{need.prompt}</p>
@@ -260,8 +250,8 @@
                   </div>
                 {:else if need.kind.startsWith("confirm_") && isLast}
                   <div class="chips" role="group" aria-label={need.prompt}>
-                    <button class="chip big yes" onclick={() => onreply(run, need.kind, "yes")}>{t.yes}</button>
-                    <button class="chip big" onclick={() => onreply(run, need.kind, "no")}>{t.no}</button>
+                    <button class="chip big yes" onclick={() => onreply(run, need.kind, "yes")}>{s.yes}</button>
+                    <button class="chip big" onclick={() => onreply(run, need.kind, "no")}>{s.no}</button>
                   </div>
                 {/if}
                 {#if brief}{@render details(run)}{/if}
@@ -274,49 +264,45 @@
                 {@const info = r.category === "info"}
                 <!-- What an app is (and how to remove it): nothing was broken, so no "it works" replies. -->
                 {#if replies}
-                  <div class="chips" role="group" aria-label={t.userStepsTitle(r.steps_for_user.length)}>
+                  <div class="chips" role="group" aria-label={s.userStepsTitle(r.steps_for_user.length)}>
                     {#if !info}
-                      <button class="chip big yes" onclick={onworks}>{t.replyDone}</button>
-                      <button class="chip big" onclick={() => onsend(t.replyNoHelp)}>{t.replyNoHelp}</button>
+                      <button class="chip big yes" onclick={onworks}>{s.replyDone}</button>
+                      <button class="chip big" onclick={() => onsend(s.replyNoHelp)}>{s.replyNoHelp}</button>
                     {/if}
-                    <button class="chip big" onclick={() => onsend(t.replyCantFind)}>{t.replyCantFind}</button>
+                    <button class="chip big" onclick={() => onsend(s.replyCantFind)}>{s.replyCantFind}</button>
                   </div>
                 {/if}
                 <div class="chips">
                   {#if info && r.status !== "failed"}
                     <!-- only "Save report": a follow-up question goes in the box -->
                   {:else if (r.status === "fixed" || r.status === "healthy") && !replies}
-                    <button class="chip big yes" onclick={onworks}>{t.chatWorks}</button>
+                    <button class="chip big yes" onclick={onworks}>{s.chatWorks}</button>
                   {:else if r.status === "not_your_fault" || userSteps}
-                    <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{t.checkAgain}</button>
-                    {#if userSteps && !replies}<button class="chip" onclick={onworks}>{t.chatWorks}</button>{/if}
+                    <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{s.checkAgain}</button>
+                    {#if userSteps && !replies}<button class="chip" onclick={onworks}>{s.chatWorks}</button>{/if}
                   {:else if r.status === "needs_reboot" && !run.calm}
-                    <button class="chip" onclick={() => onrestart(run)}>{t.restartNow}</button>
+                    <button class="chip" onclick={() => onrestart(run)}>{s.restartNow}</button>
                   {:else if r.status === "failed" && !run.calm}
-                    <button class="chip" onclick={() => onretry(run)}>{t.tryAgain}</button>
+                    <button class="chip" onclick={() => onretry(run)}>{s.tryAgain}</button>
                   {/if}
                   {#if r.status !== "needs_reboot" && !run.calm && run.undo !== "done" && !replies && !info}
-                    <button class="chip big" onclick={() => onstill(run)}>{t.tellAutoheal}</button>
+                    <button class="chip big" onclick={() => onstill(run)}>{s.tellAutoheal}</button>
                   {/if}
-                  <button class="chip" onclick={() => onsave(run)}>{t.saveReport}</button>
+                  <button class="chip" onclick={() => onsave(run)}>{s.saveReport}</button>
                 </div>
               {/if}
-              {#if run.note && run.undo !== "done"}<p class="sub" role="status">{run.note}{#if run.saved && run.note === t.saved} <button class="chip" onclick={() => revealFile(run.saved).catch(console.error)}>{t.showInFolder}</button>{/if}</p>{/if}
+              {#if run.note && run.undo !== "done"}<p class="sub" role="status">{run.note}{#if run.saved} <button class="chip" onclick={() => revealFile(run.saved).catch(console.error)}>{t.showIn(osName)}</button>{/if}</p>{/if}
             {/if}
           </div>
         </div>
       {/if}
     {/each}
     <!-- The assistant can't run (no key yet, or offline): said where the answer would be, with the way back to the list. -->
-    {#if !online && invite}
-      <form class="invite" onsubmit={redeemCode}>
-        <label for="invite-code">{t.inviteTitle}</label>
-        <div class="row">
-          <input id="invite-code" bind:this={codeInput} bind:value={code} placeholder="AH-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="invite-error" />
-          <button class="btn primary" disabled={redeeming}>{t.continue}</button>
-        </div>
-        <p id="invite-error" class="err" role="status">{codeWhy ? t.inviteError[codeWhy as keyof typeof t.inviteError] ?? t.inviteError.unreachable : ""}</p>
-      </form>
+    {#if !online && signIn}
+      <section class="signin" aria-labelledby="signin-label">
+        <h2 id="signin-label">{languages[signInLang].strings.account.title}</h2>
+        <SignIn language={signInLang} other={signedIn && why === "code_disabled"} ondone={async () => { await onsignedin(); await tick(); document.getElementById("reply")?.focus(); }} />
+      </section>
     {:else if !online}
       <div class="ai" role="status">
         <span class="logo" aria-hidden="true"><Logo size={24} /></span>
@@ -397,12 +383,8 @@
   .stack { display: grid; gap: 10px; min-width: 0; }
   .stack p { margin: 0; }
   .sub { color: var(--w-sub); }
-  .invite { display: grid; gap: 8px; max-width: 420px; }
-  .invite label { font-weight: 600; }
-  .invite .row { display: flex; gap: 8px; }
-  /* Like the page's .field (the answer box). */
-  .invite input { flex: 1; min-width: 0; padding: 11px 14px; border-radius: var(--r); border: 1.5px solid color-mix(in srgb, var(--w-fg) 40%, transparent); background: var(--pane); letter-spacing: 0.04em; }
-  .invite .err { margin: 0; min-height: 1.4em; color: var(--warn); }
+  .signin { display: grid; gap: 10px; }
+  .signin h2 { font-size: 16px; font-weight: 600; }
   .limit { display: flex; gap: 8px; }
   .limit :global(.ic) { width: 16px; height: 16px; margin-top: 3px; }
   .question { font-weight: 600; }

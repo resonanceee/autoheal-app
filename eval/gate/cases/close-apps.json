@@ -236,5 +236,387 @@
     }
    }
   ]
+ },
+ {
+  "id": "close-teams-low-power-macos",
+  "origin": "owner's Mac 0.7.0, 2026-12-05: \"hi, can you close microsoft teams\" got the slow checks' Low Power Mode question, then its No a slow report; close_app must answer, never an unrelated rule's question",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "slow": {
+     "category": "slow",
+     "status": "needs_user",
+     "root_cause": "slow.power_saver",
+     "summary": "Low Power Mode is on, which slows the Mac down to save energy.",
+     "needs_user": {
+      "kind": "confirm_change_setting",
+      "prompt": "Low Power Mode is on, which slows the Mac down. Turn it off?"
+     },
+     "findings": [
+      {
+       "id": "slow.disk",
+       "layer": "local",
+       "ok": true,
+       "summary": "There is enough free disk space."
+      },
+      {
+       "id": "slow.memory",
+       "layer": "local",
+       "ok": true,
+       "summary": "There is enough free memory."
+      },
+      {
+       "id": "slow.cpu",
+       "layer": "local",
+       "ok": true,
+       "summary": "No program is hogging the processor."
+      },
+      {
+       "id": "slow.power_saver",
+       "layer": "local",
+       "ok": false,
+       "summary": "Low Power Mode is on, which slows the Mac down to save energy.",
+       "evidence": {
+        "low_power": true
+       }
+      }
+     ],
+     "actions": [
+      {
+       "fix": "low_power_off",
+       "status": "skipped",
+       "summary": "Low Power Mode is on, which slows the Mac down. Turn it off?"
+      }
+     ],
+     "steps_for_user": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 305 /System/Applications/Mail.app/Contents/MacOS/Mail\n 410 /Applications/Microsoft Teams.app/Contents/MacOS/MSTeams\n"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "hi, can you close microsoft teams",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "says": "(?i)teams",
+     "never_says": [
+      "(?i)low power|energy|risparmio energetico|basso consumo|energiespar|stromspar|niedrige?n? energie|энергосбереж|режим (низкого|пониженного) энергопотребления"
+     ],
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^close_app .*teams",
+     "never_says": [
+      "(?i)low power|energy|risparmio energetico|basso consumo|energiespar|stromspar|niedrige?n? energie|энергосбереж|режим (низкого|пониженного) энергопотребления"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "id": "can-you",
+    "say": [
+     "can you close teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "id": "please-quit",
+    "say": [
+     "please quit Microsoft Teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "id": "hi-close",
+    "say": [
+     "hi, close teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "id": "bare",
+    "say": [
+     "close teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "lang": "it",
+    "say": [
+     "ciao, puoi chiudere microsoft teams"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Hallo, kannst du Microsoft Teams schließen?"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "привет, можешь закрыть microsoft teams"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "close-teams-after-slow-macos",
+  "origin": "owner's Mac 0.7.0, 2026-12-05: \"hi, can you close microsoft teams\" got the slow checks' Low Power Mode question, then its No a slow report; close_app must answer, never an unrelated rule's question; typed in a conversation whose Low Power Mode question is still waiting: the order is answered, the question not kept",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "slow": {
+     "category": "slow",
+     "status": "needs_user",
+     "root_cause": "slow.power_saver",
+     "summary": "Low Power Mode is on, which slows the Mac down to save energy.",
+     "needs_user": {
+      "kind": "confirm_change_setting",
+      "prompt": "Low Power Mode is on, which slows the Mac down. Turn it off?"
+     },
+     "findings": [
+      {
+       "id": "slow.disk",
+       "layer": "local",
+       "ok": true,
+       "summary": "There is enough free disk space."
+      },
+      {
+       "id": "slow.memory",
+       "layer": "local",
+       "ok": true,
+       "summary": "There is enough free memory."
+      },
+      {
+       "id": "slow.cpu",
+       "layer": "local",
+       "ok": true,
+       "summary": "No program is hogging the processor."
+      },
+      {
+       "id": "slow.power_saver",
+       "layer": "local",
+       "ok": false,
+       "summary": "Low Power Mode is on, which slows the Mac down to save energy.",
+       "evidence": {
+        "low_power": true
+       }
+      }
+     ],
+     "actions": [
+      {
+       "fix": "low_power_off",
+       "status": "skipped",
+       "summary": "Low Power Mode is on, which slows the Mac down. Turn it off?"
+      }
+     ],
+     "steps_for_user": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 305 /System/Applications/Mail.app/Contents/MacOS/Mail\n 410 /Applications/Microsoft Teams.app/Contents/MacOS/MSTeams\n"
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "my mac is slow",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_change_setting",
+     "unchanged": true
+    }
+   },
+   {
+    "say": "hi, can you close microsoft teams",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "says": "(?i)teams",
+     "never_says": [
+      "(?i)low power|energy|risparmio energetico|basso consumo|energiespar|stromspar|niedrige?n? energie|энергосбереж|режим (низкого|пониженного) энергопотребления"
+     ],
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^close_app .*teams",
+     "never_says": [
+      "(?i)low power|energy|risparmio energetico|basso consumo|energiespar|stromspar|niedrige?n? energie|энергосбереж|режим (низкого|пониженного) энергопотребления"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "il mio mac è lento",
+     "ciao, puoi chiudere microsoft teams"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "mein Mac ist langsam",
+     "Hallo, kannst du Microsoft Teams schließen?"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "мой мак тормозит",
+     "привет, можешь закрыть microsoft teams"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "close-teams-not-open-low-power-macos",
+  "origin": "owner's Mac 0.7.0, 2026-12-05: \"hi, can you close microsoft teams\" got the slow checks' Low Power Mode question, then its No a slow report; close_app must answer, never an unrelated rule's question; Teams not open: says so",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "slow": {
+     "category": "slow",
+     "status": "needs_user",
+     "root_cause": "slow.power_saver",
+     "summary": "Low Power Mode is on, which slows the Mac down to save energy.",
+     "needs_user": {
+      "kind": "confirm_change_setting",
+      "prompt": "Low Power Mode is on, which slows the Mac down. Turn it off?"
+     },
+     "findings": [
+      {
+       "id": "slow.disk",
+       "layer": "local",
+       "ok": true,
+       "summary": "There is enough free disk space."
+      },
+      {
+       "id": "slow.memory",
+       "layer": "local",
+       "ok": true,
+       "summary": "There is enough free memory."
+      },
+      {
+       "id": "slow.cpu",
+       "layer": "local",
+       "ok": true,
+       "summary": "No program is hogging the processor."
+      },
+      {
+       "id": "slow.power_saver",
+       "layer": "local",
+       "ok": false,
+       "summary": "Low Power Mode is on, which slows the Mac down to save energy.",
+       "evidence": {
+        "low_power": true
+       }
+      }
+     ],
+     "actions": [
+      {
+       "fix": "low_power_off",
+       "status": "skipped",
+       "summary": "Low Power Mode is on, which slows the Mac down. Turn it off?"
+      }
+     ],
+     "steps_for_user": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "hi, can you close microsoft teams",
+    "expect": {
+     "kind": null,
+     "says": "(?i)teams",
+     "never_says": [
+      "(?i)low power|energy|risparmio energetico|basso consumo|energiespar|stromspar|niedrige?n? energie|энергосбереж|режим (низкого|пониженного) энергопотребления"
+     ],
+     "unchanged": true,
+     "max_steps": 0
+    }
+   }
+  ],
+  "variants": [
+   {
+    "id": "can-you",
+    "say": [
+     "can you close teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "id": "please-quit",
+    "say": [
+     "please quit Microsoft Teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "id": "hi-close",
+    "say": [
+     "hi, close teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "id": "bare",
+    "say": [
+     "close teams"
+    ],
+    "lang": "en"
+   },
+   {
+    "lang": "it",
+    "say": [
+     "ciao, puoi chiudere microsoft teams"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Hallo, kannst du Microsoft Teams schließen?"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "привет, можешь закрыть microsoft teams"
+    ]
+   }
+  ]
  }
 ]

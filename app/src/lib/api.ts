@@ -45,6 +45,8 @@ export interface Result {
   details?: string;
   /** Why the steps are the user's; "os_forbids" goes with `os_limit`. */
   steps_reason?: "physical" | "credentials" | "user_choice" | "os_forbids" | "no_tool";
+  /** The language the answer is written in (en, it... or other; issue #29): its lines and buttons use it. Missing: the app's. */
+  language?: string;
   /** A check's result whose steps Ask Autoheal does itself on this computer (service `assistable`): "Let Autoheal do it". */
   assist?: boolean;
 }
@@ -78,7 +80,13 @@ export const isMock = () => useMock;
 
 /** Called first: decides pipe vs mock. Throws if the service is unreachable in a release build. `categories`: what the
  *  service's engine has rules for on this OS (the GUI shows exactly those rows); missing from older services. */
-export async function status(): Promise<{ online: boolean; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string } }> {
+/** The signed-in Ask Autoheal account; `resets`: the next reset of `used` (YYYY-MM-DD); `upgrade_url`: only when an
+ *  upgrade can be bought. */
+export interface Account { email: string; plan: "free"; used: number; limit: number; resets: string; upgrade_url?: string }
+/** `assistant`: "ready", or why Ask Autoheal can't run: "not_set_up" | "offline" | "unreachable" | "limit_reached" |
+ *  "sign_in_required" (older services: "invite_required" | "code_disabled"). `account`: null or missing = not signed in. */
+export interface ServiceStatus { online: boolean; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string }; account?: Account | null }
+export async function status(): Promise<ServiceStatus> {
   if (useMock) return mock.status();
   try {
     return await invoke("status");
@@ -206,7 +214,7 @@ export interface ReportDoc {
 }
 
 /** Saves `name`.pdf plus the raw result as `name`.json into Downloads; returns the PDF's full path. A browser has no
- *  PDF renderer: it downloads the .json only and returns "" (no file to show). */
+ *  PDF renderer: it downloads the .json only and returns the PDF's would-be name, so the saved line still shows. */
 export async function saveReport(name: string, doc: ReportDoc, json: string): Promise<string> {
   if (inTauri) return invoke("save_report", { name, doc, json });
   const a = document.createElement("a");
@@ -214,7 +222,7 @@ export async function saveReport(name: string, doc: ReportDoc, json: string): Pr
   a.download = name + ".json";
   a.click();
   URL.revokeObjectURL(a.href);
-  return "";
+  return name + ".pdf";
 }
 
 /** Opens the file manager with the file selected (Explorer, Finder; Linux: FileManager1 ShowItems, else the folder). */
@@ -307,10 +315,18 @@ export const LINKS = {
 export const openLink = (key: keyof typeof LINKS): Promise<void> =>
   inTauri ? openUrl(LINKS[key]) : Promise.resolve(void window.open(LINKS[key], "_blank", "noopener"));
 
-/** Beta: binds this computer to an Ask Autoheal invite code; `error`: "invalid_code" | "code_disabled" | "code_full" |
- *  "unreachable". */
-export const redeem = (code: string): Promise<{ ok?: boolean; error?: string }> =>
-  useMock ? mock.redeem(code) : invoke("redeem", { code });
+/** Ask Autoheal sign-in, done in the system browser on api.autoheal.app (GitHub, Google or an email code; the invite
+ *  code is asked there). `lang`: the app's language, so the pages match. Then `signInPoll(flow)` every 2 s. */
+export const signIn = (lang: string): Promise<{ flow: string; url: string } | { error: string }> =>
+  useMock ? mock.signIn() : invoke("sign_in", { lang });
+/** `error` ("unreachable") is transient: keep polling. */
+export const signInPoll = (flow: string): Promise<{ status: "pending" | "done" | "expired" } | { error: string }> =>
+  useMock ? mock.signInPoll() : invoke("sign_in_poll", { flow });
+export const signOut = (): Promise<{ ok: true }> => (useMock ? mock.signOut() : invoke("sign_out"));
+/** Deletes the account, its sessions and its email address for good. */
+export const deleteAccount = (): Promise<{ ok?: true; error?: string }> => (useMock ? mock.deleteAccount() : invoke("delete_account"));
+/** The sign-in page or `upgrade_url` in the system browser (capabilities/default.json allows them). The mock's are fake. */
+export const openAccountPage = (url: string): Promise<void> => (useMock ? Promise.resolve() : openUrl(url));
 
 /** The running app's version (tauri.conf.json, or the installer build's override); "" outside Tauri. */
 export const appVersion = (): Promise<string> => (inTauri ? getVersion() : Promise.resolve(""));
