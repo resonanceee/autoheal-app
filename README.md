@@ -152,6 +152,10 @@ The hosted AI service for Ask Autoheal is a separate program and is not part of 
 the logo: you may fork and share the code under the license, but a fork you distribute must use a different name and
 logo, so that nobody mistakes it for Autoheal. Saying truthfully that your fork is "based on Autoheal" is fine.
 
+## Maintainer
+
+Autoheal is written and maintained by Yaroslav Rivny ([@resonanceee](https://github.com/resonanceee)).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
