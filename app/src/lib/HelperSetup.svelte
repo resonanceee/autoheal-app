@@ -19,7 +19,7 @@
 
   onMount(() => {
     if (!inTauri) return;
-    invoke<"missing" | "outdated" | null>("helper_needed").then((m) => m && open(m), () => {});
+    check();
     const off = listen("uninstall-request", () => open("uninstall"));
     return () => off.then((f) => f());
   });
@@ -28,6 +28,15 @@
     const label = t.setup.uninstallMenu;
     if (inTauri) invoke("helper_menu", { label }).catch(() => {});
   });
+
+  /** Asks for the helper set-up when it is missing or older than the app; true when it did. The page's "Update now" calls
+   *  it when there is no newer app: then the proxy's "update required" is about the helper, not the app. */
+  export async function check(): Promise<boolean> {
+    if (!inTauri) return false;
+    const m = await invoke<"missing" | "outdated" | null>("helper_needed").catch(() => null);
+    if (m) open(m);
+    return !!m;
+  }
 
   async function open(m: NonNullable<typeof mode>) {
     [mode, error] = [m, ""];
@@ -92,8 +101,9 @@
 {/if}
 
 <style>
+  /* Above the "Update required" screen (z-index 20): an outdated helper is often why that screen shows. */
   .scrim {
-    position: fixed; inset: 0; z-index: 11; display: grid; place-items: center; padding: 24px;
+    position: fixed; inset: 0; z-index: 21; display: grid; place-items: center; padding: 24px;
     background: rgba(0, 0, 0, 0.42);
   }
   .box {

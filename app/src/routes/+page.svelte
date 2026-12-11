@@ -195,13 +195,15 @@
   // "Update now": on success the app restarts as the new version, so only a failure comes back.
   let updating = $state(false);
   let updateFailed = $state(false);
+  let setup = $state<HelperSetup>();
   async function updateNow() {
     [updating, updateFailed] = [true, false];
     try {
       await api.updateNow();
     } catch (e) {
       console.error(e);
-      updateFailed = true;
+      // No newer app: this app is current, so its helper is what the proxy refused (macOS, after the .app was swapped).
+      updateFailed = !(e === "no_update" && (await setup?.check()));
     }
     updating = false;
   }
@@ -1267,7 +1269,7 @@
     {/if}
   </div>
 {:else if tour}<Tour count={tiles.length} chat={assistant} speed={speedTile} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} signIn={needsSignIn} onsignedin={refreshStatus} onclose={closeTour} />{/if}
-<HelperSetup onchange={refreshStatus} />
+<HelperSetup bind:this={setup} onchange={refreshStatus} />
 {#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
 {#if fdaFor}<FdaGuide check={fdaCheck} onlater={fdaLater} />{/if}
 {#if signInAsk}<SignInDialog other={!!account && why === "code_disabled"} onsignedin={refreshStatus} ondone={signInDone} />{/if}
