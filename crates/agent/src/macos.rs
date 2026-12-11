@@ -230,6 +230,25 @@ fn app_names(bundle: &str) -> Vec<String> {
     out
 }
 
+/// The installed app (its .app path) the user calls `name`: by file name or the names it shows (`app_names`), in the
+/// app folders and one folder down (Utilities, a vendor's folder).
+fn installed_app(home: &str, name: &str) -> Option<String> {
+    let is_app = |p: &std::path::Path| p.extension().is_some_and(|e| e == "app");
+    let list = |d: &std::path::Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let apps: Vec<(String, Vec<String>)> = macos::tcc::app_roots(std::path::Path::new(home))
+        .iter()
+        .flat_map(|r| list(r))
+        .flat_map(|p| if is_app(&p) { vec![p] } else if p.is_dir() { list(&p).into_iter().filter(|q| is_app(q)).collect() } else { vec![] })
+        .map(|p| {
+            let path = p.to_string_lossy().into_owned();
+            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let names = std::iter::once(stem).chain(app_names(&path)).collect();
+            (path, names)
+        })
+        .collect();
+    crate::repair::best_app(&apps, name).map(String::from)
+}
+
 /// `close_app`'s, `app_media_access`'s and `app_info`'s argv (`repair::close_app`, `media`), all as the console user: their own
 /// processes only; osascript asks an app to quit (5 s for its answer), kill -KILL force quits; the app's bundle id
 /// from its Info.plist; whether an app with a bundle id is installed; its permission from their TCC database (read-only); tccutil in their TCC domain; open -b;
@@ -249,6 +268,12 @@ fn app_exec(user: &macos::session::Session, a: &[String]) -> Result<String, Stri
         }
         ("tccutil", ["reset", service @ ("Microphone" | "Camera"), id]) if crate::media::valid_bundle_id(id) => user.run(&["/usr/bin/tccutil", "reset", *service, *id], 15),
         ("@open", [id]) if crate::media::valid_bundle_id(id) => user.run(&["/usr/bin/open", "-b", *id], 15),
+        // `open_app`: the installed app by its name or a localized one (Microsoft Teams for "teams", Rechner), else
+        // whatever LaunchServices finds by that name.
+        ("@launch", [name]) if crate::repair::valid_app_name(name) => match installed_app(&user.home, name) {
+            Some(path) => user.run(&["/usr/bin/open", "-a", &path], 15),
+            None => user.run(&["/usr/bin/open", "-a", *name], 15).map_err(|e| if e.contains("Unable to find application") { format!("not found: {name}") } else { e }),
+        },
         // Privacy & Security at the device (anchors checked in SecurityPrivacyExtension on macOS 26.7; older too).
         ("@settings", [service @ ("Microphone" | "Camera")]) => user.run(&["/usr/bin/open", &format!("x-apple.systempreferences:com.apple.preference.security?Privacy_{service}")], 15),
         // `app_info`: read as the user; the login and background items as root (`sfltool dumpbtm` needs it).
@@ -350,6 +375,7 @@ impl Machine for MacMachine<'_> {
             "restart_camera_service" => self.category_fix("camera", camera::FIXES, "restart_camera_service"),
             "reinstall_package" => self.reinstall(args),
             "check_updates" => crate::updates::report(&update_state()),
+            "wifi_speed" => macos::dispatch::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
             "start_updates" => {
                 let agreed = args["agreed"] == true;
                 if agreed {
@@ -377,6 +403,14 @@ impl Machine for MacMachine<'_> {
                 if args["agreed"] == true {
                     let status = if r["outcome"] == "applied" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
+                }
+                r
+            }
+            "open_app" => {
+                let Some(user) = macos::session::console() else { return json!({"outcome": "refused", "summary": "Nobody is signed in at the screen."}) };
+                let r = crate::repair::open_app(args, &mut |a: &[String]| app_exec(&user, a));
+                if r["outcome"] == "applied" {
+                    self.actions.push(Action { fix: "open_app".into(), status: ActionStatus::Applied, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
                 }
                 r
             }

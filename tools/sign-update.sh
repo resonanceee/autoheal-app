@@ -9,6 +9,20 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 [ $# = 2 ] || { echo "usage: tools/sign-update.sh <file> <version>" >&2; exit 2; }
 file=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 dir=$HOME/.config/autoheal
+# A Windows setup gets its update signature after its Authenticode signature (docs/signing.md), never before: signing
+# changes the file, so a .sig made earlier would not match the published setup. AUTOHEAL_UNSIGNED_SETUP=1 lets an
+# unsigned one through (test builds).
+if [[ "$file" == *.exe ]] && [ "${AUTOHEAL_UNSIGNED_SETUP:-}" != 1 ] && ! python3 -I - "$file" <<'EOF'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+opt = struct.unpack_from("<I", d, 0x3C)[0] + 24  # PE header: "PE\0\0" + COFF header, then the optional header
+dirs = opt + (96 if struct.unpack_from("<H", d, opt)[0] == 0x10B else 112)  # PE32 or PE32+
+sys.exit(struct.unpack_from("<II", d, dirs + 4 * 8)[1] == 0)  # data directory 4: the certificate table
+EOF
+then
+  echo "$file has no Authenticode signature: sign it on the Windows laptop first (docs/signing.md)" >&2
+  exit 1
+fi
 if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   export TAURI_SIGNING_PRIVATE_KEY_PATH=${TAURI_SIGNING_PRIVATE_KEY_PATH:-$dir/updater.key}
   [ -f "$TAURI_SIGNING_PRIVATE_KEY_PATH" ] || { echo "no update signing key at $TAURI_SIGNING_PRIVATE_KEY_PATH (tools/updater-key.sh)" >&2; exit 1; }

@@ -142,15 +142,130 @@ fn wifi_causes() {
     assert_eq!(pct(-50), 100);
     assert_eq!(pct(-80), 40);
     assert_eq!(pct(-120), 0);
-    let w = |signal, channel, nearby: &[(u32, u8)]| Wifi { signal, channel, nearby: nearby.to_vec() };
-    assert_eq!(wifi_cause(&w(30, Some(6), &[])), Some("wlan.weak_signal"));
-    assert_eq!(wifi_cause(&w(pct(-80), Some(6), &[])), None, "-80 dBm still counts as usable");
+    let w = |signal, channel, nearby: &[(u32, u8)]| Wifi {
+        signal,
+        channel,
+        nearby: nearby.iter().map(|&(channel, signal)| Bss { channel, signal, ..Bss::default() }).collect(),
+        ..Wifi::default()
+    };
+    assert_eq!(wifi_cause(&w(30, Some(6), &[]), false), Some("wlan.weak_signal"));
+    assert_eq!(wifi_cause(&w(pct(-80), Some(6), &[]), false), None, "-80 dBm still counts as usable");
     let busy = [(6, 80), (6, 60), (4, 55), (8, 70), (9, 50), (2, 90), (11, 99), (1, 30)];
-    assert_eq!(wifi_cause(&w(70, Some(6), &busy)), Some("wlan.crowded_channel"), "6 loud ones within 4 channels");
-    assert_eq!(wifi_cause(&w(70, Some(1), &busy)), None, "2.4 GHz channel 1 overlaps only 2..4 here");
-    assert_eq!(wifi_cause(&w(70, Some(36), &[(36, 60), (36, 70), (36, 80), (40, 90)])), None);
-    assert_eq!(wifi_cause(&w(70, Some(36), &[(36, 60), (36, 70), (36, 80), (36, 90)])), Some("wlan.crowded_channel"));
-    assert_eq!(wifi_cause(&w(70, None, &busy)), None, "channel unknown");
+    assert_eq!(wifi_cause(&w(70, Some(6), &busy), false), Some("wlan.crowded_channel"), "6 loud ones within 4 channels");
+    assert_eq!(wifi_cause(&w(70, Some(1), &busy), false), None, "2.4 GHz channel 1 overlaps only 2..4 here");
+    assert_eq!(wifi_cause(&w(70, Some(36), &[(36, 60), (36, 70), (36, 80), (40, 90)]), false), None);
+    assert_eq!(wifi_cause(&w(70, Some(36), &[(36, 60), (36, 70), (36, 80), (36, 90)]), false), Some("wlan.crowded_channel"));
+    assert_eq!(wifi_cause(&w(70, None, &busy), false), None, "channel unknown");
+}
+
+/// Slow for the line: under half of what the router reports for it, else under 25 Mbps. Never a slow line's own speed.
+#[test]
+fn slow_for_the_line() {
+    assert!(slow(40.0, Some(100_000_000)) && !slow(60.0, Some(100_000_000)));
+    assert!(!slow(18.0, Some(20_000_000)), "a 20 Mbps DSL measured at 18 is the line, not the WiFi");
+    assert!(slow(300.0, Some(1_000_000_000)));
+    assert!(slow(24.9, None) && !slow(25.0, None) && !slow(80.0, None));
+    assert!(slow(10.0, Some(0)), "a router reporting 0 tells nothing: the absolute bar");
+}
+
+#[test]
+fn bands_and_channels() {
+    assert_eq!((Band::of_mhz(2437), Band::channel(2437)), (Some(Band::G2), Some(6)));
+    assert_eq!(Band::channel(2484), Some(14));
+    assert_eq!((Band::of_mhz(5200), Band::channel(5200)), (Some(Band::G5), Some(40)));
+    assert_eq!((Band::of_mhz(5955), Band::channel(5955)), (Some(Band::G6), Some(1)), "6 GHz channel 1 is not 2.4 GHz channel 1");
+    assert_eq!(Band::of_mhz(60_000), None);
+    assert_eq!(serde_json::to_value(Band::G2).unwrap(), "2.4");
+    assert_eq!(mac_bytes("34:FC:B9:00:00:12"), Some([0x34, 0xfc, 0xb9, 0x00, 0x00, 0x12]));
+    assert_eq!(mac_bytes("0:4:e:1:2:3"), Some([0, 4, 0xe, 1, 2, 3]));
+    assert_eq!(mac_bytes("34:FC:B9"), None);
+    assert!(same_router(&[0x50, 0xc7, 0xbf, 1, 2, 0x10], &[0x50, 0xc7, 0xbf, 1, 2, 0x0f]), "TP-Link style: last byte apart");
+    assert!(same_router(&[0x78, 0x8a, 0x20, 1, 2, 3], &[0x7a, 0x8a, 0x20, 1, 2, 3]), "locally administered twin");
+    assert!(!same_router(&[0x50, 0xc7, 0xbf, 1, 2, 3], &[0x50, 0xc7, 0xbf, 1, 9, 3]), "another device of the same maker");
+}
+
+/// "On 2.4 GHz, the router also has 5 GHz": by the same name, or by a BSSID next to this one with a name of its own.
+#[test]
+fn the_routers_faster_band() {
+    let own = [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd1];
+    let bss = |channel, mhz, signal, bssid: [u8; 6], ssid: &str| Bss { channel, band: Band::of_mhz(mhz), signal, bssid: Some(bssid), ssid: Some(ssid.into()) };
+    let other = |last| [0x00, 0x11, 0x22, 0x33, 0x44, last];
+    let mut w = Wifi { signal: 70, channel: Some(6), band: Some(Band::G2), bssid: Some(own), ssid: Some("Casa".into()), ..Wifi::default() };
+    let neighbours: Vec<Bss> = (0..6).map(|i| bss(6, 2437, 60 + i, other(i), "Vicino")).collect();
+    w.nearby = [vec![bss(6, 2437, 70, own, "Casa")], neighbours].concat();
+    assert_eq!(wifi_cause(&w, false), Some("wlan.crowded_channel"), "no 5 GHz of its own heard");
+
+    // Its own name on 5 GHz ("Casa-5G"), a BSSID one apart.
+    w.nearby.push(bss(36, 5180, 62, [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd2], "Casa-5G"));
+    let s = seen(&w);
+    assert_eq!((s.crowd, s.crowded), (7, true));
+    assert_eq!(s.faster, Some(Faster { band: Band::G5, channel: 36, signal: 62, same_name: false, name: Some("Casa-5G".into()) }));
+    assert_eq!(wifi_cause(&w, false), Some("wlan.use_5ghz"), "crowded: the one step that helps, before crowding");
+    // The same home with the neighbours gone: an uncrowded 2.4 GHz gets the 5 GHz step only when measured slow.
+    let calm = Wifi { nearby: w.nearby.iter().filter(|b| b.ssid.as_deref() != Some("Vicino")).cloned().collect(), ..w.clone() };
+    assert_eq!((seen(&calm).crowded, wifi_cause(&calm, false)), (false, None), "fast or not measured: nothing");
+    assert_eq!(wifi_cause(&calm, true), Some("wlan.use_5ghz"));
+
+    // The same name on 5 GHz too (band steering): it wins, nothing to switch to.
+    w.nearby.push(bss(44, 5220, 55, other(0x40), "Casa"));
+    assert_eq!(seen(&w).faster.map(|f| (f.same_name, f.channel, f.name)), Some((true, 44, None)));
+    assert_eq!(wifi_cause(&w, false), Some("wlan.stuck_24ghz"));
+
+    // Too faint here, a neighbour's 5 GHz, a hidden name, or already on 5 GHz: nothing.
+    let mut faint = w.clone();
+    faint.nearby.retain(|b| b.band == Some(Band::G2));
+    faint.nearby.push(bss(36, 5180, 45, [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd2], "Casa-5G"));
+    faint.nearby.push(bss(40, 5200, 90, other(9), "Vicino-5G"));
+    faint.nearby.push(bss(48, 5240, 90, [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd3], ""));
+    assert_eq!(seen(&faint).faster, None);
+    let on5 = Wifi { band: Some(Band::G5), channel: Some(36), ..w.clone() };
+    assert_eq!(seen(&on5).faster, None);
+    // No names or BSSIDs (macOS without Location): no claim about the router, crowding still counts.
+    let blind = Wifi { bssid: None, ssid: None, nearby: w.nearby.iter().map(|b| Bss { bssid: None, ssid: None, ..b.clone() }).collect(), ..w.clone() };
+    assert_eq!(wifi_cause(&blind, false), Some("wlan.crowded_channel"));
+    // Weak beats everything.
+    assert_eq!(wifi_cause(&Wifi { signal: 30, ..w.clone() }, false), Some("wlan.weak_signal"));
+    // Names and BSSIDs never reach reports or the AI.
+    let ev = serde_json::to_string(&w).unwrap();
+    assert!(!ev.contains("Casa") && !ev.contains("bssid"), "{ev}");
+    assert!(serde_json::to_string(&seen(&w)).unwrap().contains("\"same_name\":true"));
+}
+
+/// macOS without Location: CoreWLAN's cached scan on a real Mac, as (channel, signal):
+/// the router's five names on channel 44 are one radio, so channel 44 is not crowded.
+#[test]
+fn a_scan_without_bssids_counts_one_radio_per_channel_and_signal() {
+    let scan = [
+        (1, 64), (6, 24), (6, 24), (6, 62), (9, 96), (10, 16), (11, 54), (12, 20), (12, 38), (44, 76), (44, 76), (44, 76), (44, 76), (44, 76),
+        (52, 36), (52, 36), (52, 36), (52, 36), (52, 36), (100, 12), (100, 12), (100, 12), (100, 12), (100, 12), (100, 38),
+    ];
+    let band = |c: u32| Some(if c <= 14 { Band::G2 } else { Band::G5 });
+    let nearby = radios(scan.iter().map(|&(channel, signal)| Bss { channel, band: band(channel), signal, ..Bss::default() }).collect());
+    assert_eq!(nearby.len(), 12);
+    let w = Wifi { signal: 80, channel: Some(44), band: Some(Band::G5), nearby, ..Wifi::default() };
+    assert_eq!((seen(&w).crowd, wifi_cause(&w, false)), (1, None));
+}
+
+/// Windows: WlanGetNetworkBssList rows (name, BSSID, link quality, kHz). The connected BSSID's row gives channel and
+/// band; the guest name on the same radio counts once.
+#[test]
+fn wifi_from_a_windows_scan() {
+    let own = [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd1];
+    let rows: Vec<ScanRow> = vec![
+        ("HomeWiFi-1234".into(), own, 74, 2_437_000),
+        ("HomeWiFi-1234-guest".into(), [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd5], 74, 2_437_000),
+        ("HomeWiFi-1234-5GHz".into(), [0xf0, 0x1b, 0x24, 0x00, 0x00, 0xd2], 66, 5_180_000),
+        ("Vodafone-A1".into(), [0x00, 0x11, 0x22, 0x33, 0x44, 0x01], 58, 2_412_000),
+        ("odd".into(), [0x00, 0x11, 0x22, 0x33, 0x44, 0x99], 58, 900_000),
+    ];
+    let w = wifi_of_scan(80, Some(own), &rows);
+    assert_eq!((w.signal, w.channel, w.band, w.ssid.as_deref()), (80, Some(6), Some(Band::G2), Some("HomeWiFi-1234")));
+    assert_eq!(w.nearby.iter().map(|b| (b.channel, b.signal)).collect::<Vec<_>>(), [(6, 74), (36, 66), (1, 58)]);
+    assert_eq!((wifi_cause(&w, false), wifi_cause(&w, true)), (None, Some("wlan.use_5ghz")), "not crowded: only when slow");
+    // Connected BSSID missing from the scan: the signal still counts, no channel to judge crowding by.
+    let w = wifi_of_scan(30, None, &rows);
+    assert_eq!((w.channel, wifi_cause(&w, false)), (None, Some("wlan.weak_signal")));
+    assert_eq!(wifi_cause(&wifi_of_scan(80, None, &[]), false), None);
 }
 
 #[test]
@@ -171,6 +286,13 @@ fn every_os_has_a_rule_for_every_cause() {
         for id in ["router.wan_down", "router.unresponsive", "router.upstream_down"] {
             assert!(rules.find(id).unwrap().requires.contains(&"ip.gateway".to_string()), "{os}: {id}");
         }
+        // The router's other band: advice only, its name filled in from the evidence.
+        for id in ["wlan.use_5ghz", "wlan.stuck_24ghz"] {
+            let r = rules.find(id).unwrap().filled(&serde_json::json!({"name": "Casa-5G"}));
+            assert!(r.advisory && r.fixes.is_empty(), "{os}: {id}");
+            assert!([&r.problem, &r.title].into_iter().chain(&r.steps).all(|t| !t.contains('{')), "{os}: {id}");
+        }
+        assert!(rules.find("wlan.use_5ghz").unwrap().filled(&serde_json::json!({"name": "Casa-5G"})).steps[0].contains("\"Casa-5G\""));
         let (rf, du) = (rules.find("dns.router_failed").unwrap(), rules.find("dns.unreachable").unwrap());
         assert_eq!((&rf.fixes, &rf.maybe_deliberate_if), (&du.fixes, &du.maybe_deliberate_if), "{os}: hand-typed DNS is only flagged, like dns.unreachable");
     }

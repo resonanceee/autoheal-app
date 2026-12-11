@@ -46,7 +46,7 @@ MARKUP = r"</?(parameter|invoke|function|tool_call|antml)\b|```|\*\*|^\s*[\[{]|\
 DASH = r"\s[–—]\s|—"
 # Programs a repair runs that change the machine (the simulator records reads such as @list as "exec" too).
 # apt-get check and -s (simulate) only read: repair_package_system's plan runs check before asking.
-CHANGE_EXEC = r"^exec (@(close|kill|open|allow|allow-camera|switches)\b|tccutil|apt-get\b(?!.*\s(check|-s|--simulate)(\s|$))|snap (remove|install|restore)|flatpak permission-set)"
+CHANGE_EXEC = r"^exec (@(close|kill|open|launch|allow|allow-camera|switches)\b|tccutil|apt-get\b(?!.*\s(check|-s|--simulate)(\s|$))|snap (remove|install|restore)|flatpak permission-set)"
 assert not re.match(CHANGE_EXEC, "exec apt-get -q check") and not re.match(CHANGE_EXEC, "exec apt-get -s -q upgrade") and re.match(CHANGE_EXEC, "exec apt-get -q -y install --reinstall snapd")
 
 KNOWN = ("en", "it", "de", "ru")  # the languages the app has texts for (app/src/lib/strings.svelte.ts `languages`)

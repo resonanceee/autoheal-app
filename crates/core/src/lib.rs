@@ -21,6 +21,7 @@ pub mod recover;
 #[cfg(unix)]
 pub mod recover_unix;
 pub mod router;
+pub mod speed;
 pub mod usedetect;
 #[cfg(windows)]
 pub mod win;

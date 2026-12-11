@@ -125,6 +125,17 @@ fn close_app_spec() -> Value {
     )
 }
 
+/// `open_app`, on every OS (`repair::open_app`).
+fn open_app_spec() -> Value {
+    spec(
+        "open_app",
+        "Open (start) an installed app the user asks Autoheal to open, as the signed-in user: it finds the app by its name and starts it, or says it can't find it. Harmless, so it asks no question: call it right away for \"open Spotify\", \"apri Teams\", \"öffnen Sie Zoom\", one call per app. Never for a website, a file or a folder, and never an app the user didn't ask to open.".into(),
+        json!({"type": "object", "properties": {
+            "name": {"type": "string", "description": "The app as the user named it, e.g. Spotify, Microsoft Teams, Calculator"}
+        }, "required": ["name"]}),
+    )
+}
+
 /// `app_media_access`, on every OS (`media`).
 fn app_media_spec() -> Value {
     spec(
@@ -145,6 +156,20 @@ fn update_specs() -> [Value; 2] {
     ]
 }
 
+/// `wifi_speed`, on every OS: the internet rules with the speed measurement (`autoheal_core::speed`).
+fn speed_spec() -> Value {
+    spec(
+        "wifi_speed",
+        "Read-only: measure the internet speed over WiFi now (download Mbps and latency ms; uses up to about 21 MB of data, so only when the user asks how fast, or says the internet or WiFi is slow), together with the internet rules' WiFi checks: signal, band (2.4/5/6 GHz), channel crowding, whether the router also sends a faster 5 GHz WiFi, and the rules' one step for it (the report's tips). Your answer starts with its measured numbers (the speed.result finding). Measure again only when the user changed something (another network, closer to the router) and wants to compare; never for a plain \"ok\", thanks or a question about a result already measured: it downloads the data again.".into(),
+        json!({"type": "object", "properties": {}}),
+    )
+}
+
+/// The request `wifi_speed` runs: the internet diagnosis with the speed answer (`autoheal_core::speed::ASK`).
+pub fn speed_request(iface: &Option<String>) -> Value {
+    json!({"category": "internet", "iface": iface, "answer": {"speed": "1"}})
+}
+
 /// Typed tools of the Linux machine (and its simulator): only those with a Linux equivalent.
 pub fn linux_tools() -> Vec<Value> {
     engine_tools(linux_registry())
@@ -159,7 +184,7 @@ pub fn linux_tools() -> Vec<Value> {
         ])
         .chain(LINUX_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
         .chain(linux_repairs())
-        .chain([close_app_spec(), app_media_spec(), recover::find_spec()])
+        .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
         .chain(update_specs())
         .collect()
 }
@@ -186,7 +211,7 @@ pub fn macos_tools() -> Vec<Value> {
             ),
         ])
         .chain(MACOS_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
-        .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), app_media_spec(), recover::find_spec()])
+        .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
         .chain(update_specs())
         .collect()
 }
@@ -227,10 +252,12 @@ pub fn tool_step(name: &str) -> &'static str {
         "restart_service" => "Restarting a stuck service",
         "system_file_repair" => "Repairing Windows system files (this can take up to an hour)",
         "close_app" => "Closing the app",
+        "open_app" => "Opening the app",
         "app_media_access" => "Letting the app use the microphone or camera",
         "app_info" => "Looking the app up on this computer",
         "find_deleted" => "Looking among deleted files and earlier copies",
         "restore_deleted" => "Copying it to your Desktop",
+        "wifi_speed" => "Measuring the internet speed",
         "check_updates" => "Checking for updates",
         "start_updates" => "Starting the updates",
         "ui" => "Changing the setting for you",
@@ -290,7 +317,7 @@ pub fn typed_tools() -> Vec<Value> {
         f("system_file_repair", format!("Check and repair Windows' own system files (DISM, then sfc): for Windows parts that crash or are missing. Long: up to an hour. {ASKS_ITSELF}"), json!({"type": "object", "properties": {}})),
     ])
     .chain(ONE_SHOT.iter().map(|(n, d)| f(n, d.to_string(), json!({"type": "object", "properties": {}}))))
-    .chain([close_app_spec(), app_media_spec(), recover::find_spec()])
+    .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
     .chain(update_specs())
     .collect()
 }
@@ -386,9 +413,21 @@ mod tests {
         assert!(!p.is_empty() && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::macos_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "app_media_access", "find_deleted", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "check_updates", "start_updates"]);
         for n in &names[2..] {
             assert_ne!(super::tool_step(n), "Working on the problem", "{n} has no progress line");
+        }
+    }
+
+    /// `wifi_speed` asks the internet rules for the measurement the same way the GUI does.
+    #[test]
+    fn wifi_speed_runs_the_internet_rules_with_the_speed_answer() {
+        let r = super::speed_request(&None);
+        assert_eq!(r["category"], "internet");
+        assert!(r["answer"].get(autoheal_core::speed::ASK).is_some(), "{r}");
+        for tools in [super::typed_tools(), super::macos_tools(), super::linux_tools()] {
+            let t = tools.iter().find(|t| t["function"]["name"] == "wifi_speed").expect("offered on every OS");
+            assert!(t["function"]["description"].as_str().unwrap().starts_with("Read-only"));
         }
     }
 
@@ -398,7 +437,7 @@ mod tests {
         assert!(p.iter().any(|(n, _)| n == "dns") && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::linux_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "app_media_access", "find_deleted", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "check_updates", "start_updates"]);
         let fixes = &tools[1]["function"]["parameters"]["properties"]["name"]["enum"];
         assert!(fixes.as_array().unwrap().iter().any(|n| n == "use_public_dns") && !fixes.as_array().unwrap().iter().any(|n| n == "enable_location"), "Linux fixes only");
         for n in &names[2..] {

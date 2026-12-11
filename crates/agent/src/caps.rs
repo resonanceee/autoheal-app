@@ -100,7 +100,8 @@ pub static CAPS: &[Cap] = &[
         r"sticky keys|filter keys|toggle keys|narrator|magnifier|high contrast|tasti permanenti|filtro tasti|assistente vocale|lente di ingrandimento|contrasto elevato|einrastfunktion|anschlagverzögerung|sprachausgabe|bildschirmlupe|залипани|фильтраци\w* ввода|экранн\w* (диктор|луп)",
         Args::Fixed("{}"), Offer::Question("A keyboard or screen helper is switched on. Switch it off?")),
     cap!("resync_clock", &[Windows, Linux], &[], "set the clock from the internet (automatic time on)",
-        r"\bclock\b|date and time|automatic time|set the time|orologio|data e ora|ora automatica|uhrzeit|datum und uhrzeit|\bчасы\b|дат\w* и врем",
+        // A clock that is wrong or to be set, not one named as a place ("the WiFi icon near the clock", "vicino all'orologio").
+        r"\bclock\b[^.]{0,40}\b(wrong|off|behind|ahead|incorrect)\b|\b(wrong|set|fix|correct|adjust|sync\w*)\b[^.]{0,20}\bclock\b|date and time|automatic time|set the time|orologio[^.]{0,40}(sbagliat|indietro|avanti)|(regola|imposta|correggi|sincronizza)\w*[^.]{0,20}orologio|data e ora|ora automatica|uhrzeit|datum und uhrzeit|\bчасы\b|дат\w* и врем",
         Args::Fixed("{}"), Offer::Question("The clock is wrong. Set it from the internet?")),
     cap!("reset_battery_driver", &[Windows], &["battery"], "restart the battery's driver",
         r"battery driver|driver della batteria|akkutreiber|драйвер аккумулятор",
@@ -129,6 +130,9 @@ pub static CAPS: &[Cap] = &[
     cap!("close_app", ALL, &[], "close or force quit the stuck apps the user names, after the user's yes",
         r"force ?quit|force ?close|end task|task manager|activity monitor|(close|quit) (the )?(app|program|window)|(won't|doesn't|does not|can't) (close|quit)|not responding|forza (la )?chiusura|termina (l'attività|il processo)|gestione attività|non risponde|(chiudi|chiudere) (l'app|il programma)|sofort beenden|task beenden|aufgabe beenden|task-manager|reagiert nicht|(schließen|beenden) (sie )?(die app|das programm)|снять задачу|принудительно (закрыть|завершить)|диспетчер задач|не отвечает|(закрой|закрыть) (приложение|программу)",
         Args::Model, Offer::Asks),
+    // Run at once for "open X" (`agent::open_request`, or the model); no steps' words call for it: "click Start, type..."
+    // is also the way to Settings, which is ui's.
+    cap!("open_app", ALL, &[], "open (start) an installed app the user names", r"\bopen_app\b", Args::Model, Offer::Direct),
     cap!("start_updates", ALL, &[], "start installing the updates this computer is missing (Windows Update, apt, Software Update), after the user's yes",
         r"windows update|software ?update|softwareaktualisierung|check(ing)? for updates|install\w* (the |all )?updates|updates? (installieren|suchen)|nach updates suchen|cerca\w* (gli )?aggiornamenti|installa\w* (gli )?aggiornamenti|aggiornamenti (di sistema|di windows|di macos)|установ\w* обновлени|обновлени\w* (windows|системы|macos)|\bapt(-get)? (update|upgrade)",
         Args::Fixed("{}"), Offer::Asks),
@@ -305,7 +309,7 @@ mod tests {
     /// the registry is the one list of what Autoheal can do.
     #[test]
     fn registry_covers_every_changing_tool_on_every_os() {
-        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted"];
+        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted", "wifi_speed"];
         for os in [Windows, Linux, MacOs] {
             let have = names(os);
             for n in have.iter().filter(|n| !READ_ONLY.contains(&n.as_str())) {
@@ -388,6 +392,18 @@ mod tests {
         assert_eq!(check_steps(MacOs, "display", Some("no_tool"), false, false, "Apri Impostazioni di Sistema, Aspetto, e scegli Chiaro.", &mac).offer.map(|c| c.tool), Some("ui"));
         // Privacy pages are never ui's (a typed tool may still cover them: app_media_access).
         assert_ne!(check_steps(MacOs, "camera", Some("os_forbids"), false, false, "Open System Settings, Privacy & Security, Camera, and switch Zoom on.", &mac).offer.map(|c| c.tool), Some("ui"));
+    }
+
+    /// Steps that only name the clock as a place on the screen offer no clock fix (issue #35's gate: "Click the WiFi
+    /// icon near the clock and pick Home-5G" became "The clock is wrong. Set it from the internet?").
+    #[test]
+    fn the_clock_as_a_place_is_no_clock_fault() {
+        let clock = |text: &str| covering(Windows, "internet", text, &names(Windows)).is_some_and(|c| c.tool == "resync_clock");
+        assert!(!clock("Click the WiFi icon near the clock and pick the network named Home-5G."));
+        assert!(!clock("Clicca l'icona del WiFi vicino all'orologio e scegli Home-5G."));
+        assert!(clock("Your clock is 2 hours behind, so secure websites fail."));
+        assert!(clock("Set the clock from the internet."));
+        assert!(clock("L'orologio è sbagliato di due ore."));
     }
 
     #[test]

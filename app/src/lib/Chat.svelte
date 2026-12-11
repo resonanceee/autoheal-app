@@ -150,174 +150,177 @@
   {#if ondetails && (r.details || r.findings.length)}<button class="to-details" onclick={() => ondetails(run)}>{answerStrings(r).details}</button>{/if}
 {/snippet}
 
-<div class="scroll" bind:this={thread} onscroll={measure}>
+<!-- The heading row stays put above the conversation, which scrolls under it (issue #31). -->
+<div class="chat">
   <div class="head">
     <h1 tabindex="-1">{t.chatTitle}</h1>
     {#if !signIn}<small id="chat-why">{online ? t.chatNeedsNet : note || (why === "not_set_up" ? t.chatNotSetUp : t.chatOffline)}</small>{/if}
     {#if turns.length}<button class="new" onclick={onnew} disabled={busy}><Icon name="plus" />{t.chatNew}</button>{/if}
   </div>
-  <div class="thread">
-    {#if !turns.length && online}
-      <div class="ai"><span class="logo" aria-hidden="true"><Logo size={24} /></span><div class="stack"><p>{t.chatEmpty}</p></div></div>
-    {/if}
-    {#each turns as turn}
-      {#if "me" in turn}
-        <div class="me"><span class="sr-only">You: </span>{turn.me}</div>
-      {:else if "ai" in turn}
-        <div class="ai"><span class="logo" aria-hidden="true"><Logo size={24} /></span><div class="stack"><p>{turn.ai}</p></div></div>
-      {:else if "prior" in turn}
-        {@const p = turn.prior}
-        <section class="prior" aria-label={t.chatEarlier}>
-          <h2 class="label">{t.chatEarlier} · {catText(p.category).label} · {t.outcome[pastOutcome(p)]}</h2>
-          <p>{p.summary}</p>
-          {#if p.findings.length}<Rows small rows={checkRows(p, 3)} label={t.stepsTitle} />{/if}
+  <div class="scroll" bind:this={thread} onscroll={measure}>
+    <div class="thread">
+      {#if !turns.length && online}
+        <div class="ai"><span class="logo" aria-hidden="true"><Logo size={24} /></span><div class="stack"><p>{t.chatEmpty}</p></div></div>
+      {/if}
+      {#each turns as turn}
+        {#if "me" in turn}
+          <div class="me"><span class="sr-only">You: </span>{turn.me}</div>
+        {:else if "ai" in turn}
+          <div class="ai"><span class="logo" aria-hidden="true"><Logo size={24} /></span><div class="stack"><p>{turn.ai}</p></div></div>
+        {:else if "prior" in turn}
+          {@const p = turn.prior}
+          <section class="prior" aria-label={t.chatEarlier}>
+            <h2 class="label">{t.chatEarlier} · {catText(p.category).label} · {t.outcome[pastOutcome(p)]}</h2>
+            <p>{p.summary}</p>
+            {#if p.findings.length}<Rows small rows={checkRows(p, 3)} label={t.stepsTitle} />{/if}
+          </section>
+        {:else}
+          {@const run = turn.run}
+          {@const r = run.result}
+          {@const isLast = run === lastRun}
+          <div class="ai">
+            <span class="logo" aria-hidden="true"><Logo size={24} /></span>
+            <div class="stack">
+              <span class="sr-only">Autoheal: </span>
+              {#if run.active}
+                <!-- Said only while checks run: the assistant's first progress line is it thinking (a greeting stops there);
+                     a second one is a check. The reply replaces it. -->
+                {#if !run.params.answer && run.steps.length}<p role="status">{run.params.escalate ? t.chatLookFurther : t.chatStart}</p>{/if}
+                {#if run.progressRows.length}<Rows small rows={run.progressRows.slice(-6)} label={t.stepsTitle} />{/if}
+                {#if run.longRun}<p class="sub" role="status">{t.workingLong}</p>{/if}
+                <div class="chips"><button class="chip" onclick={onstop}>{t.stop}</button></div>
+              {:else if run.stopped}
+                <p>{t.stopped}</p>
+              {:else if run.error}
+                <p>{t.errorTitle}. {t.errorHint}</p>
+                {#if isLast}<div class="chips"><button class="chip" onclick={() => onretry(run)}>{t.tryAgain}</button></div>{/if}
+              {:else if r}
+                <!-- One language per answer (issue #29): its lines and buttons in the language it is written in. -->
+                {@const s = answerStrings(r)}
+                <!-- An escalated reply carries the checks it inherited: they already show above it. -->
+                <!-- Ends with steps only the user can do (no question): what's wrong in one line, then the steps. -->
+                <!-- A question back with no steps (which offices?) reads as a plain message, answered in the box. -->
+                {@const userSteps = r.status === "needs_user" && !r.needs_user && !run.calm && r.steps_for_user.length > 0}
+                <!-- A fix Autoheal offers is only its one-line question; a fix done only its one line. The why and the
+                     checks are behind Details (History, the report). -->
+                {@const offer = r.status === "needs_user" && !!r.needs_user?.kind.startsWith("confirm_") && !run.calm}
+                {@const brief = offer || (r.status === "fixed" && !run.calm)}
+                {#if r.findings.length && !run.params.escalate && !userSteps && !brief}<Rows small rows={checkRows(r, 3, s)} label={s.stepsTitle} />{/if}
+                {#if userSteps}
+                  <p>{r.summary}</p>
+                  <Rows rows={stepRows(r.steps_for_user)} label={s.userStepsTitle(r.steps_for_user.length)} />
+                  {#if r.os_limit}<p class="sub limit"><Icon name="lock" />{s.osLimit(osName)}</p>{/if}
+                {:else if run.calm}
+                  <p>{r.status === "failed" ? r.summary : s.declinedLead}</p>
+                {:else if !offer}
+                  <p>{r.summary}</p>
+                  {#if (r.status === "healthy" || r.status === "fixed") && r.tips?.length}<Tips category={r.category} tips={r.tips} small {s} />{/if}
+                {/if}
+                {#if r.steps_for_user.length && !run.calm && !userSteps && !offer}<Rows rows={stepRows(r.steps_for_user)} label={s.notYourFaultSteps} />{/if}
+                <!-- What it changed, with Undo as a quiet link there (on the latest answer only). -->
+                {#if run.applied.length && run.undo !== "done"}
+                  <Changes {run} small onundo={isLast && !run.calm && r.status !== "needs_reboot" ? () => onundo(run) : undefined} />
+                {/if}
+                {#if r.status === "needs_user" && r.needs_user && !run.calm}
+                  {@const need = r.needs_user}
+                  {#if need.finds?.length}
+                    <!-- File recovery: each find with its preview (the latest answer only); several: Restore on the one wanted. -->
+                    <ul class="finds">
+                      {#each need.finds as f (f.id)}
+                        <li>
+                          <span class="tile" aria-hidden="true"><Icon name={f.kind === "folder" ? "folder" : "file"} /></span>
+                          <span class="what">
+                            <b id="find-{f.id}">{f.name}</b>
+                            <small>{f.from}</small>
+                            <small>{metaText(f)}</small>
+                            {#if isLast}<Preview {f} />{/if}
+                          </span>
+                          {#if need.kind === "choose_found" && isLast}
+                            <button class="chip" aria-describedby="find-{f.id}" onclick={() => onreply(run, need.kind, f.id)}>{s.recover.restore}</button>
+                          {/if}
+                        </li>
+                      {/each}
+                    </ul>
+                    {#if (need.more ?? 0) > 0 && isLast && onrecover}
+                      <div class="chips"><button class="chip" onclick={() => onrecover(need.query ?? "")}>{s.recover.showAll(need.finds.length + (need.more ?? 0))}</button></div>
+                    {/if}
+                  {/if}
+                  <p class="question">{need.prompt}</p>
+                  {#if need.options?.length && isLast}
+                    <div class="chips" role="group" aria-label={need.prompt}>
+                      {#each need.options as o}<button class="chip big" onclick={() => onreply(run, need.kind, o)}>{o}</button>{/each}
+                    </div>
+                  {:else if need.kind.startsWith("confirm_") && isLast}
+                    <div class="chips" role="group" aria-label={need.prompt}>
+                      <button class="chip big yes" onclick={() => onreply(run, need.kind, "yes")}>{s.yes}</button>
+                      <button class="chip big" onclick={() => onreply(run, need.kind, "no")}>{s.no}</button>
+                    </div>
+                  {/if}
+                  {#if brief}{@render details(run)}{/if}
+                {:else if brief}
+                  {@render details(run)}
+                {/if}
+                {#if !(r.status === "needs_user" && r.needs_user && !run.calm) && isLast}
+                  <!-- Steps to follow: the replies a user gives after trying them, so the conversation never stops there. -->
+                  {@const replies = r.steps_for_user.length > 0 && !run.calm && r.status !== "needs_reboot" && run.undo !== "done"}
+                  {@const info = r.category === "info"}
+                  <!-- What an app is (and how to remove it): nothing was broken, so no "it works" replies. -->
+                  {#if replies}
+                    <div class="chips" role="group" aria-label={s.userStepsTitle(r.steps_for_user.length)}>
+                      {#if !info}
+                        <button class="chip big yes" onclick={onworks}>{s.replyDone}</button>
+                        <button class="chip big" onclick={() => onsend(s.replyNoHelp)}>{s.replyNoHelp}</button>
+                      {/if}
+                      <button class="chip big" onclick={() => onsend(s.replyCantFind)}>{s.replyCantFind}</button>
+                    </div>
+                  {/if}
+                  <div class="chips">
+                    {#if info && r.status !== "failed"}
+                      <!-- only "Save report": a follow-up question goes in the box -->
+                    {:else if (r.status === "fixed" || r.status === "healthy") && !replies}
+                      <button class="chip big yes" onclick={onworks}>{s.chatWorks}</button>
+                    {:else if r.status === "not_your_fault" || userSteps}
+                      <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{s.checkAgain}</button>
+                      {#if userSteps && !replies}<button class="chip" onclick={onworks}>{s.chatWorks}</button>{/if}
+                    {:else if r.status === "needs_reboot" && !run.calm}
+                      <button class="chip" onclick={() => onrestart(run)}>{s.restartNow}</button>
+                    {:else if r.status === "failed" && !run.calm}
+                      <button class="chip" onclick={() => onretry(run)}>{s.tryAgain}</button>
+                    {/if}
+                    {#if r.status !== "needs_reboot" && !run.calm && run.undo !== "done" && !replies && !info}
+                      <button class="chip big" onclick={() => onstill(run)}>{s.tellAutoheal}</button>
+                    {/if}
+                    <button class="chip" onclick={() => onsave(run)}>{s.saveReport}</button>
+                  </div>
+                {/if}
+                {#if run.note && run.undo !== "done"}<p class="sub" role="status">{run.note}{#if run.saved} <button class="chip" onclick={() => revealFile(run.saved).catch(console.error)}>{t.showIn(osName)}</button>{/if}</p>{/if}
+              {/if}
+            </div>
+          </div>
+        {/if}
+      {/each}
+      <!-- The assistant can't run (no key yet, or offline): said where the answer would be, with the way back to the list. -->
+      {#if !online && signIn}
+        <section class="signin" aria-labelledby="signin-label">
+          <h2 id="signin-label">{languages[signInLang].strings.account.title}</h2>
+          <SignIn language={signInLang} other={signedIn && why === "code_disabled"} ondone={async () => { await onsignedin(); await tick(); document.getElementById("reply")?.focus(); }} />
         </section>
-      {:else}
-        {@const run = turn.run}
-        {@const r = run.result}
-        {@const isLast = run === lastRun}
-        <div class="ai">
+      {:else if !online}
+        <div class="ai" role="status">
           <span class="logo" aria-hidden="true"><Logo size={24} /></span>
           <div class="stack">
-            <span class="sr-only">Autoheal: </span>
-            {#if run.active}
-              <!-- Said only while checks run: the assistant's first progress line is it thinking (a greeting stops there);
-                   a second one is a check. The reply replaces it. -->
-              {#if !run.params.answer && run.steps.length}<p role="status">{run.params.escalate ? t.chatLookFurther : t.chatStart}</p>{/if}
-              {#if run.progressRows.length}<Rows small rows={run.progressRows.slice(-6)} label={t.stepsTitle} />{/if}
-              {#if run.longRun}<p class="sub" role="status">{t.workingLong}</p>{/if}
-              <div class="chips"><button class="chip" onclick={onstop}>{t.stop}</button></div>
-            {:else if run.stopped}
-              <p>{t.stopped}</p>
-            {:else if run.error}
-              <p>{t.errorTitle}. {t.errorHint}</p>
-              {#if isLast}<div class="chips"><button class="chip" onclick={() => onretry(run)}>{t.tryAgain}</button></div>{/if}
-            {:else if r}
-              <!-- One language per answer (issue #29): its lines and buttons in the language it is written in. -->
-              {@const s = answerStrings(r)}
-              <!-- An escalated reply carries the checks it inherited: they already show above it. -->
-              <!-- Ends with steps only the user can do (no question): what's wrong in one line, then the steps. -->
-              <!-- A question back with no steps (which offices?) reads as a plain message, answered in the box. -->
-              {@const userSteps = r.status === "needs_user" && !r.needs_user && !run.calm && r.steps_for_user.length > 0}
-              <!-- A fix Autoheal offers is only its one-line question; a fix done only its one line. The why and the
-                   checks are behind Details (History, the report). -->
-              {@const offer = r.status === "needs_user" && !!r.needs_user?.kind.startsWith("confirm_") && !run.calm}
-              {@const brief = offer || (r.status === "fixed" && !run.calm)}
-              {#if r.findings.length && !run.params.escalate && !userSteps && !brief}<Rows small rows={checkRows(r, 3, s)} label={s.stepsTitle} />{/if}
-              {#if userSteps}
-                <p>{r.summary}</p>
-                <Rows rows={stepRows(r.steps_for_user)} label={s.userStepsTitle(r.steps_for_user.length)} />
-                {#if r.os_limit}<p class="sub limit"><Icon name="lock" />{s.osLimit(osName)}</p>{/if}
-              {:else if run.calm}
-                <p>{r.status === "failed" ? r.summary : s.declinedLead}</p>
-              {:else if !offer}
-                <p>{r.summary}</p>
-                {#if (r.status === "healthy" || r.status === "fixed") && r.tips?.length}<Tips category={r.category} tips={r.tips} small {s} />{/if}
-              {/if}
-              {#if r.steps_for_user.length && !run.calm && !userSteps && !offer}<Rows rows={stepRows(r.steps_for_user)} label={s.notYourFaultSteps} />{/if}
-              <!-- What it changed, with Undo as a quiet link there (on the latest answer only). -->
-              {#if run.applied.length && run.undo !== "done"}
-                <Changes {run} small onundo={isLast && !run.calm && r.status !== "needs_reboot" ? () => onundo(run) : undefined} />
-              {/if}
-              {#if r.status === "needs_user" && r.needs_user && !run.calm}
-                {@const need = r.needs_user}
-                {#if need.finds?.length}
-                  <!-- File recovery: each find with its preview (the latest answer only); several: Restore on the one wanted. -->
-                  <ul class="finds">
-                    {#each need.finds as f (f.id)}
-                      <li>
-                        <span class="tile" aria-hidden="true"><Icon name={f.kind === "folder" ? "folder" : "file"} /></span>
-                        <span class="what">
-                          <b id="find-{f.id}">{f.name}</b>
-                          <small>{f.from}</small>
-                          <small>{metaText(f)}</small>
-                          {#if isLast}<Preview {f} />{/if}
-                        </span>
-                        {#if need.kind === "choose_found" && isLast}
-                          <button class="chip" aria-describedby="find-{f.id}" onclick={() => onreply(run, need.kind, f.id)}>{s.recover.restore}</button>
-                        {/if}
-                      </li>
-                    {/each}
-                  </ul>
-                  {#if (need.more ?? 0) > 0 && isLast && onrecover}
-                    <div class="chips"><button class="chip" onclick={() => onrecover(need.query ?? "")}>{s.recover.showAll(need.finds.length + (need.more ?? 0))}</button></div>
-                  {/if}
-                {/if}
-                <p class="question">{need.prompt}</p>
-                {#if need.options?.length && isLast}
-                  <div class="chips" role="group" aria-label={need.prompt}>
-                    {#each need.options as o}<button class="chip big" onclick={() => onreply(run, need.kind, o)}>{o}</button>{/each}
-                  </div>
-                {:else if need.kind.startsWith("confirm_") && isLast}
-                  <div class="chips" role="group" aria-label={need.prompt}>
-                    <button class="chip big yes" onclick={() => onreply(run, need.kind, "yes")}>{s.yes}</button>
-                    <button class="chip big" onclick={() => onreply(run, need.kind, "no")}>{s.no}</button>
-                  </div>
-                {/if}
-                {#if brief}{@render details(run)}{/if}
-              {:else if brief}
-                {@render details(run)}
-              {/if}
-              {#if !(r.status === "needs_user" && r.needs_user && !run.calm) && isLast}
-                <!-- Steps to follow: the replies a user gives after trying them, so the conversation never stops there. -->
-                {@const replies = r.steps_for_user.length > 0 && !run.calm && r.status !== "needs_reboot" && run.undo !== "done"}
-                {@const info = r.category === "info"}
-                <!-- What an app is (and how to remove it): nothing was broken, so no "it works" replies. -->
-                {#if replies}
-                  <div class="chips" role="group" aria-label={s.userStepsTitle(r.steps_for_user.length)}>
-                    {#if !info}
-                      <button class="chip big yes" onclick={onworks}>{s.replyDone}</button>
-                      <button class="chip big" onclick={() => onsend(s.replyNoHelp)}>{s.replyNoHelp}</button>
-                    {/if}
-                    <button class="chip big" onclick={() => onsend(s.replyCantFind)}>{s.replyCantFind}</button>
-                  </div>
-                {/if}
-                <div class="chips">
-                  {#if info && r.status !== "failed"}
-                    <!-- only "Save report": a follow-up question goes in the box -->
-                  {:else if (r.status === "fixed" || r.status === "healthy") && !replies}
-                    <button class="chip big yes" onclick={onworks}>{s.chatWorks}</button>
-                  {:else if r.status === "not_your_fault" || userSteps}
-                    <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{s.checkAgain}</button>
-                    {#if userSteps && !replies}<button class="chip" onclick={onworks}>{s.chatWorks}</button>{/if}
-                  {:else if r.status === "needs_reboot" && !run.calm}
-                    <button class="chip" onclick={() => onrestart(run)}>{s.restartNow}</button>
-                  {:else if r.status === "failed" && !run.calm}
-                    <button class="chip" onclick={() => onretry(run)}>{s.tryAgain}</button>
-                  {/if}
-                  {#if r.status !== "needs_reboot" && !run.calm && run.undo !== "done" && !replies && !info}
-                    <button class="chip big" onclick={() => onstill(run)}>{s.tellAutoheal}</button>
-                  {/if}
-                  <button class="chip" onclick={() => onsave(run)}>{s.saveReport}</button>
-                </div>
-              {/if}
-              {#if run.note && run.undo !== "done"}<p class="sub" role="status">{run.note}{#if run.saved} <button class="chip" onclick={() => revealFile(run.saved).catch(console.error)}>{t.showIn(osName)}</button>{/if}</p>{/if}
-            {/if}
+            <p>{note || (why === "not_set_up" ? t.chatCantNotSetUp : t.chatCantOffline)}</p>
+            <div class="chips"><button class="chip big yes" onclick={onlist}>{t.chatToList}</button></div>
           </div>
         </div>
       {/if}
-    {/each}
-    <!-- The assistant can't run (no key yet, or offline): said where the answer would be, with the way back to the list. -->
-    {#if !online && signIn}
-      <section class="signin" aria-labelledby="signin-label">
-        <h2 id="signin-label">{languages[signInLang].strings.account.title}</h2>
-        <SignIn language={signInLang} other={signedIn && why === "code_disabled"} ondone={async () => { await onsignedin(); await tick(); document.getElementById("reply")?.focus(); }} />
-      </section>
-    {:else if !online}
-      <div class="ai" role="status">
-        <span class="logo" aria-hidden="true"><Logo size={24} /></span>
-        <div class="stack">
-          <p>{note || (why === "not_set_up" ? t.chatCantNotSetUp : t.chatCantOffline)}</p>
-          <div class="chips"><button class="chip big yes" onclick={onlist}>{t.chatToList}</button></div>
+      {#each queued as q (q.id)}
+        <div class="me queued">
+          <span><small>{t.chatQueued}</small>{q.text}</span>
+          <button class="unqueue" aria-label="{t.chatUnqueue}: {q.text}" onclick={() => { onunqueue(q.id); document.getElementById("reply")?.focus(); }}><Icon name="x" /></button>
         </div>
-      </div>
-    {/if}
-    {#each queued as q (q.id)}
-      <div class="me queued">
-        <span><small>{t.chatQueued}</small>{q.text}</span>
-        <button class="unqueue" aria-label="{t.chatUnqueue}: {q.text}" onclick={() => { onunqueue(q.id); document.getElementById("reply")?.focus(); }}><Icon name="x" /></button>
-      </div>
-    {/each}
+      {/each}
+    </div>
   </div>
 </div>
 
@@ -345,10 +348,11 @@
 {/if}
 
 <style>
-  .scroll { height: 100%; overflow: hidden auto; padding: 26px 30px 0; display: grid; grid-auto-rows: max-content; gap: 18px; align-content: start; }
+  .chat { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .scroll { overflow: hidden auto; padding: 18px 30px 0; display: grid; grid-auto-rows: max-content; gap: 18px; align-content: start; }
   /* Room under the last message for the capsule (see app.html --below-capsule). */
   .scroll::after { content: ""; height: var(--below-capsule); }
-  .head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .head { padding: 26px 30px 0; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .head small { color: var(--w-sub); }
   /* Quiet: a text button at the end of the heading row. */
   .new {

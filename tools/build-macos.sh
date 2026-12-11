@@ -17,12 +17,12 @@
 #
 # SIGNING: AUTOHEAL_SIGN_IDENTITY (default "Autoheal Local Signing", made by tools/macos/make-signing-identity.sh;
 # "-" = ad hoc, privacy permissions then reset on every build). The same identity on every build keeps macOS privacy
-# permissions across rebuilds.
-# APPLE DEVELOPER ID (parked, notarization off): set AUTOHEAL_SIGN_IDENTITY="Developer ID Application: <name> (<team>)"
-# (secure timestamps are added for it, the DMG included); then sign the pkg with `productsign --sign "Developer ID
-# Installer: ..."` and notarize the DMG and the pkg with `xcrun notarytool submit <file> --keychain-profile <profile>
-# --wait` + `xcrun stapler staple <file>`. With a Team ID the daemon could also move to SMAppService
-# (docs/DESIGN.md).
+# permissions across rebuilds. Dev builds stop there: no notarization, unsigned pkg.
+# RELEASES (docs/signing.md): AUTOHEAL_SIGN_IDENTITY="Developer ID Application: <name> (<team>)". Then everything gets a
+# secure timestamp, the pkg is signed with "Developer ID Installer: <same name> (<team>)" (AUTOHEAL_INSTALLER_IDENTITY
+# overrides it), and the app (before it goes into the pkg, the DMG and the update package), the pkg and the DMG are
+# notarized (`xcrun notarytool submit --wait`, keychain profile AUTOHEAL_NOTARY_PROFILE, default autoheal-notary) and
+# stapled. With a Team ID the daemon could also move to SMAppService (docs/DESIGN.md).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 id=${AUTOHEAL_SIGN_IDENTITY:-Autoheal Local Signing}
@@ -53,8 +53,32 @@ if [ "$id" != - ] && ! security find-identity -p codesigning | grep -q -F "\"$id
   echo "No code signing identity \"$id\": run tools/macos/make-signing-identity.sh (or AUTOHEAL_SIGN_IDENTITY=- for ad hoc)" >&2
   exit 1
 fi
-ts=--timestamp=none
-case "$id" in "Developer ID Application:"*) ts=--timestamp ;; esac
+ts=--timestamp=none devid=
+case "$id" in "Developer ID Application:"*) ts=--timestamp devid=1 ;; esac
+profile=${AUTOHEAL_NOTARY_PROFILE:-autoheal-notary}
+installer_id=${AUTOHEAL_INSTALLER_IDENTITY:-${id/Developer ID Application:/Developer ID Installer:}}
+if [ -n "$devid" ]; then
+  # Checked before the long build: both fail only at the end otherwise.
+  security find-identity -v | grep -q -F "\"$installer_id\"" ||
+    { echo "No \"$installer_id\" in the keychain: create it like the Application one (docs/signing.md)" >&2; exit 1; }
+  xcrun notarytool history --keychain-profile "$profile" >/dev/null ||
+    { echo "Notary profile \"$profile\" doesn't work: xcrun notarytool store-credentials $profile ... (docs/signing.md)" >&2; exit 1; }
+else
+  echo "Notarization skipped: \"$id\" is not a Developer ID Application identity (dev build: Gatekeeper won't open it on other Macs)" >&2
+fi
+# Notarizes <file> (zip, pkg or dmg) and waits for Apple's answer; on anything but Accepted, prints Apple's log and stops.
+notarize() {
+  local res sub status
+  res=$(xcrun notarytool submit "$1" --keychain-profile "$profile" --wait --output-format json) || true
+  sub=$(/usr/bin/plutil -extract id raw -o - - <<<"$res" 2>/dev/null || true)
+  status=$(/usr/bin/plutil -extract status raw -o - - <<<"$res" 2>/dev/null || true)
+  if [ "$status" != Accepted ]; then
+    echo "Notarization of $(basename "$1") failed (${status:-no answer}): $res" >&2
+    [ -n "$sub" ] && xcrun notarytool log "$sub" --keychain-profile "$profile" >&2
+    exit 1
+  fi
+  echo "notarized $(basename "$1") ($sub)" >&2
+}
 
 mkdir -p "$out"
 stage=$(mktemp -d "$out/stage.XXXXXX")
@@ -84,6 +108,15 @@ chmod 755 "$app/Contents/MacOS/autoheal" "$app/Contents/Resources/uninstall.sh"
 codesign --force --options runtime $ts --entitlements "$root/tools/macos/entitlements.plist" --sign "$id" "$app"
 codesign --verify --strict --deep --verbose=1 "$app"
 [ "$(sha "$app/Contents/MacOS/autoheal")" = "$AUTOHEAL_HELPER_SHA256" ] || { echo "signing the app changed the service exe" >&2; exit 1; }
+# The app is notarized (as a zip, the form notarytool takes for an app) and stapled here, before it is copied into the
+# pkg, the DMG and the update package: the app "Update now" swaps in is the notarized one, ticket included (the ticket
+# goes into the bundle, not into an extended attribute, so the --noextattr copies keep it).
+if [ -n "$devid" ]; then
+  ditto -c -k --keepParent "$app" "$stage/Autoheal.zip"
+  notarize "$stage/Autoheal.zip"
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+fi
 
 # pkg
 mkdir -p "$stage/root/Applications"
@@ -94,7 +127,14 @@ pkgbuild --analyze --root "$stage/root" "$stage/component.plist"
 /usr/bin/plutil -replace 0.BundleIsRelocatable -bool NO "$stage/component.plist"
 pkgbuild --root "$stage/root" --component-plist "$stage/component.plist" --scripts "$root/tools/macos/scripts" \
   --identifier com.autoheal.pkg --version "$version" --install-location / "$stage/Autoheal-component.pkg"
-productbuild --identifier com.autoheal.pkg --version "$version" --package "$stage/Autoheal-component.pkg" "$out/Autoheal-$version.pkg"
+pkgsign=()
+[ -n "$devid" ] && pkgsign=(--sign "$installer_id" --timestamp)
+productbuild ${pkgsign[@]+"${pkgsign[@]}"} --identifier com.autoheal.pkg --version "$version" \
+  --package "$stage/Autoheal-component.pkg" "$out/Autoheal-$version.pkg"
+if [ -n "$devid" ]; then
+  notarize "$out/Autoheal-$version.pkg"
+  xcrun stapler staple "$out/Autoheal-$version.pkg"
+fi
 
 # Update package: Tauri's updater unpacks it over the installed app (the archive's top folder is the .app).
 COPYFILE_DISABLE=1 tar -czf "$out/Autoheal-$version.app.tar.gz" -C "$stage/root/Applications" Autoheal.app
@@ -119,6 +159,14 @@ rmdir "$mnt"
 hdiutil convert -quiet "$stage/rw.dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$out/Autoheal-$version.dmg"
 codesign --force $ts --identifier com.autoheal.dmg --sign "$id" "$out/Autoheal-$version.dmg"
 codesign --verify --verbose=1 "$out/Autoheal-$version.dmg"
+if [ -n "$devid" ]; then
+  notarize "$out/Autoheal-$version.dmg"
+  xcrun stapler staple "$out/Autoheal-$version.dmg"
+  # Gatekeeper's own verdict on what people download, as on their Mac.
+  spctl --assess --type execute -vv "$app"
+  spctl --assess --type open --context context:primary-signature -vv "$out/Autoheal-$version.dmg"
+  spctl --assess --type install -vv "$out/Autoheal-$version.pkg"
+fi
 # The Tauri bundle left in target/ has the app's bundle id: macOS may launch it instead of /Applications/Autoheal.app,
 # and that stale app then "updates" the helper back to its own older build. Unregister and remove it.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" 2>/dev/null || true

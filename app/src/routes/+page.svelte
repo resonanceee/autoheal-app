@@ -12,6 +12,7 @@
   import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
   import { needsGuide } from "$lib/a11yguide";
   import { forGood, goesOn } from "$lib/flagrow";
+  import { remember, startPage } from "$lib/startpage";
   import { fileName } from "$lib/savedfile";
   import A11yGuide from "$lib/A11yGuide.svelte";
   import FdaGuide from "$lib/FdaGuide.svelte";
@@ -30,6 +31,7 @@
   import SignIn from "$lib/SignIn.svelte";
   import SignInDialog from "$lib/SignInDialog.svelte";
   import Recover from "$lib/Recover.svelte";
+  import { SPEED, measured, speedOf, speedRows } from "$lib/speed";
   import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
   import { demoRecover } from "$lib/demo-content";
 
@@ -143,6 +145,10 @@
   let queueNo = 0;
   let active = $state<Run | null>(null);
   let recent = $state<api.Result[]>([]);
+  /** The last Wi-Fi speed measured in this session: the next measurement shows it as "before". */
+  let lastSpeed: number | null = null;
+  // Wi-Fi speed: only where the service runs the internet check; never in the website demo (no real measurement).
+  const speedTile = $derived(!demo && tiles.includes("internet"));
   let banner = $state<{ tone: "ok" | "calm"; text: string } | null>(null);
   // The first scan (once per machine, read-only): asked the first time the service answers, while the tour may still
   // be open; its one line waits on the home screen until answered or dismissed.
@@ -165,6 +171,14 @@
   const TOUR_KEY = "autoheal.tourSeen";
   // "Not what you needed? Tell Autoheal" carries a one-line hint until the user has used it once.
   const TELL_KEY = "autoheal.tellUsed";
+  // The page the window was last on: where it opens next time when nothing is wrong (issue #33, lib/startpage.ts).
+  const PAGE_KEY = "autoheal.lastPage";
+  let lastPage: string | null = null;
+  try {
+    lastPage = localStorage.getItem(PAGE_KEY);
+  } catch {}
+  // The tour showed at this start: as it closes, the first start's page.
+  let firstStart = false;
   // Updates: autoheal.app/version.json at start and every 24 h. "Update available" until dismissed for that version;
   // below its `min`, or when the proxy refuses this version, only "Update required". A failed check never blocks.
   const UPDATE_KEY = "autoheal.updateDismissed";
@@ -310,6 +324,11 @@
       if (my !== runNo) return; // stopped meanwhile
       if (run.step) run.steps.push(run.step);
       run.step = "";
+      const sp = speedOf(r);
+      if (sp) {
+        run.speedBefore = lastSpeed;
+        lastSpeed = sp.down_mbps;
+      }
       run.result = r;
       if (r.status === "fixed" || r.status === "healthy") clearFlags(p.category);
       checkedAt = Date.now();
@@ -608,6 +627,34 @@
     document.querySelector<HTMLElement>(".cats .cat.flagged")?.focus();
   }
 
+  /** The page to open on (lib/startpage.ts): at start, after the first-start tour, and back from the tray or minimized.
+   *  A run going (a tray fix, a question) stays in view; a flagged problem gets focus, as the tray click gives it. */
+  function land(first = false) {
+    if (demo || active) return;
+    const to = startPage({ first, last: lastPage, flagged: flags.length > 0, offline: why === "offline", chat: assistant });
+    unpicked(() => (to === "fix" && flags.length && !first ? showFlag() : to !== nav && go(to)));
+  }
+  // Only a page the user picks is stored as the last one: not where land() or a tray click to a problem put the window,
+  // nor the page showing when startup settles. `ruled`: the next page change is one of those.
+  let ruled = false;
+  let seen: Nav | null = null;
+  function unpicked(move: () => unknown) {
+    const was = nav;
+    move();
+    if (nav !== was) ruled = true;
+  }
+  $effect(() => {
+    if (!settled || demo) return;
+    const byUser = seen !== null && nav !== seen && !ruled;
+    [seen, ruled] = [nav, false];
+    const keep = remember(lastPage, nav, byUser);
+    if (keep === lastPage) return;
+    lastPage = keep;
+    try {
+      localStorage.setItem(PAGE_KEY, nav);
+    } catch {} // private mode: the next start doesn't know it
+  });
+
   // Settings' Account rows: Sign out, Delete account (asked first: it can't be undone).
   let accountBusy = $state(false);
   let deleting = $state<"" | "ask" | "failed">("");
@@ -642,6 +689,10 @@
     try {
       localStorage.setItem(TOUR_KEY, "1");
     } catch {} // private mode: the tour just shows again next time
+    if (firstStart) {
+      firstStart = false;
+      land(true);
+    }
     focusHeading();
   }
 
@@ -651,6 +702,7 @@
     } catch {
       tour = !demo;
     }
+    firstStart = tour;
     try {
       skipped = localStorage.getItem(UPDATE_KEY);
     } catch {}
@@ -663,14 +715,16 @@
     api.windowEffect().then((e) => (document.documentElement.dataset.effect = e), () => {});
     api.setLocale(lang.current).then(refreshStatus).then(async () => {
       await tick();
+      if (!tour) land();
       settled = true;
       refreshRecent();
     });
     api.onTrayFix((c) => start({ category: c }));
     // Left click on the tray icon: the window is open; with something flagged, show it.
-    api.onTrayOpen(showFlag);
+    api.onTrayOpen(() => unpicked(showFlag));
     api.onTrayOpen(recheck);
     api.onWindowClosed(clearChat);
+    api.onWindowBack(async () => (await recheck(), land()));
     api.onServiceEvent((e) => {
       if (e.event === "flagged") {
         const { event: _, ...f } = e;
@@ -850,14 +904,23 @@
             </div>
           {/each}
         </div>
-        <!-- Recover sits in its own one-row group under the main list, not in it: it isn't a problem to fix, and the
-             main rows and their number keys 1-6 never move. No number key. -->
-        {#if recoverTile}
+        <!-- Wi-Fi speed and Recover sit in their own group under the main list, not in it: they aren't problems to
+             fix, and the main rows and their number keys 1-6 never move. No number keys. The speed is measured only
+             here, when the user asks (it uses about 20 MB of data), never in the background. -->
+        {#if speedTile || recoverTile}
           <div class="group cats">
-            <button class="cat" onclick={() => { recoverAsk = ""; recover = true; focusHeading(); }} disabled={!!active}>
-              <span class="tile"><Icon name="recover" /></span>
-              <span class="what"><b>{t.recover.title}</b></span>
-            </button>
+            {#if speedTile}
+              <button class="cat" onclick={() => start({ category: "internet", answer: { [SPEED]: "1" } }, false)} disabled={!!active}>
+                <span class="tile"><Icon name="speed" /></span>
+                <span class="what"><b>{t.speed.title}</b></span>
+              </button>
+            {/if}
+            {#if recoverTile}
+              <button class="cat" onclick={() => { recoverAsk = ""; recover = true; focusHeading(); }} disabled={!!active}>
+                <span class="tile"><Icon name="recover" /></span>
+                <span class="what"><b>{t.recover.title}</b></span>
+              </button>
+            {/if}
           </div>
         {/if}
         <div hidden>
@@ -986,6 +1049,9 @@
                 <h2 class="label">{t.notYourFaultSteps}</h2><Rows rows={stepRows(r.steps_for_user)} />
               {/if}
               {#if r.status === "not_your_fault"}<p class="hint">{t.providerHint}</p>{/if}
+              {#if measured(r)}
+                <h2 class="label">{t.speed.title}</h2><Rows rows={speedRows(r, run.speedBefore, t)} label={t.speed.title} />
+              {/if}
               {#if tips}<Tips category={r.category} {tips} onstill={assistant && online ? () => stillBroken(run, false) : undefined} hint={firstTell} />{/if}
               {#if r.findings.length && r.status !== "needs_reboot" && r.status !== "fixed"}
                 <h2 class="label">{t.stepsTitle}</h2><Rows small rows={checkRows(r, 4)} />
@@ -1023,6 +1089,8 @@
                  The website demo has no "Tell Autoheal" (`assistant` is false there) and no Save report. -->
             {#if !demo}<button class="link" onclick={() => saveRun(run)}>{t.saveReport}</button>{/if}
             {#if !run.calm && run.undo !== "done" && assistant && !tips}{@render tell(run)}{/if}
+            <!-- Measure again after a change (another band, closer to the router): the card shows the one before. -->
+            {#if measured(r)}<button class="btn" onclick={() => start(run.params, false)}>{t.checkAgain}</button>{/if}
             <button class="btn primary" onclick={done}>{t.done}</button>
           {/if}
         </div>
@@ -1198,7 +1266,7 @@
       <button class="link" onclick={() => api.openDownload(release?.url ?? api.DOWNLOAD)}>{t.download}</button>
     {/if}
   </div>
-{:else if tour}<Tour count={tiles.length} chat={assistant} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} signIn={needsSignIn} onsignedin={refreshStatus} onclose={closeTour} />{/if}
+{:else if tour}<Tour count={tiles.length} chat={assistant} speed={speedTile} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} signIn={needsSignIn} onsignedin={refreshStatus} onclose={closeTour} />{/if}
 <HelperSetup onchange={refreshStatus} />
 {#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
 {#if fdaFor}<FdaGuide check={fdaCheck} onlater={fdaLater} />{/if}
@@ -1228,18 +1296,18 @@
   :global([data-material][data-os="macos"]) .chrome { display: flex; }
   .chrome .title { display: inline-flex; align-items: baseline; gap: 8px; padding: 2px 8px; margin-left: -8px; border-radius: 8px; background: var(--chrome-bg); }
 
-  .side { grid-area: 2 / 1; padding: 6px 10px 14px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  .side { grid-area: 2 / 1; padding: 6px 10px 14px; background: var(--nav-bg); display: flex; flex-direction: column; gap: 2px; min-height: 0; }
   nav { display: grid; gap: 2px; }
   .nav {
     display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 8px 12px; border-radius: var(--r);
-    background: var(--nav-bg); border: 1px solid transparent; text-align: left; position: relative; font-size: 15px;
+    background: none; border: 1px solid transparent; text-align: left; position: relative; font-size: 15px;
   }
   .nav :global(.ic) { color: var(--w-sub); }
-  /* Hover and selection lie over the item's backplate (dark under see-through glass; transparent otherwise). */
-  .nav:hover { background: linear-gradient(var(--hair), var(--hair)), var(--nav-bg); }
-  /* Light: glass selection. Dark (Graphite): a plain 6% fill like Windows Settings (tokens in app.html). */
+  /* The backplate (dark under see-through glass) is the whole column's: one per item made idle items look selected. */
+  .nav:hover { background: var(--row-hover); }
+  /* Light: glass selection. Dark (Graphite): a plain 10% fill (tokens in app.html). */
   .nav.on {
-    background: linear-gradient(var(--nav-on-bg), var(--nav-on-bg)), var(--nav-bg); border-color: var(--nav-on-border); box-shadow: var(--nav-on-shadow);
+    background: var(--nav-on-bg); border-color: var(--nav-on-border); box-shadow: var(--nav-on-shadow);
     -webkit-backdrop-filter: var(--nav-on-blur); backdrop-filter: var(--nav-on-blur);
   }
   .nav.on :global(.ic) { color: var(--acc); }
@@ -1252,8 +1320,10 @@
     background: var(--health-bg); border: 1px solid var(--health-border); box-shadow: inset 0 1px 0 var(--health-spec);
   }
   button.health:hover { background: var(--row-hover); }
-  .health b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-  .health small { color: var(--w-sub); }
+  /* The dot on the first line of a two-line title; the line under it starts where the title's text does. */
+  .health b { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; }
+  .health b :global(.sd) { flex: none; margin-top: 2px; }
+  .health small { color: var(--w-sub); padding-left: 24px; }
   .update { display: flex; flex-wrap: wrap; align-items: center; margin: 0 2px 4px; }
   .update span { flex: 1; padding: 8px 10px 0; color: var(--w-sub); font-size: 13px; }
   .update .link { flex-basis: 100%; text-align: left; padding: 2px 10px 8px; }
@@ -1289,8 +1359,9 @@
   .cats > * + * { border-top: 1px solid var(--hair); }
   /* A flagged row: its own button, then Fix and keep-it under the text (a button can't hold another). */
   .line { position: relative; display: grid; }
-  .line:has(.acts) .cat { padding-bottom: 2px; }
-  .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 10px 70px; }
+  /* Same space above the text and below the buttons, and a clear gap between them. */
+  .line:has(.acts) .cat { padding-top: 12px; padding-bottom: 0; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 14px 70px; }
   .btn.small { min-height: 32px; padding: 4px 14px; font-size: 14px; }
   .x {
     position: absolute; right: 12px; top: calc(50% - 16px); width: 32px; height: 32px; border-radius: 8px;

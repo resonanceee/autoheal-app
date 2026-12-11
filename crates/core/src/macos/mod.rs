@@ -79,11 +79,13 @@ pub struct Ctx {
     /// SSID the association fixes act on, chosen by the probe.
     pub target: Option<String>,
     pub bad: Value,
+    /// What the speed check measured in this run (`speed::ASK`): the router check judges the WiFi by it.
+    pub speed: Option<crate::speed::Speed>,
 }
 
 impl Ctx {
     pub fn new(iface: Option<String>, answers: HashMap<String, String>) -> Self {
-        Ctx { iface, answers, wifi: None, ip: None, gateway: None, resolved: None, target: None, bad: Value::Null }
+        Ctx { iface, answers, wifi: None, ip: None, gateway: None, resolved: None, target: None, bad: Value::Null, speed: None }
     }
 
     /// Re-reads the Wi-Fi interface and its service; called at the start of every diagnose round.
@@ -116,7 +118,8 @@ impl Host for Ctx {
         self.answers.get(kind).cloned()
     }
     fn answering(&self) -> bool {
-        !self.answers.is_empty()
+        // The speed request is no answer to a question.
+        self.answers.keys().any(|k| k != crate::speed::ASK)
     }
     fn undo(&mut self, undo: &Undo) -> Result<(), String> {
         match undo {

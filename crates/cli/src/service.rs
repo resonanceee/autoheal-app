@@ -639,7 +639,8 @@ fn assistable(mut r: Value) -> Value {
 /// Rules gave up, or the user says it is still broken (`params.escalate`). Not while the user is answering a
 /// question (a "no" means leave it).
 fn escalate(category: &str, r: &Value, p: &Value) -> bool {
-    let answering = p["answer"].as_object().is_some_and(|a| !a.is_empty());
+    // The Wi-Fi speed request is no answer: a failed run still goes to the assistant.
+    let answering = p["answer"].as_object().is_some_and(|a| a.keys().any(|k| k != autoheal_core::speed::ASK));
     agent::CATEGORIES.contains(&category) && !answering && (r["status"] == "failed" || (p["escalate"] == true && r["status"] != "needs_user"))
 }
 

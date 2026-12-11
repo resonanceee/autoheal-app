@@ -27,6 +27,7 @@ pub const PROBES: &[Probe<Ctx>] = &[
     Probe { name: "proxy", description: "Checking proxy settings", run: proxy },
     Probe { name: "hosts_file", description: "Checking the hosts file", run: hosts },
     Probe { name: "internet", description: "Checking the internet", run: internet },
+    Probe { name: "speed", description: "Measuring the internet speed", run: speed },
     Probe { name: "router", description: "Checking the router and the WiFi signal", run: router_probe },
 ];
 
@@ -409,14 +410,27 @@ fn down(c: &Ctx, f: Finding) -> Vec<Finding> {
     out
 }
 
-/// The internet works: what may still slow it (a weak WiFi signal, two routers in a row), and who the router is.
-/// shortcut: signal only (the connected network's quality); channel crowding needs WlanGetNetworkBssList, add it
-/// when Location consent is common enough to rely on.
+/// The internet works: what may still slow it (a weak or crowded WiFi, the router's 5 GHz unused, two routers in a
+/// row), and who the router is. Every WLAN call here needs Location consent: without it, no WiFi facts at all.
 fn router_probe(c: &mut Ctx) -> Vec<Finding> {
     let (Some(ip), Some(g)) = (c.ip, c.gateway) else { return vec![] };
-    let signal = c.wlan_guid().and_then(|guid| Wlan::open().ok()?.networks(&guid).ok()?.into_iter().find(|n| n.connected)).map(|n| n.signal.min(100) as u8);
-    let wifi = signal.map(|signal| router::Wifi { signal, ..router::Wifi::default() });
-    router::quality(&|t, p| crate::net::socket(t, p, Some(ip), None), g, net::mac(g, ip), wifi.as_ref())
+    let wifi = c.wlan_guid().and_then(|guid| {
+        let w = Wlan::open().ok()?;
+        let signal = w.networks(&guid).ok()?.into_iter().find(|n| n.connected)?.signal.min(100) as u8;
+        // The scan is a bonus: the signal alone still tells a weak WiFi.
+        let rows = w.bss_list(&guid).unwrap_or_default();
+        Some(router::wifi_of_scan(signal, w.current_bssid(&guid).ok(), &rows))
+    });
+    router::quality(&|t, p| crate::net::socket(t, p, Some(ip), None), g, net::mac(g, ip), wifi.as_ref(), c.speed.as_ref())
+}
+
+/// Only in a run the user started for it (`speed::ASK`): download speed and latency over WiFi. The walk gets here only
+/// when nothing before it failed, so the internet works.
+fn speed(c: &mut Ctx) -> Vec<Finding> {
+    let Some(ip) = c.ip.filter(|_| c.answers.contains_key(crate::speed::ASK)) else { return vec![] };
+    let m = crate::speed::measure(&|t, p| crate::net::socket(t, p, Some(ip), None));
+    c.speed = m.as_ref().ok().cloned();
+    vec![crate::speed::finding(&m)]
 }
 
 /// host:port reachable within 2s (from Wi-Fi unless the target is loopback).

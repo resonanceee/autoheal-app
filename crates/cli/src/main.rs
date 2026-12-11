@@ -37,6 +37,9 @@ enum Cmd {
     Diagnose {
         #[command(flatten)]
         target: Target,
+        /// Internet: also measure the download speed and latency (uses up to about 21 MB of data).
+        #[arg(long)]
+        speed: bool,
         #[command(flatten)]
         out: Out,
     },
@@ -108,7 +111,10 @@ mod update;
 fn main() {
     let cli = Cli::parse();
     let (method, params, out) = match cli.cmd {
-        Cmd::Diagnose { target, out } => ("diagnose", json!({"category": target.category, "iface": target.iface}), out),
+        Cmd::Diagnose { target, speed, out } => {
+            let answer = if speed { json!({ autoheal_core::speed::ASK: "1" }) } else { json!({}) };
+            ("diagnose", json!({"category": target.category, "iface": target.iface, "answer": answer}), out)
+        }
         Cmd::Fix { target, answer, out } => {
             let answers = answers(&answer, &mut std::io::stdin().lock()).unwrap_or_else(|e| {
                 eprintln!("{e}");

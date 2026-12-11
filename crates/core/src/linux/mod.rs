@@ -97,6 +97,8 @@ pub struct Ctx {
     pub bad: Value,
     /// The user at the screen, looked up once per run (`Ctx::session`).
     pub session: Option<Option<session::Session>>,
+    /// What the speed check measured in this run (`speed::ASK`): the router check judges the WiFi by it.
+    pub speed: Option<crate::speed::Speed>,
 }
 
 impl Ctx {
@@ -119,6 +121,7 @@ impl Ctx {
             resolved: None,
             bad: Value::Null,
             session: None,
+            speed: None,
         }
     }
 
@@ -190,7 +193,8 @@ impl Host for Ctx {
         self.answers.get(kind).cloned()
     }
     fn answering(&self) -> bool {
-        !self.answers.is_empty()
+        // The speed request is no answer to a question.
+        self.answers.keys().any(|k| k != crate::speed::ASK)
     }
     fn undo(&mut self, undo: &Undo) -> Result<(), String> {
         match undo {

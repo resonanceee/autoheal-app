@@ -4,7 +4,8 @@
 //! from `networksetup`, which still shows names.
 
 use objc2::rc::Retained;
-use objc2_core_wlan::{CWInterface, CWInterfaceMode, CWWiFiClient};
+use crate::router::{Band, Bss, Wifi, mac_bytes, pct, radios};
+use objc2_core_wlan::{CWChannel, CWChannelBand, CWInterface, CWInterfaceMode, CWWiFiClient};
 use objc2_foundation::NSString;
 use serde::Serialize;
 
@@ -47,19 +48,47 @@ pub fn info(name: Option<&str>) -> Option<Info> {
     }
 }
 
-/// Signal, channel and the last scan's networks (channel and signal only: names need Location, these don't).
+fn band(c: &CWChannel) -> Option<Band> {
+    match unsafe { c.channelBand() } {
+        CWChannelBand::Band2GHz => Some(Band::G2),
+        CWChannelBand::Band5GHz => Some(Band::G5),
+        CWChannelBand::Band6GHz => Some(Band::G6),
+        _ => None,
+    }
+}
+
+/// Signal, channel, band and the last scan's networks. Channel, band and signal need no Location; names and BSSIDs
+/// come back nil without it (a root daemon never has it), and then no claim about the router's other band is made.
 /// Passive: CoreWLAN's cached scan, no new one. None when not associated.
-pub fn radio(name: &str) -> Option<crate::router::Wifi> {
+pub fn radio(name: &str) -> Option<Wifi> {
     let i = iface(Some(name))?;
     unsafe {
         if i.interfaceMode() != CWInterfaceMode::Station {
             return None;
         }
-        let nearby = i
-            .cachedScanResults()
-            .map(|set| set.iter().filter_map(|n| Some((n.wlanChannel()?.channelNumber() as u32, crate::router::pct(n.rssiValue() as i64)))).collect())
-            .unwrap_or_default();
-        Some(crate::router::Wifi { signal: crate::router::pct(i.rssiValue() as i64), channel: i.wlanChannel().map(|c| c.channelNumber() as u32), nearby })
+        let text = |s: Option<Retained<NSString>>| s.map(|s| s.to_string());
+        let nearby = radios(
+            i.cachedScanResults()
+            .map(|set| {
+                set.iter()
+                    .filter_map(|n| {
+                        let c = n.wlanChannel()?;
+                        let bssid = text(n.bssid()).as_deref().and_then(mac_bytes);
+                        Some(Bss { channel: c.channelNumber() as u32, band: band(&c), signal: pct(n.rssiValue() as i64), bssid, ssid: text(n.ssid()) })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        );
+        let ch = i.wlanChannel();
+        Some(Wifi {
+            signal: pct(i.rssiValue() as i64),
+            channel: ch.as_ref().map(|c| c.channelNumber() as u32),
+            band: ch.as_deref().and_then(band),
+            nearby,
+            bssid: text(i.bssid()).as_deref().and_then(mac_bytes),
+            ssid: text(i.ssid()),
+        })
     }
 }
 

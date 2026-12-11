@@ -137,6 +137,11 @@ impl Session {
         self.acts == 0 && self.stopped.is_none() && self.granted == Some(true)
     }
 
+    /// A browser settings page (`camera`) this run opened and read.
+    pub fn read_page(&self, page: &str) -> bool {
+        self.log.iter().any(|s| s["op"] == "open" && s["ok"] == true && s["page"] == page)
+    }
+
     /// Whether the last browser the session read is one (its outlines stay out of the trace kept for telemetry).
     pub fn browser(&self) -> Option<&str> {
         self.browser.as_deref()

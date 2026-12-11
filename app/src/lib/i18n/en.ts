@@ -114,6 +114,21 @@ export const en = {
   undoAll: "Undo all changes",
   // On a printer result when other real printers are set up: asks which one to use (the choice), never by itself.
   otherPrinter: "Use a different printer",
+  // The Wi-Fi speed check: a row under the main list, and its card on the internet result. `v`: a formatted number,
+  // `band`: "2.4", "5" or "6" with the language's decimal sign.
+  speed: {
+    title: "Wi-Fi speed",
+    down: "Download",
+    latency: "Latency",
+    signal: "Signal",
+    band: "Band",
+    crowd: "Networks on this channel",
+    failed: "The speed could not be measured",
+    mbps: (v: string) => `${v} Mbps`,
+    ms: (v: string) => `${v} ms`,
+    ghz: (band: string, ch: number) => `${band} GHz · channel ${ch}`,
+    before: (v: string) => `before ${v}`,
+  },
 
   errorTitle: "Autoheal's helper isn't answering",
   errorHint: "Restart the computer, then open Autoheal again.",
@@ -204,6 +219,7 @@ export const en = {
     steps: [
       { icon: "check", title: "Autoheal fixes your computer for you", body: "Tell it what's wrong. It checks everything and fixes what it can by itself. Don't like a change? You can undo it." },
       { icon: "wrench", title: "Pick what's wrong", body: (n: number) => `Click a problem in the list. The keyboard works too: ${n === 1 ? "key 1 picks it" : `keys 1 to ${n} pick a row`}, Tab moves and Enter chooses.` },
+      { icon: "speed", title: "How fast is your Wi-Fi?", body: "Click Wi-Fi speed under the list. It measures only when you click, uses about 20 MB of data and says if something would make it faster." },
       { icon: "chat", title: "Describe it in your own words", body: "Under Ask Autoheal, write it the way you'd tell a friend. This part needs the internet." },
       { icon: "clock", title: "Autoheal keeps watch", body: "It keeps running in the background and fixes some problems on its own. History lists what it did, and every change can be undone there." },
     ] as { icon: string; title: string; body: string | ((n: number) => string) }[],

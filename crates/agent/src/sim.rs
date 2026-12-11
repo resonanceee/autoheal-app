@@ -477,6 +477,8 @@ impl Machine for Sim<'_> {
                 };
                 crate::repair::close_app(args, &mut exec, std::time::Duration::ZERO)
             }
+            // `@launch NAME` over the scenario's programs: no program matching it is an app that isn't installed.
+            "open_app" => crate::repair::open_app(args, &mut |a: &[String]| self.run(a).map_err(|e| if e.ends_with(": not found") { format!("not found: {}", a[1..].join(" ")) } else { e })),
             // As on the real machine (`media`), over the scenario's programs; the yes counts as the change.
             "app_media_access" => {
                 if args["agreed"] == true {
@@ -529,6 +531,17 @@ impl Machine for Sim<'_> {
                 r
             }
             n if self.s.tools.contains_key(n) => self.s.tools[n].clone(),
+            // No canned measurement: the machine's internet report, measured as a fine line when it works (on the
+            // real machine the speed probe runs only then). Gate 2f760e3: "unknown tool wifi_speed" on a slow network.
+            "wifi_speed" => {
+                let mut r = self.run_rules("internet", false);
+                if r["status"] == "healthy" {
+                    let speed = json!({"id": "speed.result", "layer": "upstream", "ok": true, "summary": "Download 85 Mbps, latency 18 ms.",
+                        "evidence": {"down_mbps": 85.0, "latency_ms": 18, "bytes": 21_100_000, "server": "speed.cloudflare.com"}});
+                    r["findings"].as_array_mut().map(|f| f.push(speed));
+                }
+                r
+            }
             _ => json!({"error": format!("unknown tool {name}")}),
         }
     }
@@ -620,6 +633,16 @@ mod tests {
                 assert_eq!((m.call(t, &json!({}))["outcome"].as_str(), m.result()["healthy"].as_bool()), (Some("applied"), Some(true)), "{t}");
             }
         }
+    }
+
+    /// `wifi_speed` without a canned answer: the internet report, with a measurement only when the internet works.
+    #[test]
+    fn wifi_speed_defaults_to_the_internet_report() {
+        let s = |status: &str| serde_json::from_value::<Scenario>(json!({"id": "t", "rules": {"status": status, "findings": [{"id": "internet.ok", "ok": true}]}})).unwrap();
+        let r = Sim::new(s("healthy"), None).call("wifi_speed", &json!({}));
+        assert_eq!((r["category"].as_str(), r["findings"][1]["id"].as_str()), (Some("internet"), Some("speed.result")), "{r}");
+        let r = Sim::new(s("failed"), None).call("wifi_speed", &json!({}));
+        assert_eq!(r["findings"].as_array().map(Vec::len), Some(1), "offline: nothing measured");
     }
 
     /// A typed fix changes the machine only when it fixes a fault (or does the scenario's harm); one with nothing to

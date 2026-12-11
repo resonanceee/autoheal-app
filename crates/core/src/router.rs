@@ -511,7 +511,7 @@ pub fn down_cause(r: &Router, alive: bool) -> Option<&'static str> {
 
 /// Root causes this module can report (every OS's internet rules have them).
 pub const CAUSES: &[&str] =
-    &["router.wan_down", "router.unresponsive", "router.upstream_down", "router.double_nat", "wlan.weak_signal", "wlan.crowded_channel", "dns.router_failed"];
+    &["router.wan_down", "router.unresponsive", "router.upstream_down", "router.double_nat", "wlan.weak_signal", "wlan.crowded_channel", "wlan.use_5ghz", "wlan.stuck_24ghz", "dns.router_failed"];
 
 fn summary(id: &str) -> &'static str {
     match id {
@@ -521,6 +521,7 @@ fn summary(id: &str) -> &'static str {
         "router.double_nat" => "Two routers are chained one behind the other (double NAT).",
         "wlan.weak_signal" => "The WiFi signal here is weak.",
         "wlan.crowded_channel" => "Many nearby WiFi networks use the same channel as yours.",
+        "wlan.use_5ghz" | "wlan.stuck_24ghz" => "This computer uses the router's 2.4 GHz WiFi, and its faster 5 GHz WiFi reaches here too.",
         _ => "",
     }
 }
@@ -550,13 +551,64 @@ pub fn dns_cause(servers: &[Ipv4Addr], gw: Option<Ipv4Addr>) -> &'static str {
     if !servers.is_empty() && gw.is_some_and(|g| servers.iter().all(|s| *s == g)) { "dns.router_failed" } else { "dns.unreachable" }
 }
 
+/// A Wi-Fi band. From the frequency where the OS gives it: channel numbers 1-14 exist on 2.4 and 6 GHz alike.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Band {
+    #[serde(rename = "2.4")]
+    G2,
+    #[serde(rename = "5")]
+    G5,
+    #[serde(rename = "6")]
+    G6,
+}
+
+impl Band {
+    pub fn of_mhz(mhz: u32) -> Option<Band> {
+        match mhz {
+            2400..=2500 => Some(Band::G2),
+            4900..=5924 => Some(Band::G5),
+            5925..=7125 => Some(Band::G6),
+            _ => None,
+        }
+    }
+    /// The channel number at `mhz` (IEEE 802.11: 2.4 GHz from 2407 MHz, channel 14 at 2484; 5 GHz from 5000; 6 GHz from 5950).
+    pub fn channel(mhz: u32) -> Option<u32> {
+        let base = match Band::of_mhz(mhz)? {
+            Band::G2 if mhz == 2484 => return Some(14),
+            Band::G2 => 2407,
+            Band::G5 => 5000,
+            Band::G6 => 5950,
+        };
+        mhz.checked_sub(base).map(|d| d / 5)
+    }
+}
+
+/// One access point radio in a scan.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
+pub struct Bss {
+    pub channel: u32,
+    pub band: Option<Band>,
+    /// 0-100 %.
+    pub signal: u8,
+    /// Never in reports (or the AI's context): a BSSID locates the home, and the names say who lives around it.
+    #[serde(skip)]
+    pub bssid: Option<[u8; 6]>,
+    #[serde(skip)]
+    pub ssid: Option<String>,
+}
+
 /// The Wi-Fi as this computer sees it. Signals are 0-100 % (Windows' and NetworkManager's scale; macOS dBm via `pct`).
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
 pub struct Wifi {
     pub signal: u8,
     pub channel: Option<u32>,
-    /// (channel, signal %) of every network in the last scan, this one included.
-    pub nearby: Vec<(u32, u8)>,
+    pub band: Option<Band>,
+    /// Every network in the last scan, this one included.
+    pub nearby: Vec<Bss>,
+    #[serde(skip)]
+    pub bssid: Option<[u8; 6]>,
+    #[serde(skip)]
+    pub ssid: Option<String>,
 }
 
 /// dBm to the 0-100 % scale Windows uses (-100 dBm = 0, -50 dBm = 100).
@@ -564,22 +616,137 @@ pub fn pct(dbm: i64) -> u8 {
     (2 * (dbm + 100)).clamp(0, 100) as u8
 }
 
+/// `aa:bb:cc:dd:ee:ff` (or with dashes, or macOS's `0:4:e:..`) as bytes.
+pub fn mac_bytes(s: &str) -> Option<[u8; 6]> {
+    let v: Vec<u8> = s.trim().split([':', '-']).map(|p| u8::from_str_radix(p, 16).ok()).collect::<Option<_>>()?;
+    v.try_into().ok()
+}
+
+/// One entry per radio: an access point sending several names (OfficeWiFi, a guest network...) is one transmitter, not
+/// a crowd. The first entry of each is kept.
+// shortcut: a radio's names share the BSSID but its last hex digit (Aruba, Cisco); vendors numbering them otherwise
+// still count each name. Without BSSIDs (macOS without Location) the same channel and the very same signal stand for
+// one radio: a router's guest and extra names otherwise read as a crowd (e.g. a router with 5 names on one channel), and
+// two radios rarely measure exactly alike. Upgrade if field data shows other schemes.
+pub fn radios(scan: Vec<Bss>) -> Vec<Bss> {
+    let mut seen = std::collections::HashSet::new();
+    scan.into_iter()
+        .filter(|b| match b.bssid {
+            Some(m) => seen.insert((b.channel, m[..5].to_vec(), m[5] >> 4)),
+            None => seen.insert((b.channel, vec![b.signal], 0xff)),
+        })
+        .collect()
+}
+
+/// One radio of Windows' WlanGetNetworkBssList: (name, BSSID, link quality 0-100 %, centre frequency in kHz).
+pub type ScanRow = (String, [u8; 6], u32, u32);
+
+/// This Wi-Fi from a scan that lists each radio by its frequency (Windows). `signal`: the connected network's own
+/// (fresher than its scan entry); `own`: the connected BSSID, whose entry gives the channel and band.
+pub fn wifi_of_scan(signal: u8, own: Option<[u8; 6]>, rows: &[ScanRow]) -> Wifi {
+    let bss = |(ssid, bssid, quality, khz): &ScanRow| {
+        Some(Bss { channel: Band::channel(khz / 1000)?, band: Band::of_mhz(khz / 1000), signal: (*quality).min(100) as u8, bssid: Some(*bssid), ssid: Some(ssid.clone()) })
+    };
+    let me = own.and_then(|m| rows.iter().find(|r| r.1 == m)).and_then(bss);
+    let nearby = radios(rows.iter().filter_map(bss).collect());
+    Wifi { signal, channel: me.as_ref().map(|b| b.channel), band: me.as_ref().and_then(|b| b.band), nearby, bssid: own, ssid: me.and_then(|b| b.ssid) }
+}
+
 /// Below -80 dBm Wi-Fi is unreliable (MetaGeek's RSSI guidance; docs/DESIGN.md).
 const WEAK: u8 = 40;
-/// Networks heard at least this strong compete for airtime.
+/// Networks heard at least this strong compete for airtime; the router's other band this strong is worth moving to.
 const LOUD: u8 = 50;
 
-/// Weak signal, else a crowded channel: on 2.4 GHz channels less than 5 apart overlap; on 5/6 GHz only the same one.
-pub fn wifi_cause(w: &Wifi) -> Option<&'static str> {
+/// Two radios of one access point: BSSIDs alike but for the last byte (and the locally administered bit some makers
+/// set for the second band).
+// shortcut: covers makers that number their radios' BSSIDs close together; others are found only by the same network
+// name. Upgrade with field data.
+pub fn same_router(a: &[u8; 6], b: &[u8; 6]) -> bool {
+    a != b && a[1..5] == b[1..5] && (a[0] | 2) == (b[0] | 2) && a[5].abs_diff(b[5]) <= 16
+}
+
+/// The router's own faster band, heard here while this computer is on 2.4 GHz.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Faster {
+    pub band: Band,
+    pub channel: u32,
+    pub signal: u8,
+    /// The same network name (the router or the computer picks the band) or a name of its own.
+    pub same_name: bool,
+    /// Its name when it has one of its own: the network to pick (fills `{name}` in the rule's text).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// What the rules see in the Wi-Fi: the loud networks on or overlapping this channel (this one included) and the
+/// router's faster band. Also the evidence the GUI and Ask Autoheal read.
+#[derive(Serialize, Debug, Default, Clone, PartialEq)]
+pub struct Seen {
+    pub crowd: usize,
+    pub crowded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faster: Option<Faster>,
+}
+
+/// A network name fit to show: control characters dropped, at most 32 characters (an SSID's limit in bytes).
+fn shown(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(32).collect()
+}
+
+pub fn seen(w: &Wifi) -> Seen {
+    let Some(ch) = w.channel else { return Seen::default() };
+    let narrow = w.band.map_or(ch <= 14, |b| b == Band::G2);
+    let same_band = |b: &Bss| b.band.is_none() || w.band.is_none() || b.band == w.band;
+    let near = |b: &Bss| same_band(b) && if narrow { b.channel <= 14 && b.channel.abs_diff(ch) < 5 } else { b.channel == ch };
+    let crowd = w.nearby.iter().filter(|b| near(b) && b.signal >= LOUD).count();
+    // shortcut: fixed counts (this network's own access points included); tune with field data.
+    let crowded = crowd >= if narrow { 6 } else { 4 };
+    // Some(same name) for one of this network's radios: the same name, else a BSSID of this router.
+    let ours = |b: &Bss| match (&w.ssid, &b.ssid) {
+        (Some(a), Some(n)) if !a.is_empty() && a == n => Some(true),
+        _ => w.bssid.zip(b.bssid).filter(|(a, o)| same_router(a, o)).map(|_| false),
+    };
+    let mut faster: Vec<(&Bss, bool)> = if w.band == Some(Band::G2) {
+        w.nearby.iter().filter(|b| matches!(b.band, Some(Band::G5 | Band::G6)) && b.signal >= LOUD).filter_map(|b| Some((b, ours(b)?))).collect()
+    } else {
+        vec![]
+    };
+    // The same name first (nothing to switch to), then the strongest.
+    faster.sort_by_key(|(b, same)| (!same, std::cmp::Reverse(b.signal)));
+    let faster = faster.into_iter().find_map(|(b, same_name)| {
+        let name = b.ssid.as_deref().map(shown).filter(|n| !same_name && !n.is_empty());
+        // A radio of its own with a hidden name can't be picked from the list: nothing to advise.
+        (same_name || name.is_some()).then(|| Faster { band: b.band.unwrap_or(Band::G5), channel: b.channel, signal: b.signal, same_name, name })
+    });
+    Seen { crowd, crowded, faster }
+}
+
+/// Without the line's own rate, a download below this is slow (Mbit/s): under what one 4K stream or a video call with
+/// screen sharing in a busy home needs, and far under what a fine 2.4 GHz link carries (60-150 Mbps).
+pub const SLOW_MBPS: f64 = 25.0;
+
+/// The measured download is slow for this line: under half the rate the router reports for its internet line
+/// (UPnP NewLayer1DownstreamMaxBitRate), or, when it reports none, under `SLOW_MBPS`. Conservative on purpose: a line
+/// that is slow itself (a 20 Mbps DSL measured at 18) is no reason to change the WiFi.
+pub fn slow(down_mbps: f64, line_bps: Option<u64>) -> bool {
+    match line_bps.filter(|b| *b >= 1_000_000) {
+        Some(b) => down_mbps < b as f64 / 1e6 / 2.0,
+        None => down_mbps < SLOW_MBPS,
+    }
+}
+
+/// Weak signal, else a crowded channel or a slow measured speed (`slow`), with the router's faster band as the step
+/// when it reaches here: on 2.4 GHz channels less than 5 apart overlap; on 5/6 GHz only the same one. Never the
+/// faster band on an uncrowded 2.4 GHz that is fast or was not measured.
+pub fn wifi_cause(w: &Wifi, slow: bool) -> Option<&'static str> {
     if w.signal < WEAK {
         return Some("wlan.weak_signal");
     }
-    let ch = w.channel?;
-    let narrow = ch <= 14;
-    let near = |c: u32| if narrow { c <= 14 && c.abs_diff(ch) < 5 } else { c == ch };
-    let n = w.nearby.iter().filter(|(c, s)| near(*c) && *s >= LOUD).count();
-    // shortcut: fixed counts (this network's own access points included); tune with field data.
-    (n >= if narrow { 6 } else { 4 }).then_some("wlan.crowded_channel")
+    let s = seen(w);
+    match s.faster {
+        Some(f) if s.crowded || slow => Some(if f.same_name { "wlan.stuck_24ghz" } else { "wlan.use_5ghz" }),
+        _ => s.crowded.then_some("wlan.crowded_channel"),
+    }
 }
 
 fn private(ip: Ipv4Addr) -> bool {
@@ -591,9 +758,10 @@ fn cgnat(ip: Ipv4Addr) -> bool {
     o[0] == 100 && (64..128).contains(&o[1])
 }
 
-/// The internet works; what may still slow it or break games and calls: a weak or crowded Wi-Fi, two routers in a row.
+/// The internet works; what may still slow it or break games and calls: a weak or crowded Wi-Fi, the router's faster
+/// band unused while crowded or slow, two routers in a row. `speed`: what the speed check measured in this run, if it ran.
 /// The router part comes from the day's cache, or from the look `prefetch` started (then saved).
-pub fn quality(bind: Bind, gw: Ipv4Addr, mac: Option<String>, wifi: Option<&Wifi>) -> Vec<Finding> {
+pub fn quality(bind: Bind, gw: Ipv4Addr, mac: Option<String>, wifi: Option<&Wifi>, speed: Option<&crate::speed::Speed>) -> Vec<Finding> {
     let (dir, key, now) = (crate::data_dir(), cache_key(gw, mac.as_deref()), now_secs());
     let r = cached(&dir, &key, now).unwrap_or_else(|| {
         let r = fresh(bind, gw, mac);
@@ -601,9 +769,17 @@ pub fn quality(bind: Bind, gw: Ipv4Addr, mac: Option<String>, wifi: Option<&Wifi
         r
     });
     let ext = r.wan.as_ref().and_then(|w| w.external_ip.as_deref()?.parse::<Ipv4Addr>().ok());
-    let ev = json!({"router": r, "wifi": wifi, "wan_ip_private": ext.map(private), "wan_ip_cgnat": ext.map(cgnat)});
+    let is_slow = speed.is_some_and(|s| slow(s.down_mbps, r.wan.as_ref().and_then(|w| w.down_bps)));
+    let cause = wifi.and_then(|w| wifi_cause(w, is_slow));
+    let mut seen = wifi.map(seen);
+    // The faster band only as evidence when it is the advice: the app and the AI show nothing else about it.
+    if !matches!(cause, Some("wlan.use_5ghz" | "wlan.stuck_24ghz")) {
+        seen.iter_mut().for_each(|s| s.faster = None);
+    }
+    let name = seen.as_ref().and_then(|s| s.faster.as_ref()?.name.clone());
+    let ev = json!({"router": r, "wifi": wifi, "seen": seen, "name": name, "slow": speed.map(|_| is_slow), "wan_ip_private": ext.map(private), "wan_ip_cgnat": ext.map(cgnat)});
     let mut out = vec![Finding { evidence: ev.clone(), ..info(&r) }];
-    if let Some(id) = wifi.and_then(wifi_cause) {
+    if let Some(id) = cause {
         out.push(Finding::bad(id, Layer::Association, summary(id), ev.clone()));
     }
     if ext.is_some_and(private) {

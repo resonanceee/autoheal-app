@@ -25,6 +25,7 @@ pub const PROBES: &[Probe<Ctx>] = &[
     Probe { name: "proxy", description: "Checking proxy settings", run: proxy },
     Probe { name: "hosts_file", description: "Checking the hosts file", run: hosts },
     Probe { name: "internet", description: "Checking the internet", run: internet },
+    Probe { name: "speed", description: "Measuring the internet speed", run: speed },
     Probe { name: "router", description: "Checking the router and the WiFi signal", run: router_probe },
 ];
 
@@ -644,30 +645,43 @@ fn down(c: &mut Ctx, f: Finding) -> Vec<Finding> {
     out
 }
 
-/// This WiFi as NetworkManager last saw it (`IN-USE:BSSID:CHAN:SIGNAL` rows, no new scan); None when not on WiFi.
-/// One access point radio sending several network names (eduroam, a guest network...) counts once in `nearby`: it is
+/// The `nmcli` fields `wifi_of` reads.
+pub const WIFI_FIELDS: &str = "IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL";
+
+/// This WiFi as NetworkManager last saw it (`WIFI_FIELDS` rows, no new scan); None when not on WiFi.
+/// One access point radio sending several network names (OfficeWiFi, a guest network...) counts once in `nearby`: it is
 /// one transmitter, not a crowd.
 pub fn wifi_of(nmcli: &str) -> Option<router::Wifi> {
-    let rows: Vec<Vec<String>> = nmcli.lines().map(nm_row).filter(|r| r.len() >= 4).collect();
+    let rows: Vec<Vec<String>> = nmcli.lines().map(nm_row).filter(|r| r.len() >= 6).collect();
     let num = |s: &str| s.trim().parse::<u32>().ok();
-    let own = rows.iter().find(|r| r[0] == "*")?;
-    // shortcut: a radio's names share the BSSID but its last hex digit (Aruba, Cisco); vendors numbering them otherwise
-    // still count each name. Upgrade if field data shows other schemes.
-    let mut radios = std::collections::HashSet::new();
-    let nearby = rows.iter().filter(|r| radios.insert((r[2].clone(), r[1].to_ascii_uppercase().chars().take(16).collect::<String>())));
-    Some(router::Wifi {
-        signal: num(&own[3])?.min(100) as u8,
-        channel: num(&own[2]),
-        nearby: nearby.filter_map(|r| Some((num(&r[2])?, num(&r[3])?.min(100) as u8))).collect(),
-    })
+    // FREQ is "2437 MHz".
+    let band = |s: &str| router::Band::of_mhz(num(s.trim_end_matches("MHz"))?);
+    let bss = |r: &Vec<String>| {
+        Some(router::Bss { channel: num(&r[3])?, band: band(&r[4]), signal: num(&r[5])?.min(100) as u8, bssid: router::mac_bytes(&r[1]), ssid: Some(r[2].clone()) })
+    };
+    let own = bss(rows.iter().find(|r| r[0] == "*")?)?;
+    let nearby = router::radios(rows.iter().filter_map(bss).collect());
+    Some(router::Wifi { signal: own.signal, channel: Some(own.channel), band: own.band, nearby, bssid: own.bssid, ssid: own.ssid })
 }
 
 /// The internet works: what may still slow it (weak or crowded WiFi, two routers in a row), and who the router is.
 fn router_probe(c: &mut Ctx) -> Vec<Finding> {
     let (Some(ip), Some(g), Some(d)) = (c.ip, c.gateway, c.dev.clone()) else { return vec![] };
-    let wifi = if c.wireless { wifi_of(&c.run(&["nmcli", "-t", "-f", "IN-USE,BSSID,CHAN,SIGNAL", "device", "wifi", "list", "ifname", &d, "--rescan", "no"]).unwrap_or_default()) } else { None };
+    let wifi = if c.wireless { wifi_of(&c.run(&["nmcli", "-t", "-f", WIFI_FIELDS, "device", "wifi", "list", "ifname", &d, "--rescan", "no"]).unwrap_or_default()) } else { None };
     let mac = gateway_mac(c, g, &d);
-    router::quality(&|t, p| net::socket(t, p, Some(ip), Some(&d)), g, mac, wifi.as_ref())
+    router::quality(&|t, p| net::socket(t, p, Some(ip), Some(&d)), g, mac, wifi.as_ref(), c.speed.as_ref())
+}
+
+/// Only in a run the user started for it (`speed::ASK`): download speed and latency on the probed connection. The
+/// walk gets here only when nothing before it failed, so the internet works.
+fn speed(c: &mut Ctx) -> Vec<Finding> {
+    let (Some(ip), Some(d)) = (c.ip, c.dev.clone()) else { return vec![] };
+    if !c.answers.contains_key(crate::speed::ASK) {
+        return vec![];
+    }
+    let m = crate::speed::measure(&|t, p| net::socket(t, p, Some(ip), Some(&d)));
+    c.speed = m.as_ref().ok().cloned();
+    vec![crate::speed::finding(&m)]
 }
 
 /// host:port reachable within 2s from the probed interface (loopback targets from anywhere).
@@ -1132,24 +1146,37 @@ mod tests {
 
     #[test]
     fn wifi_from_nmcli() {
-        let w = wifi_of(":AA\\:00\\:00\\:00\\:00\\:01:1:30\n*:BB\\:00\\:00\\:00\\:00\\:01:6:72\n:CC\\:00\\:00\\:00\\:00\\:01:6:55\n:DD\\:00\\:00\\:00\\:00\\:01:149:80\n").unwrap();
-        assert_eq!((w.signal, w.channel), (72, Some(6)));
-        assert_eq!(w.nearby, [(1, 30), (6, 72), (6, 55), (149, 80)]);
-        assert_eq!(wifi_of(":AA\\:00\\:00\\:00\\:00\\:01:1:30\n"), None, "not connected to any");
+        let pairs = |w: &router::Wifi| w.nearby.iter().map(|b| (b.channel, b.signal)).collect::<Vec<_>>();
+        // A home on 2.4 GHz: the router (BB..01) also sends "Home-5G" from BB..02; a neighbour's name has a colon.
+        let home = "\
+ :AA\\:00\\:00\\:00\\:00\\:01:Flat 3\\: guest:1:2412 MHz:30
+*:BB\\:00\\:00\\:00\\:00\\:01:Home:6:2437 MHz:72
+ :CC\\:00\\:00\\:00\\:00\\:01:Cafe:6:2437 MHz:55
+ :BB\\:00\\:00\\:00\\:00\\:02:Home-5G:36:5180 MHz:61
+ :DD\\:00\\:00\\:00\\:00\\:01:Next door:149:5745 MHz:80
+";
+        let w = wifi_of(home).unwrap();
+        assert_eq!((w.signal, w.channel, w.band, w.ssid.as_deref()), (72, Some(6), Some(router::Band::G2), Some("Home")));
+        assert_eq!(pairs(&w), [(1, 30), (6, 72), (6, 55), (36, 61), (149, 80)]);
+        assert_eq!(w.nearby[0].ssid.as_deref(), Some("Flat 3: guest"));
+        assert_eq!((router::wifi_cause(&w, false), router::wifi_cause(&w, true)), (None, Some("wlan.use_5ghz")), "uncrowded: only when slow");
+        assert_eq!(router::seen(&w).faster.and_then(|f| f.name).as_deref(), Some("Home-5G"));
+        assert_eq!(wifi_of(" :AA\\:00\\:00\\:00\\:00\\:01:X:1:2412 MHz:30\n"), None, "not connected to any");
         // The Jetson's office: one Aruba radio sends four names on channel 40 (and four more on 52): one radio each.
+        // Its own line recorded 2026-12-10 (nmcli -t -f IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL device wifi list --rescan no).
         let nm = "\
- :34\\:FC\\:B9\\:00\\:00\\:10:40:67
- :34\\:FC\\:B9\\:00\\:00\\:11:40:65
-*:34\\:FC\\:B9\\:00\\:00\\:12:40:65
- :34\\:FC\\:B9\\:00\\:00\\:13:40:64
- :34\\:FC\\:B9\\:00\\:00\\:33:52:47
- :34\\:fc\\:b9\\:00\\:00\\:32:52:47
- :70\\:3A\\:0E\\:11\\:22\\:30:40:60
+ :34\\:FC\\:B9\\:00\\:00\\:10:OfficeWiFi:40:5200 MHz:67
+ :34\\:FC\\:B9\\:00\\:00\\:11:guest:40:5200 MHz:65
+*:34\\:FC\\:B9\\:00\\:00\\:12:GuestWiFi:40:5200 MHz:67
+ :34\\:FC\\:B9\\:00\\:00\\:13:staff:40:5200 MHz:64
+ :34\\:FC\\:B9\\:00\\:00\\:33:OfficeWiFi:52:5260 MHz:47
+ :34\\:fc\\:b9\\:00\\:00\\:32:guest:52:5260 MHz:47
+ :70\\:3A\\:0E\\:11\\:22\\:30:lab:40:5200 MHz:60
 ";
         let w = wifi_of(nm).unwrap();
-        assert_eq!((w.signal, w.channel), (65, Some(40)));
-        assert_eq!(w.nearby, [(40, 67), (52, 47), (40, 60)]);
-        assert_eq!(router::wifi_cause(&w), None, "two radios on channel 40, not four");
+        assert_eq!((w.signal, w.channel, w.band), (67, Some(40), Some(router::Band::G5)));
+        assert_eq!(pairs(&w), [(40, 67), (52, 47), (40, 60)]);
+        assert_eq!(router::wifi_cause(&w, true), None, "two radios on channel 40, not four; already on 5 GHz");
         assert_eq!(wifi_of(""), None);
     }
 }

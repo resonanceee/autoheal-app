@@ -289,6 +289,31 @@ steps = [
 ]
 
 [[rule]]
+id = "wlan.use_5ghz"
+advisory = true
+requires = ["internet.ok"]
+os_limit = false
+title = "Your router has a faster Wi-Fi"
+status = "needs_user"
+problem = "This Mac uses the router's 2.4 GHz Wi-Fi, which is slower and shared with the neighbours' networks. The router also sends a 5 GHz Wi-Fi, \"{name}\", and it reaches here well."
+steps = [
+  "Connect to \"{name}\" in the Wi-Fi menu; its password is usually the same. Near the router it is much faster.",
+  "Far from the router, 2.4 GHz reaches further: if \"{name}\" drops there, go back to the other network.",
+]
+
+[[rule]]
+id = "wlan.stuck_24ghz"
+advisory = true
+requires = ["internet.ok"]
+os_limit = false
+title = "This Mac uses the slower Wi-Fi band"
+status = "needs_user"
+problem = "Your router sends this Wi-Fi on 2.4 GHz and on the faster 5 GHz under one name. This Mac uses 2.4 GHz, which is slower and shared with the neighbours' networks, although 5 GHz reaches here well."
+steps = [
+  "Switch Wi-Fi off and on again near the router: the Mac then usually picks 5 GHz.",
+]
+
+[[rule]]
 id = "router.double_nat"
 advisory = true
 os_limit = false

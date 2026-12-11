@@ -58,14 +58,18 @@ fn handle_now(req: &Value) -> Value {
     run.driver.handle(req)
 }
 
-/// The run ended: control goes back to the user, the next run starts fresh.
-pub fn end() {
+/// The run ended: control goes back to the user, the next run starts fresh. True when Autoheal had taken control
+/// (opened or operated another app's window), which may now cover Autoheal's own.
+pub fn end() -> bool {
+    let mut took = false;
     if let Some(r) = RUN.lock().unwrap_or_else(|e| e.into_inner()).take() {
         if let Some(a) = r.watching {
             a.store(false, Ordering::SeqCst);
+            took = true;
         }
     }
     hide_overlay();
+    took
 }
 
 /// Stops the driver when the pointer moves or Esc goes down, until the run ends.

@@ -94,6 +94,19 @@ export const it: Strings = {
   undoChange: "Annulla",
   undoAll: "Annulla tutte le modifiche",
   otherPrinter: "Usa un'altra stampante",
+  speed: {
+    title: "Velocità Wi-Fi",
+    down: "Download",
+    latency: "Latenza",
+    signal: "Segnale",
+    band: "Banda",
+    crowd: "Reti su questo canale",
+    failed: "Non è stato possibile misurare la velocità",
+    mbps: (v: string) => `${v} Mbps`,
+    ms: (v: string) => `${v} ms`,
+    ghz: (band: string, ch: number) => `${band} GHz · canale ${ch}`,
+    before: (v: string) => `prima ${v}`,
+  },
 
   errorTitle: "L'assistente di Autoheal non risponde",
   errorHint: "Riavvia il computer, poi apri di nuovo Autoheal.",
@@ -171,6 +184,7 @@ export const it: Strings = {
     steps: [
       { icon: "check", title: "Autoheal ripara il computer al posto tuo", body: "Digli cosa non va. Controlla tutto e sistema da solo quello che può. Una modifica non ti piace? Puoi annullarla." },
       { icon: "wrench", title: "Scegli cosa non va", body: (n: number) => `Fai clic su un problema nell'elenco. Funziona anche la tastiera: ${n === 1 ? "il tasto 1 lo sceglie" : `i tasti da 1 a ${n} scelgono una riga`}, Tab sposta e Invio conferma.` },
+      { icon: "speed", title: "Quanto è veloce il tuo Wi-Fi?", body: "Fai clic su Velocità Wi-Fi sotto l'elenco. La misura parte solo quando fai clic, usa circa 20 MB di dati e ti dice se qualcosa lo renderebbe più veloce." },
       { icon: "chat", title: "Raccontalo con parole tue", body: "In Chiedi ad Autoheal scrivi il problema come lo racconteresti a un amico. Qui serve internet." },
       { icon: "clock", title: "Autoheal tiene d'occhio il computer", body: "Resta attivo in background e risolve da solo alcuni problemi. In Cronologia trovi cosa ha fatto, e da lì ogni modifica si può annullare." },
     ],

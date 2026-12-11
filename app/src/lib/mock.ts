@@ -691,6 +691,28 @@ export function newFlag(): Flag | null {
   return shown(f) ? f : null;
 }
 
+/** The Wi-Fi speed check (the internet check with the `speed` answer) on a crowded 2.4 GHz WiFi whose router also
+ *  sends a 5 GHz one; each measurement a little different, as real ones are. */
+function speedResult(): Result {
+  const down = Math.round(38 + Math.random() * 8);
+  const wifi = { signal: 72, channel: 6, band: "2.4", nearby: [] };
+  const seen = { crowd: 7, crowded: true, faster: { band: "5", channel: 36, signal: 62, same_name: false, name: "Home-5G" } };
+  return {
+    run_id: runId(), category: "internet", status: "healthy", summary: "Your internet works", root_cause: null, actions: [], needs_user: null, steps_for_user: [],
+    findings: [
+      ...wifiOk, ok("internet.ok", "The internet works over WiFi.", "upstream"),
+      { id: "router.info", layer: "upstream", ok: true, summary: "The router was identified.", evidence: { wifi, seen } },
+      { id: "wlan.use_5ghz", layer: "association", ok: false, summary: "This computer uses the router's 2.4 GHz WiFi, and its faster 5 GHz WiFi reaches here too.", evidence: { wifi, seen, name: "Home-5G" } },
+      { id: "speed.result", layer: "upstream", ok: true, summary: `Download ${down} Mbps, latency 21 ms.`, evidence: { down_mbps: down, latency_ms: 21, bytes: 21_100_000, server: "speed.cloudflare.com" } },
+    ],
+    tips: [
+      "This computer uses the router's 2.4 GHz WiFi, which is slower and shared with the neighbours' networks. The router also sends a 5 GHz WiFi, \"Home-5G\", and it reaches here well.",
+      "Connect to \"Home-5G\" in the WiFi list; its password is usually the same. Near the router it is much faster.",
+      "Far from the router, 2.4 GHz reaches further: if \"Home-5G\" drops there, go back to the other network.",
+    ],
+  };
+}
+
 let current = 0;
 export const cancel = () => current++;
 
@@ -708,7 +730,7 @@ export async function run(p: RunParams, onProgress: (p: Progress) => void): Prom
     await settings.gate?.();
     if (me !== current) throw new Error("cancelled");
   }
-  const r = script ? { ...script.result, run_id: runId() } : result(settings.scenario, p);
+  const r = script ? { ...script.result, run_id: runId() } : p.answer?.speed ? speedResult() : result(settings.scenario, p);
   if (p.conversation_id) convos.add(p.conversation_id);
   past.unshift(r);
   if (r.status === "fixed" || r.status === "healthy") {

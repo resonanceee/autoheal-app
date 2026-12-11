@@ -11,6 +11,7 @@
   import type { IconName } from "./icons";
 
   /** `chat`: Ask Autoheal is there (on Linux only while the service says the assistant can run), so the tour explains it.
+   *  `speed`: the page shows the Wi-Fi speed row, so the tour explains it.
    *  `brightness`: the service keeps preferences, so the tour asks about a very dark screen (default off).
    *  `bluetooth`: the service can warn when Bluetooth is off and this computer has the row, so the tour asks (default off).
    *  `tray`: the OS, for a last step on where Autoheal's dot is. Windows asks to keep it next to the clock; macOS shows
@@ -20,8 +21,8 @@
    *  page refreshes its status).
    *  The first step picks the language (the system's is chosen until the user picks another); every later step is
    *  already in it. */
-  let { count, chat = true, brightness = false, bluetooth = false, sharing, tray = "", signIn = false, onsignedin, onclose, onprefs }: {
-    count: number; chat?: boolean; brightness?: boolean; bluetooth?: boolean; sharing?: boolean; tray?: string; signIn?: boolean;
+  let { count, chat = true, speed = false, brightness = false, bluetooth = false, sharing, tray = "", signIn = false, onsignedin, onclose, onprefs }: {
+    count: number; chat?: boolean; speed?: boolean; brightness?: boolean; bluetooth?: boolean; sharing?: boolean; tray?: string; signIn?: boolean;
     onsignedin?: () => Promise<void>; onclose: () => void; onprefs?: () => void;
   } = $props();
   type Step = { icon: string; title: string; body: string | ((n: number) => string); tray?: true; pref?: "auto_brightness" | "warn_bluetooth"; lang?: true; share?: true; account?: true };
@@ -35,7 +36,7 @@
   const steps = $derived<Step[]>([
     { icon: "globe", title: t.tour.language.title, body: "", lang: true },
     ...(askSignIn ? [{ icon: "lock", title: t.account.title, body: "", account: true as const }] : []),
-    ...(chat ? t.tour.steps : t.tour.steps.filter((s) => s.icon !== "chat")),
+    ...t.tour.steps.filter((s) => (chat || s.icon !== "chat") && (speed || s.icon !== "speed")),
     // Beta: a notice that Ask Autoheal conversations are shared (on by default), with the switch to turn it off.
     ...(chat && sharing !== undefined ? [{ icon: "chat", title: t.tour.share.title, body: t.tour.share.body, share: true as const }] : []),
     ...(brightness ? [{ icon: "sun", title: t.tour.brightness.title, body: "", pref: "auto_brightness" as const }] : []),

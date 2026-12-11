@@ -28,7 +28,7 @@ async fn status() -> Result<Value, String> {
 /// Diagnose + fix. `params` = `{category, text?, answer?, escalate?, run_id?, conversation_id?}` (passed through as is);
 /// progress streams through `on_progress`.
 #[tauri::command]
-async fn run(mut params: Value, on_progress: Channel<Value>) -> Result<Value, String> {
+async fn run(app: AppHandle, mut params: Value, on_progress: Channel<Value>) -> Result<Value, String> {
     if let Some(id) = params["conversation_id"].as_str() {
         CHATS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
     }
@@ -40,8 +40,51 @@ async fn run(mut params: Value, on_progress: Channel<Value>) -> Result<Value, St
         let _ = on_progress.send(p);
     })
     .await;
-    a11y::end();
+    // Once the run is over, never in the middle of what it does: the user must see its question or its end.
+    if bring_back(a11y::end(), &r) {
+        front(&app);
+    }
     r
+}
+
+/// Whether Autoheal's window comes back in front after a run: it took control (the windows it drove may cover it,
+/// and the user would think it stuck), or the answer asks the user something (a Yes/No, a choice, a question). Not
+/// for a plain result without control taken: "open Spotify" leaves Spotify in front, as asked.
+fn bring_back(took_control: bool, r: &Result<Value, String>) -> bool {
+    took_control || r.as_ref().is_ok_and(|v| v["needs_user"].is_object())
+}
+
+/// Shows the main window in front of the others, without leaving it there: unminimized, shown, focused; above the
+/// other windows until the user comes to it (or a minute passes), because macOS 14+ may refuse to activate an app
+/// that isn't frontmost and Windows a process that isn't in the foreground; the Dock icon bounces or the taskbar
+/// button flashes once when focus didn't come.
+fn front(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    if w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let minimized = w.is_minimized().unwrap_or(false);
+    let _ = w.unminimize();
+    let _ = w.show();
+    tauri::async_runtime::spawn(async move {
+        // macOS and Linux drop a focus asked for while the window is still coming back from the Dock or taskbar.
+        if minimized {
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        }
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_focus();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if !w.is_focused().unwrap_or(true) {
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        }
+        for _ in 0..240 {
+            if w.is_focused().unwrap_or(true) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        let _ = w.set_always_on_top(false);
+    });
 }
 
 /// The user's language (BCP 47, e.g. "it-IT"): every later request and the event subscription carry it, so the
@@ -113,9 +156,12 @@ fn cancel() {
 
 /// Undo of a run; a setting it changed through the `ui` tool goes back through this window (a11y.rs).
 #[tauri::command]
-async fn rollback(run_id: String) -> Result<Value, String> {
+async fn rollback(app: AppHandle, run_id: String) -> Result<Value, String> {
     let r = pipe::request("rollback", json!({ "run_id": run_id, "ui": a11y::supported() }), |_| {}).await;
-    a11y::end();
+    // Settings opened to put a change back may cover the window that shows the undo's result.
+    if a11y::end() {
+        front(&app);
+    }
     r
 }
 
@@ -533,6 +579,17 @@ pub fn run_app() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_window_comes_back_for_questions_and_after_taking_control() {
+        use serde_json::json;
+        let q = Ok(json!({"status": "needs_user", "needs_user": {"kind": "confirm_ui", "prompt": "May Autoheal open meet.google.com in Chrome and look at its settings?"}}));
+        let done = Ok(json!({"status": "fixed", "summary": "Autoheal opened Spotify.", "needs_user": null}));
+        assert!(super::bring_back(false, &q), "a question while another window may be in front");
+        assert!(super::bring_back(true, &done) && super::bring_back(true, &Err("stopped".into())), "control was taken: the end shows");
+        assert!(!super::bring_back(false, &done), "\"open Spotify\" leaves Spotify in front");
+        assert!(!super::bring_back(false, &Err("cancelled".into())));
+    }
+
     #[test]
     fn every_tray_dot_decodes_at_its_size() {
         for (name, png) in super::DOTS {

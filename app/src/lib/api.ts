@@ -368,6 +368,21 @@ export function onTrayOpen(cb: () => void) {
 }
 export const simulateTrayOpen = () => trayOpenListeners.forEach((cb) => cb());
 
+/** The window back after it was hidden to the tray or minimized (from the tray, the dot, the taskbar or Dock, opening
+ *  Autoheal again); a mere switch back from another app doesn't count. Windows' webview stays "visible" while hidden or
+ *  minimized, hence the window's own events too. */
+export function onWindowBack(cb: () => void) {
+  let away = false;
+  const leave = () => (away = true);
+  const back = () => away && ((away = false), cb());
+  document.addEventListener("visibilitychange", () => (document.hidden ? leave() : back()));
+  if (!inTauri) return;
+  const w = getCurrentWindow();
+  listen("window-closed", leave);
+  w.onResized(() => !away && w.isMinimized().then((m) => m && leave(), () => {}));
+  w.onFocusChanged((e) => e.payload && back());
+}
+
 export async function notify(title: string, body: string) {
   if (!inTauri) return;
   if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;

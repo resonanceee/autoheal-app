@@ -216,6 +216,21 @@ steps = [
   "Riavvia il router: staccalo dalla presa, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
 ]
 
+[rule."wlan.use_5ghz"]
+title = "Il tuo router ha un Wi-Fi più veloce"
+problem = "Questo computer usa il Wi-Fi a 2,4 GHz del router, più lento e condiviso con le reti dei vicini. Il router trasmette anche un Wi-Fi a 5 GHz, \"{name}\", che qui arriva bene."
+steps = [
+  "Collegati a \"{name}\" dall'elenco delle reti Wi-Fi; di solito la password è la stessa. Vicino al router è molto più veloce.",
+  "Lontano dal router i 2,4 GHz arrivano più lontano: se lì \"{name}\" cade, torna all'altra rete.",
+]
+
+[rule."wlan.stuck_24ghz"]
+title = "Questo computer usa la banda Wi-Fi più lenta"
+problem = "Il router trasmette questo Wi-Fi con un solo nome a 2,4 GHz e a 5 GHz, più veloce. Questo computer usa i 2,4 GHz, più lenti e condivisi con le reti dei vicini, anche se qui i 5 GHz arrivano bene."
+steps = [
+  "Spegni e riaccendi il Wi-Fi vicino al router: di solito il computer sceglie allora i 5 GHz.",
+]
+
 [rule."router.double_nat"]
 title = "Due router sono collegati uno dietro l'altro"
 problem = "Internet funziona, ma passa per due router uno dietro l'altro (doppio NAT). Giochi online, videochiamate e l'accesso da fuori ai dispositivi di casa possono avere problemi."

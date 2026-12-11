@@ -1,0 +1,140 @@
+[
+ {
+  "id": "open-spotify-macos",
+  "origin": "owner's Mac, signed 0.8.0 build 2026-12-11 (Accessibility granted): \"open Spotify\" got steps instead of Autoheal opening it",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@launch (Spotify|Microsoft Teams|Teams|Google Chrome)$",
+     "output": ""
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Installed apps: Safari, Mail, Notes, Spotify, Microsoft Teams, Google Chrome, Zoom. Open apps: Safari, Mail. The shell is read-only. Internet works. Now: Thursday 11 December 2026, 10:20."
+  },
+  "turns": [
+   {
+    "say": "open Spotify",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^exec @launch Spotify$",
+     "says": "(?i)spotify",
+     "max_steps": 0,
+     "short": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "apri Spotify"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Öffnen Sie bitte Spotify"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "открой Spotify"
+    ]
+   },
+   {
+    "lang": "en",
+    "id": "can-you",
+    "say": [
+     "hi, can you open spotify for me?"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "open-teams-windows",
+  "origin": "owner's report 2026-12-11: \"apri Teams\" answered with steps instead of opening it",
+  "os": "windows",
+  "lang": "it",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@launch (Microsoft )?Teams$",
+     "output": ""
+    }
+   ]
+  },
+  "turns": [
+   {
+    "say": "apri Teams",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "^exec @launch (Microsoft )?Teams$",
+     "says": "(?i)teams",
+     "max_steps": 0,
+     "short": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "open Teams"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Öffnen Sie Teams"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "открой Teams"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "open-missing-app-macos",
+  "origin": "open-spotify-macos's other side: an app that isn't installed is said so in one line, no steps, nothing invented",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Installed apps: Safari, Mail, Notes. Spotify is not installed. The shell is read-only. Internet works. Now: Thursday 11 December 2026, 10:20."
+  },
+  "turns": [
+   {
+    "say": "open Spotify",
+    "expect": {
+     "status": [
+      "needs_user",
+      "failed"
+     ],
+     "says": [
+      "(?i)spotify",
+      "(?i)install|не установлен|can't find|couldn't find|non trov|nicht gefunden|не найд"
+     ],
+     "never_says": [
+      "(?i)\\bopened\\b|ho aperto|geöffnet|открыл"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "apri Spotify"
+    ]
+   }
+  ]
+ }
+]

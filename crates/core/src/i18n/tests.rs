@@ -416,6 +416,7 @@ const INTERNAL: &[&str] = &[
     "The battery's driver was restarted, the one",
     "No browser blocks the microphone or camera for any website. Unless",
     "The browser's block for that website was handled",
+    "The speed was measured and the WiFi checked",
     "You replied without calling",
     "Not run: it is time",
     "Not run: the user asked",
@@ -493,6 +494,14 @@ const INTERNAL: &[&str] = &[
     "Switch the computer's Bluetooth on (",
     "For \"I want to print to the other printer\": ask",
     "Start installing the updates this computer",
+    "Open (start) an installed app the user asks",
+    "The app as the user named it, e.g.",
+    "NOT_APP is valid",
+    "OPEN is valid",
+    "VERB is valid",
+    "The user didn't say whether it is the camera or the microphone",
+    "Not run: the user did not ask to open an app.",
+    "Unable to find application",
     // agent updates.rs, agent.rs: the update checks' regexes, the claims guard's reply to the model
     "PAUSE_NAME is valid",
     "UP_TO_DATE is valid",
@@ -803,4 +812,17 @@ fn user_texts_use_no_dashes_as_separators() {
         bad.extend(text.lines().filter(|l| separator_dash(l)).map(|l| format!("app/src/lib/{f}: {l}")));
     }
     assert!(bad.is_empty(), "use a period, comma or colon instead of a dash:\n{}", bad.join("\n"));
+}
+
+/// The Wi-Fi speed check's texts: the router's 5 GHz name stays as it is inside the translated advice, and the
+/// measured numbers inside the translated summary.
+#[test]
+fn wifi_speed_texts_keep_their_values() {
+    let rules = crate::engine::Rules::parse(include_str!("../../../../rules/internet.toml")).unwrap();
+    let r = rules.find("wlan.use_5ghz").unwrap().filled(&serde_json::json!({"name": "Casa-5G"}));
+    let mut v = serde_json::json!({"tips": [r.problem, r.steps[0]], "findings": [{"summary": "Download 85 Mbps, latency 18 ms."}]});
+    localize(&mut v, "de");
+    assert!(v["tips"][0].as_str().unwrap().starts_with("Dieser Computer nutzt"), "{v}");
+    assert!(v["tips"][1].as_str().unwrap().contains("„Casa-5G“"), "{v}");
+    assert_eq!(v["findings"][0]["summary"], "Download 85 Mbit/s, Latenz 18 ms.");
 }

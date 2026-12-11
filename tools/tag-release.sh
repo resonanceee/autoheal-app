@@ -9,8 +9,10 @@
 #    tree, that passed. Without one it says to run tools/release-gate.sh; run tag-release.sh again afterwards (the
 #    version commit is kept, so the gate runs on what gets tagged).
 # 3. Tags v0.4.6 (annotated). Pushing stays a separate step: git push origin phase1 v0.4.6.
-# After the builds: sign the Windows setup (tools/sign-update.sh), copy the packages and their .sig files into the site's
-# src/static/download and write its latest.json (tools/latest-json.sh) together with version.json.
+# After the builds (docs/signing.md): Mac tools/build-macos.sh with the Developer ID (signs, notarizes, staples, makes the
+# update .sig); Windows tools/build-installer.ps1, then sign-<version>.ps1 at the laptop (Authenticode), then
+# tools/windows-setup.sh <version> here (fetches the signed setup, makes its update .sig). Copy the packages and their
+# .sig files into the site's src/static/download and write its latest.json (tools/latest-json.sh) with version.json.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"

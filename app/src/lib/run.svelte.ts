@@ -21,6 +21,8 @@ export class Run {
   /** Where its report was saved, for "Show in Finder" (only its file name is shown). */
   saved = $state("");
   undo = $state<"idle" | "busy" | "done">("idle");
+  /** A Wi-Fi speed run: the speed measured before it in this session (before/after), null when none. */
+  speedBefore = $state<number | null>(null);
 
   constructor(params: RunParams) {
     this.params = params;

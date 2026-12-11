@@ -277,6 +277,21 @@ steps = [
   "Starten Sie den Router neu: Ziehen Sie den Stecker, warten Sie 30 Sekunden, stecken Sie ihn wieder ein und warten Sie 2 Minuten.",
 ]
 
+[rule."wlan.use_5ghz"]
+title = "Ihr Router hat ein schnelleres WLAN"
+problem = "Dieser Computer nutzt das 2,4-GHz-WLAN des Routers, das langsamer ist und mit den Netzen der Nachbarn geteilt wird. Der Router sendet auch ein 5-GHz-WLAN, „{name}“, und es kommt hier gut an."
+steps = [
+  "Verbinden Sie sich in der WLAN-Liste mit „{name}“; das Passwort ist meist dasselbe. In der Nähe des Routers ist es viel schneller.",
+  "Weit weg vom Router reicht 2,4 GHz weiter: Wenn „{name}“ dort abbricht, wechseln Sie zurück zum anderen Netz.",
+]
+
+[rule."wlan.stuck_24ghz"]
+title = "Dieser Computer nutzt das langsamere WLAN-Band"
+problem = "Ihr Router sendet dieses WLAN unter einem Namen auf 2,4 GHz und auf dem schnelleren 5 GHz. Dieser Computer nutzt 2,4 GHz, das langsamer ist und mit den Netzen der Nachbarn geteilt wird, obwohl 5 GHz hier gut ankommt."
+steps = [
+  "Schalten Sie das WLAN in der Nähe des Routers aus und wieder ein: Der Computer wählt dann meist 5 GHz.",
+]
+
 [rule."router.double_nat"]
 title = "Zwei Router sind hintereinander geschaltet"
 problem = "Ihr Internet funktioniert, läuft aber über zwei Router hintereinander (doppeltes NAT). Onlinespiele, Videoanrufe und der Zugriff von außen auf Geräte zu Hause können Probleme haben."

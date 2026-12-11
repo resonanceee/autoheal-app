@@ -2,8 +2,8 @@
 # Writes latest.json, the update manifest at https://autoheal.app/latest.json (next to version.json), from the signed
 # update packages of <version> in <dir> (the site's src/static/download):
 #   Autoheal-<v>.app.tar.gz + .sig                     macOS, Apple silicon (tools/build-macos.sh)
-#   Autoheal_<v>_x64-setup.exe + .sig                   Windows (tools/build-installer.ps1; sign it on this Mac:
-#                                                       tools/sign-update.sh <exe> <v>)
+#   Autoheal_<v>_x64-setup.exe + .sig                   Windows (tools/build-installer.ps1, its sign-<v>.ps1 at the
+#                                                       laptop, then tools/windows-setup.sh <v> on this Mac)
 #   Autoheal_<v>_amd64.deb + .sig, Autoheal_<v>_arm64.deb + .sig   Linux (the v* CI run, linux-deb.yml)
 # One static file serves every OS: Tauri's updater (Windows, macOS) takes `<os>-<arch>`, the Linux service
 # `linux-<arch>-deb` (crates/cli/src/update.rs). Each .sig must be made for <version>. A package that is missing is left

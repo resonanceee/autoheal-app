@@ -130,6 +130,38 @@ impl Wlan {
         Ok(out)
     }
 
+    /// Every radio of the last scan (cached, no new one), as `router::ScanRow`s. Location-gated like `networks`.
+    pub fn bss_list(&self, g: &GUID) -> Result<Vec<crate::router::ScanRow>, u32> {
+        let mut list: *mut WLAN_BSS_LIST = std::ptr::null_mut();
+        // No SSID: every BSS (the type and security arguments are then ignored).
+        check(unsafe { WlanGetNetworkBssList(self.0, g, None, dot11_BSS_type_any, false, None, &mut list) })?;
+        let out = unsafe {
+            let items = std::slice::from_raw_parts((*list).wlanBssEntries.as_ptr(), (*list).dwNumberOfItems as usize);
+            let v = items
+                .iter()
+                .map(|b| {
+                    let ssid = String::from_utf8_lossy(&b.dot11Ssid.ucSSID[..(b.dot11Ssid.uSSIDLength as usize).min(32)]).into_owned();
+                    (ssid, b.dot11Bssid, b.uLinkQuality, b.ulChCenterFrequency)
+                })
+                .collect();
+            WlanFreeMemory(list as _);
+            v
+        };
+        Ok(out)
+    }
+
+    /// The BSSID this interface is connected to. Location-gated like `networks`.
+    pub fn current_bssid(&self, g: &GUID) -> Result<[u8; 6], u32> {
+        let (mut size, mut data) = (0u32, std::ptr::null_mut());
+        check(unsafe { WlanQueryInterface(self.0, g, wlan_intf_opcode_current_connection, None, &mut size, &mut data, None) })?;
+        let out = unsafe {
+            let b = (*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.dot11Bssid;
+            WlanFreeMemory(data);
+            b
+        };
+        Ok(out)
+    }
+
     pub fn profiles(&self, g: &GUID) -> Result<Vec<String>, u32> {
         let mut list: *mut WLAN_PROFILE_INFO_LIST = std::ptr::null_mut();
         check(unsafe { WlanGetProfileList(self.0, g, None, &mut list) })?;
@@ -186,4 +218,31 @@ impl Wlan {
 /// WLAN_REASON_CODE in the MSM security range = authentication/key failure.
 pub fn is_auth_failure(reason: u32) -> bool {
     (WLAN_REASON_CODE_MSMSEC_BASE..=WLAN_REASON_CODE_MSMSEC_END).contains(&reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Read-only, on a real machine (the lab laptop): every WiFi fact the router check reads, as error codes and
+    /// counts (no names, no BSSIDs). With the radio off or Location consent missing each call fails with its code
+    /// (ERROR_NDIS_DOT11_POWER_STATE_INVALID, 5) and `router::wifi_of_scan` is never reached: no WiFi facts, no panic.
+    /// `cargo test -p autoheal-core wlan::tests::live -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live() {
+        let w = Wlan::open().expect("WlanOpenHandle");
+        for i in w.interfaces().expect("WlanEnumInterfaces") {
+            let g = i.guid;
+            println!("interface connected={} radio={:?}", i.connected, w.radio(&g));
+            let nets = w.networks(&g);
+            println!("networks: {:?}", nets.as_ref().map(|n| n.len()));
+            let rows = w.bss_list(&g);
+            println!("bss_list: {:?}", rows.as_ref().map(|r| r.iter().map(|(_, _, q, khz)| (*q, khz / 1000)).collect::<Vec<_>>()));
+            println!("current_bssid: {:?}", w.current_bssid(&g).map(|_| "some"));
+            // What router_probe builds from them (None when the signal can't be read).
+            let wifi = nets.ok().and_then(|n| n.into_iter().find(|n| n.connected)).map(|n| crate::router::wifi_of_scan(n.signal.min(100) as u8, w.current_bssid(&g).ok(), &rows.unwrap_or_default()));
+            println!("wifi: {}", serde_json::to_string(&wifi).unwrap());
+        }
+    }
 }

@@ -451,6 +451,7 @@ impl Machine for WinMachine<'_> {
             "resync_clock" => self.resync_clock(),
             "repair_app" | "system_file_repair" => self.repair(name, args),
             "check_updates" => crate::updates::report(&update_state()),
+            "wifi_speed" => win::dispatch::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
             "start_updates" => {
                 let agreed = args["agreed"] == true;
                 if agreed {
@@ -474,6 +475,13 @@ impl Machine for WinMachine<'_> {
                     self.say(crate::tool_step(name));
                 }
                 crate::media::app_media_access(crate::agent::Os::Windows, args, &mut |a: &[String]| self.media_exec(a), Duration::ZERO)
+            }
+            "open_app" => {
+                let r = crate::repair::open_app(args, &mut launch_exec);
+                if r["outcome"] == "applied" {
+                    self.actions.push(Action { fix: "open_app".into(), status: ActionStatus::Applied, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
+                }
+                r
             }
             "close_app" => {
                 if args["agreed"] == true {
@@ -552,6 +560,28 @@ fn close_exec(a: &[String]) -> Result<String, String> {
         "@close" => win::fixes::user_code_for(&format!("Get-Process -Id {} -EA 0 | % {{ $null = $_.CloseMainWindow() }}\nexit 0", pids.join(",")), 30, true).map(|_| String::new()).ok_or("nobody is signed in".into()),
         "@kill" => repair_exec(&["taskkill.exe", "/F"].iter().map(|s| s.to_string()).chain(pids.iter().flat_map(|p| ["/PID".to_string(), p.clone()])).collect::<Vec<_>>(), 30),
         other => Err(other.into()),
+    }
+}
+
+/// `open_app`'s `@launch NAME`, in the signed-in user's session with their normal rights: the Start menu's app with
+/// that name (exactly, then starting with it, then containing it; the shortest wins), started through its AppsFolder id
+/// as a click on it would. Exit 3: no such app. The name is `repair::valid_app_name` (no quotes but ', no wildcards).
+fn launch_exec(a: &[String]) -> Result<String, String> {
+    let name = match a {
+        [l, n] if l == "@launch" && crate::repair::valid_app_name(n) => n.replace('\'', "''"),
+        _ => return Err(a.first().cloned().unwrap_or_default()),
+    };
+    let script = format!(
+        "$n = '{name}'\n$all = @(Get-StartApps)\n$a = $all | ? {{ $_.Name -eq $n }} | select -First 1\n\
+if (-not $a) {{ $a = $all | ? {{ $_.Name -like \"$n*\" }} | sort {{ $_.Name.Length }} | select -First 1 }}\n\
+if (-not $a) {{ $a = $all | ? {{ $_.Name -like \"*$n*\" }} | sort {{ $_.Name.Length }} | select -First 1 }}\n\
+if (-not $a) {{ exit 3 }}\nStart-Process ('shell:AppsFolder\\' + $a.AppID)\nexit 0"
+    );
+    match win::fixes::user_code_for(&script, 30, false) {
+        Some(0) => Ok(String::new()),
+        Some(3) => Err(format!("not found: {}", a[1])),
+        Some(c) => Err(format!("exit {c}")),
+        None => Err("nobody is signed in".into()),
     }
 }
 

@@ -63,11 +63,12 @@
         --w-acrylic: rgba(246, 248, 252, 0.66);
         --card-stroke: var(--hair);
         --nav-on-bg: var(--glass);
-        /* Backplates behind sidebar items and the title (only dark under see-through glass). */
+        /* Backplates behind the sidebar and the title (only dark under see-through glass). */
         --nav-bg: transparent;
         --chrome-bg: transparent;
-        --nav-on-border: var(--edge);
-        --nav-on-shadow: inset 0 1px 0 var(--spec);
+        /* A white pill vanishes on a white backdrop (the light sidebar is near-white then): an edge and lift, as .btn. */
+        --nav-on-border: var(--hair);
+        --nav-on-shadow: inset 0 1px 0 var(--spec), var(--lift);
         --nav-on-blur: var(--blur);
         --pill-h: 20px;
         --float-border: var(--edge);
@@ -78,7 +79,7 @@
         --key-bg: rgba(20, 30, 50, 0.04);
         --surface: #ffffff;
         --health-bg: var(--glass);
-        --health-border: var(--edge);
+        --health-border: var(--hair); /* same reason as --nav-on-border */
         --health-spec: var(--spec);
         /* Status dot (branding): the "needs a look" diamond (amber needs its edge on light). */
         --dot-look: #e09b00;
@@ -129,7 +130,7 @@
         --float-spec: transparent;
         --pane-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.3);
         --lift: 0 1px 2px rgba(0, 0, 0, 0.3);
-        --nav-on-bg: rgba(255, 255, 255, 0.06);
+        --nav-on-bg: rgba(255, 255, 255, 0.1); /* above the 6% hover: with no accent pill (macOS) the fill marks the page */
         --nav-on-border: transparent;
         --nav-on-shadow: none;
         --nav-on-blur: none;
@@ -147,7 +148,7 @@
         color-scheme: dark;
       }
       /* Dark under see-through glass: a light 52% tint so the windows behind clearly show, and dark backplates only where
-         text sits (nav items, title, health card, rows, buttons, chat bubbles; the pane lightly), with a slightly brighter
+         text sits (sidebar, title, health card, rows, buttons, chat bubbles; the pane lightly), with a slightly brighter
          grey, accent and note colour: every text token keeps WCAG AA (icons 3:1) over pure white, mid grey or black behind
          (a white overlay would wash out over a white window). */
       :root:where([data-theme="dark"][data-effect="vibrancy"], [data-theme="dark"][data-effect="acrylic"]) {

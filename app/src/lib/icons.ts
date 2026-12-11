@@ -35,6 +35,8 @@ export const icons = {
   recover: "M5 11V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2h-6M14 3v5h5M12 17H4M7 14l-3 3 3 3",
   file: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  // Wi-Fi speed: the Wi-Fi arcs with a gauge's needle.
+  speed: "M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M12 19l4-5.5M12 19h.01",
 };
 export type IconName = keyof typeof icons;
 

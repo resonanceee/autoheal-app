@@ -22,6 +22,7 @@ pub const PROBES: &[Probe<Ctx>] = &[
     Probe { name: "hosts_file", description: "Checking the hosts file", run: hosts },
     Probe { name: "internet", description: "Checking the internet", run: internet },
     Probe { name: "vpn", description: "Checking a VPN is not blocking the internet", run: vpn },
+    Probe { name: "speed", description: "Measuring the internet speed", run: speed },
     Probe { name: "router", description: "Checking the router and the WiFi signal", run: router_probe },
 ];
 
@@ -339,7 +340,16 @@ fn down(c: &Ctx, f: Finding) -> Vec<Finding> {
 fn router_probe(c: &mut Ctx) -> Vec<Finding> {
     let (Some(via), Some(g), Ok(w)) = (c.via(), c.gateway, c.wifi()) else { return vec![] };
     let wifi = wifi::radio(&w.name);
-    router::quality(&|t, p| net::socket(t, p, Some(via)), g, gateway_mac(g), wifi.as_ref())
+    router::quality(&|t, p| net::socket(t, p, Some(via)), g, gateway_mac(g), wifi.as_ref(), c.speed.as_ref())
+}
+
+/// Only in a run the user started for it (`speed::ASK`): download speed and latency over Wi-Fi. The walk gets here
+/// only when nothing before it failed, so the internet works.
+fn speed(c: &mut Ctx) -> Vec<Finding> {
+    let Some(via) = c.via().filter(|_| c.answers.contains_key(crate::speed::ASK)) else { return vec![] };
+    let m = crate::speed::measure(&|t, p| net::socket(t, p, Some(via)));
+    c.speed = m.as_ref().ok().cloned();
+    vec![crate::speed::finding(&m)]
 }
 
 /// host:port reachable within 2s over Wi-Fi (loopback targets through the system).

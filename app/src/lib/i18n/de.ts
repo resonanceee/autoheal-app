@@ -95,6 +95,19 @@ export const de: Strings = {
   undoChange: "Rückgängig",
   undoAll: "Alle rückgängig machen",
   otherPrinter: "Anderen Drucker verwenden",
+  speed: {
+    title: "WLAN-Geschwindigkeit",
+    down: "Download",
+    latency: "Latenz",
+    signal: "Signal",
+    band: "Frequenzband",
+    crowd: "Netze auf diesem Kanal",
+    failed: "Die Geschwindigkeit konnte nicht gemessen werden",
+    mbps: (v: string) => `${v} Mbit/s`,
+    ms: (v: string) => `${v} ms`,
+    ghz: (band: string, ch: number) => `${band} GHz · Kanal ${ch}`,
+    before: (v: string) => `vorher ${v}`,
+  },
 
   errorTitle: "Der Autoheal-Dienst antwortet nicht",
   errorHint: "Starten Sie den Computer neu und öffnen Sie Autoheal dann erneut.",
@@ -172,6 +185,7 @@ export const de: Strings = {
     steps: [
       { icon: "check", title: "Autoheal repariert Ihren Computer für Sie", body: "Sagen Sie, was nicht stimmt. Autoheal prüft alles und behebt selbst, was es kann. Eine Änderung gefällt Ihnen nicht? Dann machen Sie sie einfach rückgängig." },
       { icon: "wrench", title: "Wählen Sie, was nicht geht", body: (n: number) => `Klicken Sie auf ein Problem in der Liste. Mit der Tastatur geht es auch: ${n === 1 ? "Taste 1 wählt es aus" : `die Tasten 1 bis ${n} wählen eine Zeile`}, Tab springt weiter, Enter bestätigt.` },
+      { icon: "speed", title: "Wie schnell ist Ihr WLAN?", body: "Klicken Sie unter der Liste auf „WLAN-Geschwindigkeit“. Die Messung läuft nur dann, braucht etwa 20 MB Daten und zeigt, ob etwas Ihr WLAN schneller machen würde." },
       { icon: "chat", title: "Mit eigenen Worten beschreiben", body: "Unter „Autoheal fragen“ schreiben Sie das Problem so, wie Sie es einem Freund erzählen würden. Dafür braucht es Internet." },
       { icon: "clock", title: "Autoheal passt auf", body: "Es läuft im Hintergrund weiter und behebt manche Probleme von selbst. Unter „Verlauf“ steht, was es getan hat. Jede Änderung lässt sich dort rückgängig machen." },
     ],

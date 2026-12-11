@@ -367,6 +367,7 @@ impl Machine for LinuxMachine<'_> {
             "resync_clock" => self.resync_clock(),
             "reinstall_package" | "repair_package_system" | "restart_service" => self.repair(name, args),
             "check_updates" => crate::updates::report(&update_state()),
+            "wifi_speed" => linux::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
             "start_updates" => {
                 let agreed = args["agreed"] == true;
                 if agreed {
@@ -400,6 +401,14 @@ impl Machine for LinuxMachine<'_> {
                 if args["agreed"] == true {
                     let status = if r["outcome"] == "applied" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
+                }
+                r
+            }
+            "open_app" => {
+                let Some(s) = self.ctx.session() else { return json!({"outcome": "refused", "summary": "Nobody is signed in at the screen."}) };
+                let r = crate::repair::open_app(args, &mut |a: &[String]| launch(&s, a));
+                if r["outcome"] == "applied" {
+                    self.actions.push(Action { fix: "open_app".into(), status: ActionStatus::Applied, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
                 }
                 r
             }
@@ -527,6 +536,39 @@ fn full_names(out: &str, cmdline: impl Fn(&str) -> Option<Vec<u8>>) -> String {
 }
 
 /// `run_for` as Ok(output) on exit 0, Err(output) otherwise; the output whole, for parsing.
+/// `open_app`'s `@launch NAME`: the menu app with that name (`repair::desktop_names`, `best_app`) in the system's, the
+/// snaps' and Flatpak's and the user's own application folders, started as the console user in their session (`gio
+/// launch`, else `gtk-launch`). Output goes nowhere: the app outlives the launcher and must not hold our pipe open.
+fn launch(s: &linux::session::Session, a: &[String]) -> Result<String, String> {
+    let [l, name] = a else { return Err(a.first().cloned().unwrap_or_default()) };
+    if l != "@launch" || !crate::repair::valid_app_name(name) {
+        return Err(l.clone());
+    }
+    let dirs = ["/usr/share/applications", "/usr/local/share/applications", "/var/lib/snapd/desktop/applications", "/var/lib/flatpak/exports/share/applications"]
+        .map(String::from)
+        .into_iter()
+        .chain([format!("{}/.local/share/applications", s.home), format!("{}/.local/share/flatpak/exports/share/applications", s.home)]);
+    let apps: Vec<(String, Vec<String>)> = dirs
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "desktop") && std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() < 1 << 20))
+        .filter_map(|p| crate::repair::desktop_names(&std::fs::read_to_string(&p).ok()?).map(|n| (p.to_string_lossy().into_owned(), n)))
+        .collect();
+    let path = crate::repair::best_app(&apps, name).ok_or_else(|| format!("not found: {name}"))?;
+    let id = Path::new(path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let quiet = |cmd: &[&str]| {
+        let argv = s.argv(cmd, 15, true);
+        Command::new(&argv[0]).args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
+    };
+    match quiet(&["gio", "launch", path]) {
+        Ok(st) if st.success() => Ok(String::new()),
+        _ => match quiet(&["gtk-launch", id.as_str()]) {
+            Ok(st) if st.success() => Ok(String::new()),
+            Ok(st) => Err(format!("gtk-launch {id}: {st}")),
+            Err(e) => Err(format!("gtk-launch: {e}")),
+        },
+    }
+}
+
 fn run_checked(argv: &[String], limit: Duration) -> Result<String, String> {
     match run_for(argv, limit, READ_MAX) {
         (0, out) => Ok(out),

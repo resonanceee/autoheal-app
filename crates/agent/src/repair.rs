@@ -1060,9 +1060,128 @@ pub fn close_not_open(trace: &[Value]) -> Option<String> {
     wanted(&calls[0]["args"]).first().map(|app| format!("{app} is not open."))
 }
 
+/// A name `open_app` takes: an app's name as users write it, never a path, a URL, an option or wildcard characters
+/// (it reaches `open -a`, a PowerShell single-quoted string and a .desktop name match).
+pub fn valid_app_name(n: &str) -> bool {
+    let n = n.trim();
+    (1..=60).contains(&n.chars().count()) && !n.starts_with(['-', '.']) && !n.chars().any(|c| c.is_control() || "/\\:\"<>|*?[]`$%;&{}~".contains(c))
+}
+
+/// The app whose names (`apps`: an id and the names it shows, localized ones too) fit `want` best: one named exactly
+/// that, else one whose name starts with it, else one with it as a whole word ("teams" is Microsoft Teams); the
+/// shortest name wins a tie (Spotify over "Spotify Uninstaller"). None: no installed app has that name.
+pub fn best_app<'a>(apps: &'a [(String, Vec<String>)], want: &str) -> Option<&'a str> {
+    let w = norm(want);
+    if w.is_empty() {
+        return None;
+    }
+    let word = regex::Regex::new(&format!(r"(^|\W){}($|\W)", regex::escape(&w))).ok()?;
+    let rank = |n: &str| {
+        let n = norm(n);
+        if n == w { Some(0) } else if n.starts_with(&w) { Some(1) } else if word.is_match(&n) { Some(2) } else { None }
+    };
+    apps.iter()
+        .filter_map(|(id, names)| names.iter().filter_map(|n| rank(n).map(|r| (r, n.chars().count()))).min().map(|k| (k, id.as_str())))
+        .min_by_key(|(k, _)| *k)
+        .map(|(_, id)| id)
+}
+
+/// The names a Linux app's .desktop file shows in menus (`Name`, its translations, `GenericName`); None for one that
+/// isn't an app shown in menus (`NoDisplay`, `Hidden`, another `Type`).
+pub fn desktop_names(text: &str) -> Option<Vec<String>> {
+    let mut entry = false;
+    let (mut names, mut app) = (vec![], false);
+    for l in text.lines().map(str::trim) {
+        if l.starts_with('[') {
+            entry = l == "[Desktop Entry]";
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=').filter(|_| entry) else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        match k {
+            "Type" => app = v == "Application",
+            "NoDisplay" | "Hidden" if v == "true" => return None,
+            _ if (k == "Name" || k.starts_with("Name[") || k == "GenericName") && !v.is_empty() => names.push(v.to_string()),
+            _ => {}
+        }
+    }
+    (app && !names.is_empty()).then_some(names)
+}
+
+/// `open_app {name}`: `exec` runs `@launch NAME` as the signed-in user, which finds the installed app by that name and
+/// starts it (Err starting "not found" when no app has it). Opening is harmless and the user asked for it: no question
+/// first. A built-in app named in another language ("calcolatrice") is tried by its English name too.
+pub fn open_app(args: &Value, exec: &mut Exec) -> Value {
+    let name = args["name"].as_str().unwrap_or("").trim().to_string();
+    if !valid_app_name(&name) {
+        return json!({"outcome": "refused", "summary": "open_app takes one app's name as the user wrote it (no paths, websites or commands)."});
+    }
+    if kept(&name) && norm(&name).starts_with("autoheal") {
+        return json!({"outcome": "skipped", "summary": "Autoheal is already open."});
+    }
+    let mut tries = vec![name.clone()];
+    if let Some(en) = alias(&norm(&name)) {
+        tries.push(en.to_string());
+    }
+    let mut why = String::new();
+    for n in &tries {
+        match exec(&argv(&["@launch", n])) {
+            Ok(_) => return json!({"outcome": "applied", "summary": format!("Autoheal opened {app}.", app = name), "verified": true}),
+            Err(e) if e.starts_with("not found") => {}
+            Err(e) => why = e,
+        }
+    }
+    if why.is_empty() {
+        json!({"outcome": "not_found", "summary": format!("Autoheal can't find {app} on this computer.", app = name)})
+    } else {
+        json!({"outcome": "failed", "summary": format!("Autoheal could not open {app}.", app = name), "details": why})
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_app_finds_by_name_and_never_takes_paths() {
+        for bad in ["", "/Applications/Evil.app", "-n", "x; rm -rf /", "http://evil.com", "a*", "$(id)", "..", "C:\\x.exe", "x\ny"] {
+            assert!(!valid_app_name(bad), "{bad:?}");
+        }
+        for ok in ["Spotify", "Microsoft Teams", "Google Chrome", "Zoom.us", "Blocco note", "Калькулятор", "O'Reilly"] {
+            assert!(valid_app_name(ok), "{ok}");
+        }
+        let apps: Vec<(String, Vec<String>)> = [("spotify", vec!["Spotify"]), ("unspot", vec!["Spotify Uninstaller"]), ("teams", vec!["Microsoft Teams"]), ("calc", vec!["Calculator", "Rechner", "Calcolatrice"]), ("steam", vec!["Steam"])]
+            .into_iter()
+            .map(|(i, n)| (i.to_string(), n.into_iter().map(String::from).collect()))
+            .collect();
+        assert_eq!(best_app(&apps, "spotify"), Some("spotify"));
+        assert_eq!(best_app(&apps, "Teams"), Some("teams"));
+        assert_eq!(best_app(&apps, "rechner"), Some("calc"));
+        assert_eq!(best_app(&apps, "eam"), None, "a whole word, not part of one");
+        assert_eq!(best_app(&apps, "zoom"), None);
+        // The tool: found, an alias, not installed, refused.
+        let mut ran = vec![];
+        let r = open_app(&json!({"name": "Spotify"}), &mut |a: &[String]| {
+            ran.push(a.join(" "));
+            Ok(String::new())
+        });
+        assert_eq!((r["outcome"].as_str(), r["summary"].as_str(), ran.as_slice()), (Some("applied"), Some("Autoheal opened Spotify."), &["@launch Spotify".to_string()][..]));
+        let mut ran = vec![];
+        let r = open_app(&json!({"name": "calcolatrice"}), &mut |a: &[String]| {
+            ran.push(a.join(" "));
+            if a[1] == "calculator" { Ok(String::new()) } else { Err("not found".into()) }
+        });
+        assert_eq!((r["outcome"].as_str(), ran.len()), (Some("applied"), 2));
+        let r = open_app(&json!({"name": "Spotify"}), &mut |_: &[String]| Err("not found: Spotify".into()));
+        assert_eq!((r["outcome"].as_str(), r["summary"].as_str()), (Some("not_found"), Some("Autoheal can't find Spotify on this computer.")));
+        let r = open_app(&json!({"name": "/bin/sh"}), &mut |_: &[String]| panic!("never run"));
+        assert_eq!(r["outcome"], "refused");
+        // Linux .desktop files.
+        let spotify = "[Desktop Entry]\nType=Application\nName=Spotify\nName[it]=Spotify\nGenericName=Music Player\nExec=spotify %U\n\n[Desktop Action new]\nName=New window\n";
+        assert_eq!(desktop_names(spotify), Some(vec!["Spotify".into(), "Spotify".into(), "Music Player".into()]));
+        assert_eq!(desktop_names("[Desktop Entry]\nType=Application\nName=Helper\nNoDisplay=true\n"), None);
+        assert_eq!(desktop_names("[Desktop Entry]\nType=Link\nName=Docs\n"), None);
+    }
 
     #[test]
     fn close_not_open_only_when_every_call_found_nothing() {
