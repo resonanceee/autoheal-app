@@ -7,6 +7,7 @@
 //! assistant's question and shows its guide when it is missing (`a11y_open_privacy`, `relaunch`).
 
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -23,6 +24,8 @@ const GRACE: Duration = Duration::from_millis(500);
 struct Run {
     driver: autoheal_a11y::Driver<dyn autoheal_a11y::Platform + Send>,
     watching: Option<Arc<AtomicBool>>,
+    /// The driver met macOS's authorization prompt (`needs_auth`): it is the user's to answer.
+    auth: bool,
 }
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -46,30 +49,40 @@ pub async fn handle(req: Value) -> Value {
 
 fn handle_now(req: &Value) -> Value {
     let mut g = RUN.lock().unwrap_or_else(|e| e.into_inner());
-    let run = g.get_or_insert_with(|| Run { driver: autoheal_a11y::Driver::new(autoheal_a11y::platform(), OS), watching: None });
+    let run = g.get_or_insert_with(|| Run { driver: autoheal_a11y::Driver::new(autoheal_a11y::platform(), OS), watching: None, auth: false });
     // Opening a window or changing something is taking control: say so, and watch for the user taking it back.
-    if run.watching.is_none() && matches!(req["op"].as_str(), Some("open" | "act" | "undo" | "apply" | "grant" | "bluetooth_on")) && run.driver.p.trusted() {
+    if run.watching.is_none() && matches!(req["op"].as_str(), Some("open" | "act" | "undo" | "apply" | "check" | "grant" | "bluetooth_on")) && run.driver.p.trusted() {
         let alive = Arc::new(AtomicBool::new(true));
         let (a, stop) = (alive.clone(), run.driver.stop.clone());
         let _ = std::thread::Builder::new().name("a11y-watch".into()).spawn(move || watch(&a, &stop));
         show_overlay();
         run.watching = Some(alive);
     }
-    run.driver.handle(req)
+    let r = run.driver.handle(req);
+    run.auth |= r["error"] == "needs_auth";
+    r
 }
 
-/// The run ended: control goes back to the user, the next run starts fresh. True when Autoheal had taken control
-/// (opened or operated another app's window), which may now cover Autoheal's own.
-pub fn end() -> bool {
-    let mut took = false;
+/// The run ended: control goes back to the user, the next run starts fresh. `took`: Autoheal had taken control
+/// (opened or operated another app's window), which may now cover Autoheal's own; `auth`: macOS's authorization
+/// prompt came up, which Autoheal must not take the focus from.
+pub fn end() -> End {
+    let mut e = End::default();
     if let Some(r) = RUN.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        e.auth = r.auth;
         if let Some(a) = r.watching {
             a.store(false, Ordering::SeqCst);
-            took = true;
+            e.took = true;
         }
     }
     hide_overlay();
-    took
+    e
+}
+
+#[derive(Default)]
+pub struct End {
+    pub took: bool,
+    pub auth: bool,
 }
 
 /// Stops the driver when the pointer moves or Esc goes down, until the run ends.
@@ -149,14 +162,69 @@ pub(crate) fn macos_major() -> Option<u32> {
     String::from_utf8_lossy(&out.stdout).trim().split('.').next()?.parse().ok()
 }
 
-/// `{needed, trusted, macos_major}`: `needed` this OS asks for a permission first (macOS), `trusted` it is granted.
+/// The permission is granted (macOS: AXIsProcessTrusted, never the prompting variant); nothing to grant elsewhere.
+fn trusted() -> bool {
+    #[cfg(target_os = "macos")]
+    return autoheal_a11y::platform().trusted();
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// The running app: the `.app` around this exe (macOS), else the exe itself (Windows, Linux, a dev build).
+pub(crate) fn own_path() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+    bundle_of(&exe).to_path_buf()
+}
+
+fn bundle_of(exe: &Path) -> &Path {
+    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).unwrap_or(exe)
+}
+
+/// `autoheal-app --a11y-status` (release test, docs/signing.md): `{"trusted", "path"}`.
+pub fn status_line() -> String {
+    json!({"trusted": trusted(), "path": own_path().display().to_string()}).to_string()
+}
+
+/// Autoheal bundles other than `own` that System Settings' + could pick instead (issue #37), from `found` (the
+/// existing ones among the usual places): `outside` this app is not the one in /Applications, `volumes` the mounted
+/// disk images holding one (by name, as Finder shows them), `copies` the others.
+fn copies(own: &Path, found: &[PathBuf]) -> Value {
+    let (vols, rest): (Vec<&PathBuf>, Vec<&PathBuf>) = found.iter().filter(|p| p.as_path() != own).partition(|p| p.starts_with("/Volumes"));
+    json!({
+        "outside": own.parent() != Some(Path::new("/Applications")),
+        "volumes": vols.iter().filter_map(|p| p.components().nth(2)).map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>(),
+        "copies": rest.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+    })
+}
+
+/// The Autoheal.app bundles that exist on mounted volumes, in ~/Applications and in ~/Downloads.
+fn found() -> Vec<PathBuf> {
+    // shortcut: only volumes named Autoheal* (the DMG's name; macOS adds " 1", " 2"), so a hung network volume is never
+    // touched; a renamed one is missed. Look into every volume if that ever matters.
+    let mut c: Vec<PathBuf> = std::fs::read_dir("/Volumes").into_iter().flatten().flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("Autoheal"))
+        .map(|e| e.path().join("Autoheal.app"))
+        .collect();
+    if let Some(h) = std::env::var_os("HOME") {
+        c.extend(["Applications", "Downloads"].map(|d| Path::new(&h).join(d).join("Autoheal.app")));
+    }
+    c.retain(|p| p.exists());
+    c
+}
+
+/// `{needed, trusted, macos_major, path, outside, volumes, copies}`: `needed` this OS asks for a permission first
+/// (macOS), `trusted` it is granted, `path` this app; the rest is `copies` on macOS (nothing found elsewhere).
 #[tauri::command]
 pub fn a11y_status() -> Value {
-    #[cfg(target_os = "macos")]
-    let trusted = autoheal_a11y::platform().trusted();
-    #[cfg(not(target_os = "macos"))]
-    let trusted = true;
-    json!({"needed": cfg!(target_os = "macos"), "trusted": trusted, "macos_major": macos_major()})
+    let mac = cfg!(target_os = "macos");
+    let own = own_path();
+    let mut v = if mac { copies(&own, &found()) } else { json!({"outside": false, "volumes": [], "copies": []}) };
+    v["needed"] = mac.into();
+    v["trusted"] = trusted().into();
+    v["macos_major"] = json!(macos_major());
+    v["path"] = own.display().to_string().into();
+    v
 }
 
 /// Opens Privacy & Security > Accessibility (System Settings, macOS 13+) or Security & Privacy > Privacy >
@@ -175,4 +243,27 @@ pub fn a11y_open_privacy() -> Result<(), String> {
 #[tauri::command]
 pub fn relaunch(app: AppHandle) {
     app.restart();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn other_autoheal_copies_the_plus_could_pick() {
+        let own = Path::new("/Applications/Autoheal.app");
+        let found = ["/Volumes/Autoheal/Autoheal.app", "/Volumes/Autoheal 1/Autoheal.app", "/Users/a/Downloads/Autoheal.app"].map(PathBuf::from);
+        assert_eq!(copies(own, &found), json!({"outside": false, "volumes": ["Autoheal", "Autoheal 1"], "copies": ["/Users/a/Downloads/Autoheal.app"]}));
+        assert_eq!(copies(own, &[]), json!({"outside": false, "volumes": [], "copies": []}));
+        // Started from a disk image: that one is this app, not a copy to eject; the one in /Applications is no copy either.
+        let dmg = Path::new("/Volumes/Autoheal/Autoheal.app");
+        assert_eq!(copies(dmg, &found[..1]), json!({"outside": true, "volumes": [], "copies": []}));
+        assert_eq!(copies(Path::new("/Users/a/Applications/Autoheal.app"), &[])["outside"], true);
+    }
+
+    #[test]
+    fn the_bundle_around_the_exe() {
+        assert_eq!(bundle_of(Path::new("/Applications/Autoheal.app/Contents/MacOS/autoheal-app")), Path::new("/Applications/Autoheal.app"));
+        assert_eq!(bundle_of(Path::new("/x/target/debug/autoheal-app")), Path::new("/x/target/debug/autoheal-app"));
+    }
 }

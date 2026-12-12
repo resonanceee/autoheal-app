@@ -223,7 +223,7 @@
                 {/if}
                 {#if r.steps_for_user.length && !run.calm && !userSteps && !offer}<Rows rows={stepRows(r.steps_for_user)} label={s.notYourFaultSteps} />{/if}
                 <!-- What it changed, with Undo as a quiet link there (on the latest answer only). -->
-                {#if run.applied.length && run.undo !== "done"}
+                {#if run.changes.length && run.undo !== "done"}
                   <Changes {run} small onundo={isLast && !run.calm && r.status !== "needs_reboot" ? () => onundo(run) : undefined} />
                 {/if}
                 {#if r.status === "needs_user" && r.needs_user && !run.calm}

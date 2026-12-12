@@ -146,7 +146,8 @@ pub struct ConverseArgs {
     #[arg(long)]
     sim: String,
     /// JSON file: the user's turns in order, each {"say": text} (typed in the chat) or {"answer": "yes" | "no" | an
-    /// option} (the chips under the last reply's question).
+    /// option} (the chips under the last reply's question); `"approve": true`: the user approved macOS's
+    /// authorization prompt first.
     #[arg(long)]
     turns: String,
     /// The app's language (e.g. it); default English.
@@ -159,6 +160,9 @@ pub struct ConverseArgs {
     /// windows (`ui`) through the real driver, as the GUI does.
     #[arg(long)]
     ui_tool: bool,
+    /// The proxy's `UI_TOOL` "fixed" (`ui_fixed`): only Autoheal's own offers and their yes operate the windows.
+    #[arg(long)]
+    ui_fixed: bool,
 }
 
 /// The question the last reply asked with chips (confirm_* Yes/No, or options), as the GUI answers it.
@@ -186,8 +190,9 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
     let mut m = autoheal_agent::sim::Sim::new(s, shell);
     let mut cfg = Config::default();
     // As the service: the tool only in the A/B group and with a GUI that can operate apps (here the scenario's windows).
-    m.ui_on = a.ui_tool && !m.s.ui.is_empty();
-    cfg.ui_tool = m.ui_on;
+    m.ui_on = (a.ui_tool || a.ui_fixed) && !m.s.ui.is_empty();
+    cfg.ui_tool = a.ui_tool && m.ui_on;
+    cfg.ui_fixed = a.ui_fixed && m.ui_on;
     if let Some(l) = &a.locale {
         cfg.locale = autoheal_core::i18n::locale(l);
     }
@@ -198,6 +203,10 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
     let mut last_ui = 0..0;
     for (i, t) in turns.iter().enumerate() {
         let (before, shell_before, ui_before) = (m.actions.len(), m.shell_cost, m.ui_report.len());
+        // The user approved macOS's authorization prompt before this turn (the scenario's `"auth"` button).
+        if t["approve"] == true {
+            m.approve();
+        }
         // "Do it yourself" typed while the offer waits, "now it works" while "does it work now?" does: the yes to it,
         // as the service takes it (`convo::typed_yes`).
         let typed = t["say"].as_str().map(str::trim).filter(|s| asked.is_some() && convo::typed_yes(Some(&c), s).is_some());
@@ -282,14 +291,23 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             asked = None;
             let restores: Vec<Value> = m.ui_restore[last_ui.clone()].iter().rev().filter(|r| r.is_object()).cloned().collect();
             let mut all = !restores.is_empty();
+            let mut waiting = vec![];
             for r in &restores {
                 let back = m.ui(&json!({"op": "undo", "restore": r})).unwrap_or_else(|e| json!({"ok": false, "message": e}));
                 all &= back["ok"] == true;
+                if back["error"] == "needs_auth" {
+                    waiting.push(back["check"].clone());
+                }
                 let what = if back["ok"] == true { &back["now"] } else { &back["message"] };
-                m.actions.push(format!("undo {}: {}", if back["ok"] == true { "ok" } else { "failed" }, what.as_str().unwrap_or("")));
+                m.actions.push(format!("undo {}: {}", if back["ok"] == true { "ok" } else if back["error"] == "needs_auth" { "waiting" } else { "failed" }, what.as_str().unwrap_or("")));
             }
             let summary = if all { "Undid the changes of this run." } else { "Some changes could not be undone." };
-            let v = json!({"category": c.turns.last().map_or("freeform", |t| t.category.as_str()), "status": if all { "fixed" } else { "failed" }, "summary": summary, "findings": [], "actions": [], "steps_for_user": []});
+            let mut v = json!({"category": c.turns.last().map_or("freeform", |t| t.category.as_str()), "status": if all { "fixed" } else { "failed" }, "summary": summary, "findings": [], "actions": [], "steps_for_user": []});
+            // macOS waits for the user's approval to put one back: the question the service's Undo ends with.
+            if !waiting.is_empty() {
+                let offer = json!({"auth": true, "undo": true, "run": "sim", "check": waiting, "steps": 0, "secs": 0});
+                (v["status"], v["summary"], v["needs_user"]) = (json!("needs_user"), json!(autoheal_agent::ui::UNDO_AUTH), json!({"kind": autoheal_agent::ui::UI_OFFER, "prompt": autoheal_agent::ui::UNDO_AUTH, "offer": offer}));
+            }
             (Err(v), "Undo".to_string(), "Undo".to_string())
         } else if let Some(cat) = t["assist"].as_str() {
             // "Let Autoheal do it" on that category's result, as the service starts it: the button's rules run, then
@@ -325,7 +343,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
         // What the ui tool changed, as the report lists it (the service's `ui::record`), with whether Undo can.
         for u in &m.ui_report[ui_before..] {
             if let Some(a) = v["actions"].as_array_mut() {
-                a.push(json!({"fix": "ui", "status": "applied", "journal_id": if u["undo"] == true { json!(format!("sim-ui#{}", a.len())) } else { Value::Null }, "summary": u["summary"]}));
+                a.push(json!({"fix": "ui", "status": u["status"].as_str().unwrap_or("applied"), "journal_id": if u["undo"] == true { json!(format!("sim-ui#{}", a.len())) } else { Value::Null }, "summary": u["summary"]}));
             }
         }
         last_ui = if t["undo"] == true { 0..0 } else { ui_before..m.ui_report.len() };

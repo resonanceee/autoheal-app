@@ -18,7 +18,7 @@ export type Known = "internet" | "slow" | "audio" | "printer" | "pointer" | "blu
 export type Category = Known | (string & {});
 /** In a fix result: the state after the repair; `before_ok: false` = this check failed before it (resolved when `ok`). */
 export interface Finding { id: string; layer: string; ok: boolean; summary: string; evidence?: unknown; before_ok?: boolean }
-export interface Action { fix: string; status: "applied" | "failed" | "rolled_back" | "skipped"; journal_id?: string; summary: string }
+export interface Action { fix: string; status: "applied" | "failed" | "rolled_back" | "skipped" | "pending"; journal_id?: string; summary: string }
 /** `options`: a choice (installed printers): the answer is one of them. A `confirm_*` kind (confirm_action: any fix
  *  Autoheal offers) is a yes/no offer whose `prompt` is the one line shown. */
 /** File recovery in the chat: `finds` (shown with a preview; `choose_found`: the answer is one's id, `confirm_action`:

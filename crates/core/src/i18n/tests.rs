@@ -570,6 +570,7 @@ const INTERNAL: &[&str] = &[
     "The user did not name",
     "The user did not ask about",
     "The cost limit for looking",
+    "{r} was switched already in this task",
     "The user writes in",
     "Don't hand the user steps for a setting you can reach",
     // agent media.rs: app_media_access's spec, regex checks and replies only the model reads

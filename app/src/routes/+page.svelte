@@ -539,6 +539,12 @@
     run.undo = "busy";
     try {
       const back = await api.rollback(run.result!.run_id);
+      // macOS asks for the user's approval to put it back: its question (Yes reads the setting back) replaces the answer.
+      if (back?.status === "needs_user" && back.needs_user) {
+        run.result = back;
+        run.undo = "idle";
+        return;
+      }
       // The service replies with the updated result (actions now rolled_back); keep ours if it sent none.
       if (back?.actions) run.result = back;
       run.undo = "done";

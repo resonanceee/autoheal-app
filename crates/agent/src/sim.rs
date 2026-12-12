@@ -47,6 +47,10 @@ pub struct Scenario {
     /// Windows the `ui` tool operates (`"<app> <page>"`, e.g. `"settings colors"`; `"<app> "` its start page): a tree
     /// of `{"role": "toggle" | "button" | "radio" | "text field" | "item" | "list box" | "slider" | "text" | "heading"
     /// | "group", "name", "on", "selected", "value", "secret", "sheet": a window shown after acting on it, "children"}`.
+    /// macOS 26's ways too: a toggle's `"lag": n` shows its press only n snapshots later; a button's `"auth": {…}` is
+    /// the authorization prompt it brings up (shown over the window until the user approves it: a turn's
+    /// `"approve": true`), its `goto` taken only then; a page's `"modal": true` is a sheet over the app's window (Wi-Fi's
+    /// Details), which opening another page of the app leaves up.
     /// The real driver (`autoheal_a11y::Driver`) reads and acts on them as the GUI would.
     #[serde(default)]
     pub ui: serde_json::Map<String, Value>,
@@ -54,6 +58,9 @@ pub struct Scenario {
     /// from count from it, not from the real clock. Only scenarios carry it, so no real machine reads it.
     #[serde(default)]
     pub now: Option<String>,
+    /// Low Data Mode on the network the machine uses (`Machine::low_data`); unset: it can't tell.
+    #[serde(default)]
+    pub low_data: Option<bool>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -109,6 +116,35 @@ pub struct SimUi {
     open: Option<String>,
     /// A sheet shown over the window (`"sheet"` of the element acted on); its buttons close it.
     sheet: Option<Value>,
+    /// The authorization prompt is up (`"auth"` of the button pressed): where its button leads once approved.
+    authorizing: Option<Option<String>>,
+    /// The name of each element acted on, in order.
+    pub pressed: Vec<String>,
+}
+
+impl SimUi {
+    /// The user approved the authorization prompt: it goes, and its button's `goto` is taken.
+    pub fn approve(&mut self) {
+        if let Some(to) = self.authorizing.take() {
+            self.sheet = None;
+            if let Some(to) = to.filter(|t| self.pages.contains_key(t)) {
+                self.open = Some(to);
+            }
+        }
+    }
+}
+
+/// A toggle pressed with `"lag"` (`flip_in` snapshots left) shows its new state once that runs out.
+fn settle(v: &mut Value) {
+    if let Some(n) = v["flip_in"].as_u64() {
+        if n <= 1 {
+            v["on"] = json!(v["on"] != true);
+            v.as_object_mut().map(|o| o.remove("flip_in"));
+        } else {
+            v["flip_in"] = json!(n - 1);
+        }
+    }
+    v["children"].as_array_mut().into_iter().flatten().for_each(settle);
 }
 
 fn sim_role(word: &str) -> autoheal_a11y::Role {
@@ -203,6 +239,11 @@ impl autoheal_a11y::Platform for SimUi {
         }
         let k = format!("{} {}", t.app.name(), t.page);
         let start = format!("{} ", t.app.name());
+        // A sheet open over the app's window (`"modal"`, Wi-Fi's Details on macOS) stays: opening a page brings the
+        // window forward with it.
+        if self.open.as_ref().is_some_and(|o| o.starts_with(&start) && self.pages.get(o).is_some_and(|p| p["modal"] == true)) {
+            return Ok(());
+        }
         // A site opened at another path of it (discord.com for discord.com/app): that site's page, as a browser would.
         let host = autoheal_a11y::allow::site_host(&t.page).map(|h| format!("{} site:{h}", t.app.name()));
         let same_site = host.and_then(|h| self.pages.keys().find(|p| p.split('/').next() == Some(h.as_str())).cloned());
@@ -210,6 +251,9 @@ impl autoheal_a11y::Platform for SimUi {
         Ok(())
     }
     fn snapshot(&mut self, _: autoheal_a11y::App) -> Result<autoheal_a11y::Node, autoheal_a11y::Fail> {
+        if let Some(p) = self.open.clone().and_then(|k| self.pages.get_mut(&k)) {
+            settle(p);
+        }
         if let Some(s) = &self.sheet {
             return Ok(sim_node(s, "sheet".into()));
         }
@@ -220,6 +264,10 @@ impl autoheal_a11y::Platform for SimUi {
     }
     fn act(&mut self, key: &str, act: autoheal_a11y::Act, value: Option<&str>) -> Result<(), autoheal_a11y::Fail> {
         use autoheal_a11y::Act;
+        if let Some(n) = self.node_mut(key) {
+            let name = n["name"].as_str().unwrap_or("").to_string();
+            self.pressed.push(name);
+        }
         // A sheet's switch flips in it (Sequoia's account sheet in Internet Accounts); its buttons close it, or open
         // the sheet they carry (macOS's "are you sure").
         if key.starts_with("sheet") {
@@ -253,6 +301,11 @@ impl autoheal_a11y::Platform for SimUi {
         }
         let n = self.node_mut(key).ok_or_else(gone)?;
         let sheet = n.get("sheet").cloned();
+        if n["auth"].is_object() && act == Act::Invoke {
+            let (to, prompt) = (n["goto"].as_str().map(String::from), n["auth"].clone());
+            (self.authorizing, self.sheet) = (Some(to), Some(prompt));
+            return Ok(());
+        }
         // A link, tab or button that leads to another page of the scenario (`goto`).
         if let Some(to) = n["goto"].as_str().map(String::from).filter(|_| matches!(act, Act::Invoke | Act::Select)) {
             if self.pages.contains_key(&to) {
@@ -265,6 +318,7 @@ impl autoheal_a11y::Platform for SimUi {
             return Ok(());
         }
         match (n["role"].as_str().unwrap_or(""), act) {
+            ("toggle", Act::Toggle) if n["lag"].as_u64().is_some_and(|l| l > 0) => n["flip_in"] = n["lag"].clone(),
             ("toggle", Act::Toggle) => n["on"] = json!(n["on"] != true),
             ("radio", Act::Select | Act::Invoke) => {
                 // One choice per group: the others in it go off.
@@ -301,6 +355,13 @@ fn all_match(pats: &Value, text: &str) -> bool {
 }
 
 impl<'a> Sim<'a> {
+    /// The user approved macOS's authorization prompt (a turn's `"approve": true`).
+    pub fn approve(&mut self) {
+        if let Some(d) = self.ui.as_mut() {
+            d.p.approve();
+        }
+    }
+
     pub fn new(s: Scenario, shell: Option<Shell<'a>>) -> Self {
         Sim { s, fixed: vec![], harm: vec![], actions: vec![], shell, shell_cost: 0.0, closed: vec![], ui_on: false, ui: None, ui_report: vec![], ui_restore: vec![] }
     }
@@ -625,13 +686,16 @@ impl Machine for Sim<'_> {
         };
         let pages = self.s.ui.clone();
         let d = self.ui.get_or_insert_with(|| {
-            let mut d = autoheal_a11y::Driver::new(Box::new(SimUi { pages, open: None, sheet: None }), os);
+            let mut d = autoheal_a11y::Driver::new(Box::new(SimUi { pages, open: None, sheet: None, authorizing: None, pressed: vec![] }), os);
             (d.poll, d.open_timeout, d.settle_timeout) = (std::time::Duration::ZERO, std::time::Duration::from_millis(50), std::time::Duration::ZERO);
             d
         });
         let r = d.handle(req);
         if let Some((summary, undo)) = crate::ui::change(req, &r) {
-            self.change(Some("ui"), &summary);
+            // A change read back (`check`) is listed with the answer, but nothing on the machine changed again.
+            if req["op"] != "check" {
+                self.change(Some("ui"), &summary);
+            }
             self.ui_report.push(json!({"summary": summary, "undo": undo}));
             self.ui_restore.push(r["undo"].clone());
         }
@@ -640,6 +704,21 @@ impl Machine for Sim<'_> {
 
     fn ui_on(&self) -> bool {
         self.ui_on
+    }
+
+    /// As `ui::mark`: the report's line for that change says it waits for the user's approval (no Undo), or goes.
+    fn ui_mark(&mut self, restore: &Value, waiting: bool) {
+        if let Some(i) = self.ui_restore.iter().position(|r| r == restore) {
+            let u = &mut self.ui_report[i];
+            (u["status"], u["undo"]) = (json!(if waiting { "pending" } else { "failed" }), json!(false));
+            if waiting {
+                u["summary"] = json!(crate::ui::waiting_line(restore));
+            }
+        }
+    }
+
+    fn low_data(&mut self) -> Option<bool> {
+        self.s.low_data
     }
 
     fn rollback(&mut self) -> Value {
@@ -753,6 +832,185 @@ mod tests {
         let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
         let ok = read["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|l| l.label == "OK")).unwrap().r;
         assert_eq!(m.ui(&json!({"op": "act", "ref": ok, "action": "invoke"})).unwrap()["change"], "irreversible");
+    }
+
+    /// macOS 26's Wi-Fi Details as the owner's Mac 0.8.4 met them: Low Data Mode shows its press two looks late, and
+    /// the sheet's OK brings up the authorization prompt (Touch ID or the password). One press, read until it shows on;
+    /// a second press of it refused; the prompt never read or pressed, the run ending with `AUTH`; its yes reads the
+    /// setting back afresh: still waiting, then (approved) on with the hotspot's own line, or not kept.
+    #[test]
+    fn tahoe_details_one_press_the_prompt_left_to_the_user_and_read_back() {
+        let tahoe = || -> Value {
+            let back = "system_settings com.apple.wifi-settings-extension";
+            json!({"id": "t", "os": "macos", "rules": {}, "ui": {
+                "system_settings com.apple.wifi-settings-extension": {"name": "Wi-Fi", "children": [{"role": "button", "name": "Details…", "goto": "system_settings d"}]},
+                "system_settings d": {"name": "Wi-Fi", "children": [{"role": "toggle", "name": "Low data mode", "on": false, "lag": 2},
+                    {"role": "button", "name": "Cancel", "goto": "system_settings com.apple.wifi-settings-extension"},
+                    {"role": "button", "name": "OK", "goto": back, "auth": {"name": "Wi-Fi", "children": [
+                        {"role": "text", "name": "Network is trying to unlock System Settings."}, {"role": "text", "name": "Touch ID or enter your password to allow this."},
+                        {"role": "button", "name": "Use Password…"}, {"role": "button", "name": "Cancel"}]}}]}}})
+        };
+        let offer = crate::ui::named_setting(Os::MacOs, "my Mac is eating my hotspot data").unwrap();
+        for approve_ok in [true, false] {
+            let mut m = Sim::new(serde_json::from_value(tahoe()).unwrap(), None);
+            m.ui_on = true;
+            let mut s = crate::ui::Session::after(Some(true), Some(&offer));
+            let mut call = |s: &mut crate::ui::Session, m: &mut Sim, a: Value| s.call(Os::MacOs, &a, &mut |r| m.ui(r));
+            let o = call(&mut s, &mut m, json!({"op": "open", "page": "com.apple.wifi-settings-extension"}));
+            let line = |t: &Value, l: &str| t["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|x| x.label == l)).unwrap().r;
+            call(&mut s, &mut m, json!({"op": "act", "ref": line(&o, "Details…"), "action": "invoke"}));
+            let d = call(&mut s, &mut m, json!({"op": "read", "full": true}));
+            let ldm = line(&d, "Low data mode");
+            let t = call(&mut s, &mut m, json!({"op": "act", "ref": ldm, "action": "toggle"}));
+            assert_eq!(t["now"].as_str().map(|n| n.ends_with("toggle \"Low data mode\" on")), Some(true), "{t}");
+            let again = call(&mut s, &mut m, json!({"op": "act", "ref": ldm, "action": "toggle"}));
+            assert_eq!(again["error"], "pressed_already", "{again}");
+            let d = call(&mut s, &mut m, json!({"op": "read", "full": true}));
+            let q = call(&mut s, &mut m, json!({"op": "act", "ref": line(&d, "OK"), "action": "invoke"}));
+            assert_eq!((q["outcome"].as_str(), q["summary"].as_str()), (Some("needs_user"), Some(crate::ui::AUTH)), "{q}");
+            assert_eq!(m.actions, ["ui Switched on in Settings: \"Low data mode\""], "one change");
+            // The prompt is never read or pressed.
+            assert_eq!(call(&mut s, &mut m, json!({"op": "read", "full": true}))["summary"], crate::ui::AUTH);
+            let kept = q["needs_user"]["offer"].clone();
+            assert_eq!(kept["setting"], offer["setting"]);
+            // Yes before approving: the prompt still up, asked again.
+            let answer = |m: &mut Sim| {
+                let mut s = crate::ui::Session::after(Some(true), Some(&kept));
+                let mut out = crate::agent::Outcome::default();
+                crate::ui::auth_answer(&mut s, m, true, &kept, &mut out, &mut vec![]);
+                out
+            };
+            let wait = answer(&mut m);
+            assert_eq!((wait.status.as_str(), wait.summary.as_str()), ("needs_user", crate::ui::STILL_WAITING));
+            m.approve();
+            if !approve_ok {
+                // macOS did not keep it after all.
+                m.ui.as_mut().unwrap().p.pages["system_settings d"]["children"][0]["on"] = json!(false);
+            }
+            let done = answer(&mut m);
+            if approve_ok {
+                assert_eq!((done.status.as_str(), done.summary.as_str()), ("fixed", crate::ui::LOW_DATA_DONE));
+                assert_eq!(m.ui_report.last().unwrap()["summary"], "Switched on in Settings: \"Low data mode\"", "the change is this answer's");
+            } else {
+                assert_eq!((done.status.as_str(), done.summary.as_str()), ("failed", crate::ui::NOT_KEPT));
+            }
+            assert_eq!(m.actions.len(), 1, "reading back changes nothing");
+            assert_eq!(m.ui_report.len(), if approve_ok { 2 } else { 1 }, "one kept is listed with the answer that saw it");
+        }
+    }
+
+    /// Wi-Fi's Details as macOS 26 shows them: the sheet over the window, whose Details… (and the rest) stay in the
+    /// tree under it; its OK asks for the user's approval when `auth` (else the authorization is cached).
+    fn tahoe_sheet(auth: bool) -> Scenario {
+        let back = "system_settings com.apple.wifi-settings-extension";
+        let mut ok = json!({"role": "button", "name": "OK", "goto": back});
+        if auth {
+            ok["auth"] = json!({"name": "Wi-Fi", "children": [{"role": "text", "name": "Network is trying to unlock system settings."}, {"role": "button", "name": "Use Password…"}, {"role": "button", "name": "Cancel"}]});
+        }
+        serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": {
+            back: {"name": "Wi-Fi", "children": [{"role": "button", "name": "Details…", "goto": "system_settings d"}]},
+            "system_settings d": {"name": "Wi-Fi", "modal": true, "children": [{"role": "button", "name": "Details…", "goto": "system_settings d"},
+                {"role": "toggle", "name": "Low data mode", "on": false, "lag": 2},
+                {"role": "button", "name": "Cancel", "goto": back}, ok]}}}))
+        .unwrap()
+    }
+
+    fn ref_of(t: &Value, label: &str) -> String {
+        t["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|x| x.label == label)).unwrap().r
+    }
+
+    /// Owner's Mac (the takeover fix build, authorization cached): Details opened twice in one task. Its Details… pressed again while
+    /// the sheet is open is not pressed; the answer's read-back of a switch whose sheet closed on its OK with no prompt
+    /// opens nothing again: Details is pressed once in the whole task, and the change reads as made.
+    #[test]
+    fn details_open_once_per_task() {
+        let mut m = Sim::new(tahoe_sheet(false), None);
+        m.ui_on = true;
+        let offer = crate::ui::named_setting(Os::MacOs, "my Mac is eating my hotspot data").unwrap();
+        let mut s = crate::ui::Session::after(Some(true), Some(&offer));
+        let call = |s: &mut crate::ui::Session, m: &mut Sim, a: Value| s.call(Os::MacOs, &a, &mut |r| m.ui(r));
+        let o = call(&mut s, &mut m, json!({"op": "open", "page": "com.apple.wifi-settings-extension"}));
+        call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&o, "Details…"), "action": "invoke"}));
+        let d = call(&mut s, &mut m, json!({"op": "read", "full": true}));
+        let again = call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&d, "Details…"), "action": "invoke"}));
+        assert!(again["message"].as_str().is_some_and(|t| t.contains("Don't press it again")), "{again}");
+        call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&d, "Low data mode"), "action": "toggle"}));
+        let d = call(&mut s, &mut m, json!({"op": "read", "full": true}));
+        call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&d, "OK"), "action": "invoke"}));
+        assert_eq!(s.verify(&mut |r| m.ui(r), false), crate::ui::ReadBack::Kept);
+        let pressed = &m.ui.as_ref().unwrap().p.pressed;
+        assert_eq!(pressed.iter().filter(|p| *p == "Details…").count(), 1, "{pressed:?}");
+        assert_eq!(pressed, &["Details…", "Low data mode", "OK"]);
+        assert_eq!(m.actions, ["ui Switched on in Settings: \"Low data mode\""]);
+    }
+
+    /// The prompt cancelled leaves the Details sheet open with the switch on, never saved: the yes's read-back reads it
+    /// where it is (no second Details), closes it with Cancel and says it did not stay; the change waiting for the
+    /// approval is listed so, then not at all.
+    #[test]
+    fn a_cancelled_prompt_reads_back_as_not_kept_and_the_change_is_listed_waiting() {
+        let mut m = Sim::new(tahoe_sheet(true), None);
+        m.ui_on = true;
+        let offer = crate::ui::named_setting(Os::MacOs, "my Mac is eating my hotspot data").unwrap();
+        let mut s = crate::ui::Session::after(Some(true), Some(&offer));
+        let call = |s: &mut crate::ui::Session, m: &mut Sim, a: Value| s.call(Os::MacOs, &a, &mut |r| m.ui(r));
+        let o = call(&mut s, &mut m, json!({"op": "open", "page": "com.apple.wifi-settings-extension"}));
+        call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&o, "Details…"), "action": "invoke"}));
+        let d = call(&mut s, &mut m, json!({"op": "read", "full": true}));
+        call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&d, "Low data mode"), "action": "toggle"}));
+        let q = call(&mut s, &mut m, json!({"op": "act", "ref": ref_of(&d, "OK"), "action": "invoke"}));
+        assert_eq!(q["summary"], crate::ui::AUTH);
+        s.mark(&mut m, true);
+        assert_eq!((m.ui_report[0]["status"].as_str(), m.ui_report[0]["summary"].as_str(), m.ui_report[0]["undo"].as_bool()), (Some("pending"), Some("Waiting for your approval: \"Low data mode\""), Some(false)));
+        // Cancelled: the prompt goes, the sheet stays with the switch on.
+        let p = &mut m.ui.as_mut().unwrap().p;
+        (p.authorizing, p.sheet) = (None, None);
+        let kept = q["needs_user"]["offer"].clone();
+        let mut s2 = crate::ui::Session::after(Some(true), Some(&kept));
+        let mut out = crate::agent::Outcome::default();
+        crate::ui::auth_answer(&mut s2, &mut m, true, &kept, &mut out, &mut vec![]);
+        assert_eq!((out.status.as_str(), out.summary.as_str()), ("failed", crate::ui::NOT_KEPT));
+        let p = &m.ui.as_ref().unwrap().p;
+        assert_eq!(p.pressed.iter().filter(|x| *x == "Details…").count(), 1, "{:?}", p.pressed);
+        assert_eq!((p.pressed.last().map(String::as_str), p.pages["system_settings d"]["children"][1]["on"].as_bool()), (Some("Cancel"), Some(true)));
+        assert_eq!(m.ui_report.len(), 1, "nothing listed as made");
+    }
+
+    /// Undo of Low Data Mode on macOS 26 asks for the user's approval too: the undo leaves the prompt to the user and
+    /// says how to read the setting back; the yes before approving asks again, after it reads it back: undone, or (macOS
+    /// kept the change) not undone.
+    #[test]
+    fn undo_that_needs_approval_is_left_to_the_user_and_read_back() {
+        for approved in [true, false] {
+            let mut m = Sim::new(tahoe_sheet(true), None);
+            m.ui_on = true;
+            m.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.wifi-settings-extension"})).unwrap();
+            m.ui(&json!({"op": "act", "ref": "b1", "action": "invoke"})).unwrap();
+            let d = m.ui(&json!({"op": "read", "full": true})).unwrap();
+            let t = m.ui(&json!({"op": "act", "ref": ref_of(&d, "Low data mode"), "action": "toggle"})).unwrap();
+            assert_eq!(m.ui(&json!({"op": "act", "ref": ref_of(&d, "OK"), "action": "invoke"})).unwrap()["error"], "needs_auth");
+            m.approve();
+            let back = m.ui(&json!({"op": "undo", "restore": t["undo"]})).unwrap();
+            assert_eq!((back["ok"].as_bool(), back["error"].as_str()), (Some(false), Some("needs_auth")), "{back}");
+            assert_eq!(back["check"]["now"], "[c0] toggle \"Low data mode\" off");
+            let offer = json!({"auth": true, "undo": true, "run": "sim-none", "check": [back["check"]], "steps": 0, "secs": 0});
+            let answer = |m: &mut Sim| {
+                let mut out = crate::agent::Outcome::default();
+                crate::ui::auth_answer(&mut crate::ui::Session::after(Some(true), Some(&offer)), m, true, &offer, &mut out, &mut vec![]);
+                out
+            };
+            let wait = answer(&mut m);
+            assert_eq!((wait.status.as_str(), wait.summary.as_str()), ("needs_user", crate::ui::STILL_WAITING));
+            assert_eq!(wait.needs_user.as_ref().unwrap()["offer"], offer);
+            m.approve();
+            if !approved {
+                m.ui.as_mut().unwrap().p.pages["system_settings d"]["children"][1]["on"] = json!(true);
+            }
+            let done = answer(&mut m);
+            let want = if approved { ("fixed", crate::ui::UNDONE) } else { ("failed", crate::ui::UNDO_NOT_KEPT) };
+            assert_eq!((done.status.as_str(), done.summary.as_str()), want);
+            assert_eq!(m.ui_report.len(), 1, "an undo read back is no new change");
+        }
     }
 
     /// Counts the model calls; answers each with a plain finish.

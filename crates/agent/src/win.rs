@@ -372,6 +372,10 @@ impl Machine for WinMachine<'_> {
         self.ui.is_some()
     }
 
+    fn ui_mark(&mut self, restore: &Value, waiting: bool) {
+        crate::ui::mark(&mut self.journal, &mut self.actions, restore, waiting);
+    }
+
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         self.say("Running Autoheal's standard checks");
         let r = if category == "internet" {

@@ -41,17 +41,29 @@ async fn run(app: AppHandle, mut params: Value, on_progress: Channel<Value>) -> 
     })
     .await;
     // Once the run is over, never in the middle of what it does: the user must see its question or its end.
-    if bring_back(a11y::end(), &r) {
-        front(&app);
-    }
+    back(&app, a11y::end(), &r);
     r
+}
+
+/// After a run or an Undo: Autoheal's window comes back in front (`bring_back`), except while macOS's authorization
+/// prompt waits in System Settings (macOS 26 may cancel it when that window loses focus): then the Dock icon bounces
+/// once and the question waits in Autoheal's window.
+fn back(app: &AppHandle, e: a11y::End, r: &Result<Value, String>) {
+    if bring_back(&e, r) {
+        front(app);
+    } else if e.auth
+        && let Some(w) = app.get_webview_window("main")
+    {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
 }
 
 /// Whether Autoheal's window comes back in front after a run: it took control (the windows it drove may cover it,
 /// and the user would think it stuck), or the answer asks the user something (a Yes/No, a choice, a question). Not
-/// for a plain result without control taken: "open Spotify" leaves Spotify in front, as asked.
-fn bring_back(took_control: bool, r: &Result<Value, String>) -> bool {
-    took_control || r.as_ref().is_ok_and(|v| v["needs_user"].is_object())
+/// for a plain result without control taken: "open Spotify" leaves Spotify in front, as asked. Never while macOS's
+/// authorization prompt is up (`back`).
+fn bring_back(e: &a11y::End, r: &Result<Value, String>) -> bool {
+    !e.auth && (e.took || r.as_ref().is_ok_and(|v| v["needs_user"].is_object()))
 }
 
 /// Shows the main window in front of the others, without leaving it there: unminimized, shown, focused; above the
@@ -165,10 +177,9 @@ fn cancel() {
 #[tauri::command]
 async fn rollback(app: AppHandle, run_id: String) -> Result<Value, String> {
     let r = pipe::request("rollback", json!({ "run_id": run_id, "ui": a11y::supported() }), |_| {}).await;
-    // Settings opened to put a change back may cover the window that shows the undo's result.
-    if a11y::end() {
-        front(&app);
-    }
+    // Settings opened to put a change back may cover the window that shows the undo's result; not while macOS asks
+    // for the user's approval to put it back.
+    back(&app, a11y::end(), &Ok(Value::Null));
     r
 }
 
@@ -532,6 +543,11 @@ fn light_taskbar(app: &AppHandle) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run_app() {
+    // Release test (docs/signing.md): the permission state, then exit; before the single-instance plugin, a window or the tray.
+    if std::env::args_os().any(|a| a == "--a11y-status") {
+        println!("{}", a11y::status_line());
+        return;
+    }
     tauri::Builder::default()
         // First plugin, as its docs require: opening Autoheal again while it runs (window hidden to the tray, or no tray
         // at all) brings this window back instead of starting a second app.
@@ -591,10 +607,17 @@ mod tests {
         use serde_json::json;
         let q = Ok(json!({"status": "needs_user", "needs_user": {"kind": "confirm_ui", "prompt": "May Autoheal open meet.google.com in Chrome and look at its settings?"}}));
         let done = Ok(json!({"status": "fixed", "summary": "Autoheal opened Spotify.", "needs_user": null}));
-        assert!(super::bring_back(false, &q), "a question while another window may be in front");
-        assert!(super::bring_back(true, &done) && super::bring_back(true, &Err("stopped".into())), "control was taken: the end shows");
-        assert!(!super::bring_back(false, &done), "\"open Spotify\" leaves Spotify in front");
-        assert!(!super::bring_back(false, &Err("cancelled".into())));
+        use crate::a11y::End;
+        let (took, not) = (End { took: true, auth: false }, End::default());
+        assert!(super::bring_back(&not, &q), "a question while another window may be in front");
+        assert!(super::bring_back(&took, &done) && super::bring_back(&took, &Err("stopped".into())), "control was taken: the end shows");
+        assert!(!super::bring_back(&not, &done), "\"open Spotify\" leaves Spotify in front");
+        assert!(!super::bring_back(&not, &Err("cancelled".into())));
+        // macOS's authorization prompt waits in System Settings: Autoheal never takes the focus from it (macOS 26 may
+        // cancel it), even with its question to answer.
+        let auth = End { took: true, auth: true };
+        let ask = Ok(json!({"status": "needs_user", "needs_user": {"kind": "confirm_ui", "prompt": "Your Mac asks for Touch ID or your password to save this change. Approve it there, then may Autoheal check it?"}}));
+        assert!(!super::bring_back(&auth, &ask));
     }
 
     #[test]

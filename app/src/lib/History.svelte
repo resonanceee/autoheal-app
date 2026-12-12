@@ -30,6 +30,12 @@
     busy = r.run_id;
     try {
       const back = await api.rollback(r.run_id);
+      // macOS asks for the user's approval to put it back: its line, nothing marked undone yet.
+      if (back?.status === "needs_user") {
+        notes[r.run_id] = back.summary;
+        busy = null;
+        return;
+      }
       // Trust the service's updated actions; fall back to marking them undone if it sent none.
       r.actions = back?.actions ?? r.actions.map((a) => (a.status === "applied" ? { ...a, status: "rolled_back" } : a));
       delete saved[r.run_id];

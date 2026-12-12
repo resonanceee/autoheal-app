@@ -13,6 +13,11 @@ pub trait Provider {
     fn ui_tool(&self) -> bool {
         false
     }
+    /// Rule-driven GUI actions only (the proxy's `ui_fixed`, `UI_TOOL` "fixed"; a local key: `AUTOHEAL_UI_TOOL=fixed`):
+    /// Autoheal's own offers and their yes operate apps, the model gets no `ui` tool of its own (`Config::ui_fixed`).
+    fn ui_fixed(&self) -> bool {
+        false
+    }
 }
 
 /// One model call's limit, then a retry. Gate calls (8361, 2026-11/12) answered within 22 s; the rest stalled until
@@ -135,6 +140,9 @@ impl Provider for OpenRouter {
     }
     fn ui_tool(&self) -> bool {
         std::env::var("AUTOHEAL_UI_TOOL").is_ok_and(|v| v.trim() == "1")
+    }
+    fn ui_fixed(&self) -> bool {
+        std::env::var("AUTOHEAL_UI_TOOL").is_ok_and(|v| v.trim() == "fixed")
     }
 }
 
@@ -339,6 +347,9 @@ impl Provider for Hosted {
     fn ui_tool(&self) -> bool {
         self.usage["ui_tool"] == true
     }
+    fn ui_fixed(&self) -> bool {
+        self.usage["ui_fixed"] == true
+    }
 }
 
 /// POSTs `body` to the proxy's `path` like `post_with_pass`, registering a device pass first when there is none (a
@@ -498,10 +509,22 @@ mod tests {
         let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
         assert!(h.update_required());
         assert_eq!(h.invite_blocked(), Some(CODE_DISABLED));
-        assert!(h.ui_tool(), "the A/B flag from /v1/usage");
+        assert!(h.ui_tool() && !h.ui_fixed(), "the A/B flag from /v1/usage");
         assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), UPDATE_REQUIRED, "426 is final: no retry");
         let version = format!("x-autoheal-version: {}", env!("CARGO_PKG_VERSION"));
         assert!(rx.try_iter().all(|head| head.to_ascii_lowercase().contains(&version)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `UI_TOOL` "fixed": `ui_tool` false (what apps before 0.8.5 read: off) and `ui_fixed` true.
+    #[test]
+    fn hosted_reads_ui_fixed() {
+        let dir = std::env::temp_dir().join(format!("autoheal-hosted-fixed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("device-pass.env"), "AUTOHEAL_DEVICE_PASS=p1\n").unwrap();
+        let (url, _rx) = mock(vec![(200, r#"{"used":0,"limit":50,"resets":"2026-12-01","ui_tool":false,"ui_fixed":true}"#)]);
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
+        assert!(!h.ui_tool() && h.ui_fixed());
         let _ = std::fs::remove_dir_all(dir);
     }
 

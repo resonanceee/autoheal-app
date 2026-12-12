@@ -85,3 +85,56 @@ pub fn http_get(ip: Ipv4Addr, via: Option<Via>, host: &str, path: &str) -> Resul
     let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
     Ok((status, body))
 }
+
+/// Low Data Mode on the network this Mac uses now: Network.framework's current path `isConstrained` (support.apple.com
+/// /102433; read only, nothing opened or changed). None without a usable path or an answer within two seconds.
+pub fn low_data_mode() -> Option<bool> {
+    use std::ffi::{c_char, c_void};
+    #[link(name = "Network", kind = "framework")]
+    unsafe extern "C" {
+        fn nw_path_monitor_create() -> *mut c_void;
+        fn nw_path_monitor_set_queue(monitor: *mut c_void, queue: *mut c_void);
+        fn nw_path_monitor_set_update_handler(monitor: *mut c_void, handler: &block2::Block<dyn Fn(*mut c_void)>);
+        fn nw_path_monitor_start(monitor: *mut c_void);
+        fn nw_path_monitor_cancel(monitor: *mut c_void);
+        fn nw_path_get_status(path: *mut c_void) -> i32;
+        fn nw_path_is_constrained(path: *mut c_void) -> bool;
+        fn nw_release(obj: *mut c_void);
+    }
+    unsafe extern "C" {
+        fn dispatch_queue_create(label: *const c_char, attr: *mut c_void) -> *mut c_void;
+        fn dispatch_release(obj: *mut c_void);
+    }
+    const SATISFIED: i32 = 1; // nw_path_status_satisfied
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    // The first update is the current path; the path object lives only for the handler's call.
+    let handler = block2::RcBlock::new(move |path: *mut c_void| {
+        let _ = tx.try_send(unsafe { (nw_path_get_status(path) == SATISFIED).then(|| nw_path_is_constrained(path)) });
+    });
+    unsafe {
+        let queue = dispatch_queue_create(c"app.autoheal.low-data".as_ptr(), std::ptr::null_mut());
+        let monitor = nw_path_monitor_create();
+        if queue.is_null() || monitor.is_null() {
+            return None;
+        }
+        nw_path_monitor_set_queue(monitor, queue);
+        nw_path_monitor_set_update_handler(monitor, &handler);
+        nw_path_monitor_start(monitor);
+        let r = rx.recv_timeout(Duration::from_secs(2)).ok().flatten();
+        nw_path_monitor_cancel(monitor);
+        nw_release(monitor);
+        dispatch_release(queue);
+        r
+    }
+}
+
+#[cfg(test)]
+mod low_data_tests {
+    /// Reads without changing anything, and never holds a run up.
+    #[test]
+    fn low_data_mode_reads() {
+        let t = std::time::Instant::now();
+        let r = super::low_data_mode();
+        assert!(t.elapsed() < std::time::Duration::from_secs(3), "{r:?}");
+    }
+}

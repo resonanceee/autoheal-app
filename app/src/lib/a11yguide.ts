@@ -3,8 +3,18 @@
 // goes out); "Not now" = cancelled (a no goes out, the service falls back to steps). After "I did it" it waits a few
 // polls, then offers a restart: some macOS versions only apply the permission to a running app after a restart.
 
-/** `needed`: this OS needs a permission (macOS); `trusted`: Autoheal has it; `macos_major`: null off macOS. */
-export interface A11yStatus { needed: boolean; trusted: boolean; macos_major: number | null }
+/** `needed`: this OS needs a permission (macOS); `trusted`: Autoheal has it; `macos_major`: null off macOS. The rest
+ *  (macOS): `path` this app, `outside` not the one in /Applications, other Autoheal copies on mounted disk images
+ *  (`volumes`, by name) and elsewhere (`copies`) that System Settings' + could pick instead (issue #37). */
+export interface A11yStatus {
+  needed: boolean;
+  trusted: boolean;
+  macos_major: number | null;
+  path?: string;
+  outside?: boolean;
+  volumes?: string[];
+  copies?: string[];
+}
 
 export type GuideState = "checking" | "guide" | "waiting_after_done" | "restart_offer" | "granted" | "cancelled";
 export type GuideEvent = { type: "status"; status: A11yStatus } | { type: "did_it" } | { type: "not_now" };
@@ -32,3 +42,11 @@ export const needsGuide = (s: A11yStatus) => step(initial, { type: "status", sta
 
 /** macOS 10.15 to 12: the old System Preferences (Security & Privacy, a lock, checkboxes). */
 export const oldPrefs = (macosMajor: number | null) => macosMajor !== null && macosMajor < 13;
+
+/** The guide's lines about other Autoheal copies, in `w`'s language (t.a11y). */
+export const copyNotes = (s: A11yStatus, w: { outside: (p: string) => string; eject: (v: string) => string; copies: (p: string) => string }) =>
+  [
+    s.outside && s.path ? w.outside(s.path) : "",
+    s.volumes?.length ? w.eject(s.volumes.join(", ")) : "",
+    s.copies?.length ? w.copies(s.copies.join(", ")) : "",
+  ].filter(Boolean);

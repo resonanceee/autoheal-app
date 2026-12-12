@@ -80,6 +80,8 @@ pub enum ActionStatus {
     Failed,
     RolledBack,
     Skipped,
+    /// Made, but macOS saves it only once the user approves its Touch ID or password prompt.
+    Pending,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -637,6 +637,8 @@ fn read_only_cmd(base: &str, a: &[&str]) -> Result<(), String> {
         "lpstat" => true,
         // macOS read-only forms
         "pmset" => a.first() == Some(&"-g"),
+        // Which processes use the network: a few logged samples only (0 or none runs until stopped).
+        "nettop" => a.iter().position(|w| matches!(*w, "-l" | "-L")).and_then(|i| a.get(i + 1)).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..=5).contains(&n)),
         "defaults" => matches!(first(&["-host"]), "read" | "read-type" | "domains" | "find"),
         "networksetup" => a.len() <= 3 && a.first().is_some_and(|w| w.starts_with("-get") || w.starts_with("-list") || *w == "-printcommands"),
         "scutil" => a.first().is_some_and(|w| matches!(*w, "--dns" | "--proxy" | "--nwi" | "--get")),
@@ -1119,12 +1121,15 @@ mod tests {
             "sw_vers",
             "ifconfig en0",
             "top -l 1 -n 10",
+            "nettop -P -L 1 -x -t external -J bytes_in,bytes_out",
             "cat /Library/Preferences/com.apple.Bluetooth.plist | head -n 5",
         ] {
             assert!(matches!(check_macos(s, 3), Static::Allowed { mutating: false }), "{s}: {:?}", check_macos(s, 3));
         }
         for s in [
             "pmset -a lowpowermode 0",
+            "nettop -P",
+            "nettop -L 0",
             "defaults write com.apple.x y -bool true",
             "networksetup -setdnsservers Wi-Fi 1.1.1.1",
             "scutil --set HostName x",

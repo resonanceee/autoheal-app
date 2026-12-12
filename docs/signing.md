@@ -110,6 +110,48 @@ Text for the release notes:
 Windows note (not for users): SmartScreen reputation is earned per certificate over time, so "Windows protected your
 PC" can still appear for a while after the first signed release.
 
+## Release test: Accessibility survives an update (issue #37)
+
+On a real Mac, before publishing. The check (from 0.8.5 on):
+
+```
+open -n -W -g --stdout "$PWD/a11y.json" -a /Applications/Autoheal.app --args --a11y-status; cat a11y.json
+# {"trusted":true,"path":"/Applications/Autoheal.app"}
+```
+
+`--a11y-status` prints AXIsProcessTrusted and the running bundle, then exits (no window, tray or single-instance
+handover). Started through `open` (Launch Services, `-n` even while Autoheal runs) the app answers for itself; run
+directly from a shell, macOS checks the shell's terminal app instead (TCC's responsible process).
+
+The published previous release asks autoheal.app for updates, so the test uses that version rebuilt from its tag as a
+test build: same Developer ID (so the same grant as the DMG), the release key, and a local update server.
+
+1. `git worktree add ../prev v<previous>`, there `AUTOHEAL_UPDATE_BASE=http://127.0.0.1:8765 tools/build-macos.sh`.
+   Install its DMG into /Applications, grant Accessibility once in System Settings, and check: the command above says
+   `trusted` true (a previous release without the flag: one Ask Autoheal take-control run works).
+2. Serve the release candidate (this repo's `tools/build-macos.sh` output, signed with the release key):
+
+   ```
+   mkdir -p ~/rc-site/download && cp target/macos/Autoheal-<rc>.app.tar.gz* ~/rc-site/download/
+   AUTOHEAL_UPDATE_BASE=http://127.0.0.1:8765 tools/latest-json.sh <rc> ~/rc-site/download > ~/rc-site/latest.json
+   # version.json: the site's, with macos.version = <rc>
+   python3 -m http.server 8765 -d ~/rc-site
+   ```
+
+   In the previous app: "Update now".
+3. Without touching System Settings: the command says `trusted` true and `path` `/Applications/Autoheal.app`, one
+   take-control run works, and TCC logged no stale requirement:
+   `log show --last 15m --predicate 'subsystem == "com.apple.TCC"' | grep -c "Failed to match existing code requirement"`
+   says 0.
+4. Again from step 1 with old Autoheal DMGs mounted (`open` two or three, one of them 0.7.x): the grant must still
+   follow /Applications/Autoheal.app.
+
+Also before publishing: `codesign -dr - <candidate>.app` must print the same designated requirement as the published
+release (`identifier "com.autoheal.app" and anchor apple generic and ... certificate leaf[subject.OU] = "8986PYU3W7"`).
+TCC stores it with the grant: a build with another one (0.6.0 and 0.7.0 were signed with the self-signed "Autoheal
+Local Signing") finds the switch on but AXIsProcessTrusted false, and turning the switch off and on does not help; only
+removing the row with − and adding the app again does (the guide says so after "I did it", issue #37).
+
 ## Technical notes
 
 - Entitlements (`tools/macos/entitlements.plist`): only `com.apple.security.device.audio-input` (speech to text).

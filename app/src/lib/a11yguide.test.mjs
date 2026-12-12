@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { initial, needsGuide, oldPrefs, step, WAITS } from "./a11yguide.ts";
+import { copyNotes, initial, needsGuide, oldPrefs, step, WAITS } from "./a11yguide.ts";
 import { scene, wrap } from "./a11yscene.ts";
 
 // The i18n files import each other without the .ts extension (Vite resolves it); node needs it spelled out.
@@ -89,5 +89,20 @@ for (const [l, s] of Object.entries(locales)) {
     }
     const copy = [s.recover.fdaTitle, s.recover.fdaWhy, s.recover.fdaOpen, ...s.recover.fdaSteps, ...s.recover.fdaOldSteps];
     assert.doesNotMatch(JSON.stringify(copy), /[–—]/, "no en or em dash");
+  });
+}
+
+const mac15 = { needed: true, trusted: false, macos_major: 15 };
+for (const [l, s] of Object.entries(locales)) {
+  test(`other Autoheal copies in ${l}: one line each, only when there are some`, () => {
+    const w = s.a11y;
+    assert.deepEqual(copyNotes({ ...mac15, path: "/Applications/Autoheal.app", outside: false, volumes: [], copies: [] }, w), []);
+    assert.deepEqual(copyNotes(mac15, w), [], "an older status without the fields, or not macOS");
+    const notes = copyNotes({ ...mac15, path: "/Users/a/Downloads/Autoheal.app", outside: true, volumes: ["Autoheal", "Autoheal 1"], copies: ["/Users/a/Applications/Autoheal.app"] }, w);
+    assert.equal(notes.length, 3);
+    assert.ok(notes[0].includes("/Users/a/Downloads/Autoheal.app") && notes[1].includes("Autoheal, Autoheal 1") && notes[2].includes("/Users/a/Applications/Autoheal.app"));
+    for (const n of notes) assert.doesNotMatch(n, /[–—]/, "no en or em dash");
+    // A switch already on that doesn't count (a row from an older signature, issue #37): remove and add again.
+    assert.ok(w.readd.includes("−") && w.readd.includes("+") && !/[–—]/.test(w.readd));
   });
 }

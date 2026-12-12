@@ -416,7 +416,7 @@ export const ru: Strings = {
     why: "Так Autoheal сможет менять настройки за вас. Это можно отключить в любой момент.",
     steps: [
       "Нажмите «Открыть настройки».",
-      "Найдите Autoheal в списке. Если его нет, нажмите {ui:add} + и выберите Autoheal в папке «Программы».",
+      "Найдите Autoheal в списке. Если его нет, нажмите {ui:add} + и добавьте Autoheal из папки «Программы».",
       "Включите его {ui:switch} переключатель.",
       "Подтвердите паролем или Touch ID, если система попросит.",
       "Вернитесь сюда: Autoheal заметит это сам.",
@@ -424,7 +424,7 @@ export const ru: Strings = {
     oldSteps: [
       "Нажмите «Открыть настройки».",
       "Нажмите на {ui:lock} замок внизу слева и введите пароль.",
-      "Найдите Autoheal в списке. Если его нет, нажмите {ui:add} + и выберите Autoheal в папке «Программы».",
+      "Найдите Autoheal в списке. Если его нет, нажмите {ui:add} + и добавьте Autoheal из папки «Программы».",
       "Поставьте {ui:checkbox} флажок рядом с Autoheal.",
       "Вернитесь сюда: Autoheal заметит это сам.",
     ],
@@ -433,7 +433,11 @@ export const ru: Strings = {
     notNow: "Не сейчас",
     checking: "Проверяю…",
     restartWhy: "В некоторых версиях macOS это работает только после перезапуска Autoheal.",
+    readd: "Всё ещё не работает? Выберите Autoheal в списке, удалите его кнопкой − и снова добавьте кнопкой +.",
     restart: "Перезапустить Autoheal",
+    outside: (path) => `Этот Autoheal запущен из ${path}, а не из папки «Программы».`,
+    eject: (names) => `Сначала извлеките образы диска Autoheal: ${names}.`,
+    copies: (paths) => `Выберите Autoheal в папке «Программы», а не ${paths}.`,
     mac: { settings: "Системные настройки", privacySecurity: "Конфиденциальность и безопасность", accessibility: "Универсальный доступ", fullDiskAccess: "Доступ к диску", prefs: "Системные настройки", securityPrivacy: "Защита и безопасность", securityPrivacy12: "Защита и безопасность",privacyTab: "Конфиденциальность" },
   },
 
@@ -464,7 +468,7 @@ export const ru: Strings = {
     : state === "problem" ? ru.healthFlagged(n, maybe)
     : "Autoheal: всё в порядке",
 
-  actionStatus: { applied: "", failed: " (не сработало)", rolled_back: " (отменено)", skipped: " (пропущено)" },
+  actionStatus: { applied: "", failed: " (не сработало)", rolled_back: " (отменено)", skipped: " (пропущено)", pending: "" },
 
   today: "Сегодня",
   yesterday: "Вчера",

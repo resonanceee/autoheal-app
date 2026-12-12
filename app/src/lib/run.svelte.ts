@@ -42,6 +42,10 @@ export class Run {
   get applied() {
     return this.result?.actions.filter((a) => a.status === "applied") ?? [];
   }
+  /** What "What Autoheal changed" lists: the changes made, and those macOS saves once the user approves them. */
+  get changes() {
+    return this.result?.actions.filter((a) => a.status === "applied" || a.status === "pending") ?? [];
+  }
   get canUndo() {
     // A change made in Settings through the ui tool can be undone only when it was journaled (a reversible control).
     return this.applied.some((a) => a.fix !== "ui" || !!a.journal_id) && this.undo !== "done";
@@ -84,8 +88,9 @@ export function pastOutcome(r: Result): Result["status"] | "stopped" | "undone" 
 }
 /** History never uses the flagged (amber) or alarm colours: green for fixed, neutral for everything else. */
 export const pastState = (r: Result): Row["state"] => (["fixed", "healthy"].includes(pastOutcome(r)) ? "ok" : "past");
+/** A change macOS still waits to save (the user's Touch ID or password) shows as waiting, never as done. */
 export const actionRows = (r: Result): Row[] =>
-  r.actions.filter((a) => a.status === "applied").map((a) => ({ state: "ok", text: a.summary }));
+  r.actions.filter((a) => a.status === "applied" || a.status === "pending").map((a) => ({ state: a.status === "pending" ? "wait" : "ok", text: a.summary }));
 /** Windows printer check, default printer fine: the real printers it could switch to ("Use a different printer"). */
 export const printerChoices = (r: Result): string[] =>
   (r.findings.find((f) => f.id === "printer.default")?.evidence as { choices?: string[] } | undefined)?.choices ?? [];

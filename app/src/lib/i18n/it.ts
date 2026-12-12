@@ -411,7 +411,7 @@ export const it: Strings = {
     why: "Così Autoheal può cambiare le impostazioni per te. Puoi disattivarlo quando vuoi.",
     steps: [
       "Fai clic su “Apri Impostazioni”.",
-      "Trova Autoheal nell'elenco. Se manca, fai clic su {ui:add} + e scegli Autoheal in Applicazioni.",
+      "Trova Autoheal nell'elenco. Se manca, fai clic su {ui:add} + e aggiungi Autoheal dalla cartella Applicazioni.",
       "Attiva il suo {ui:switch} interruttore.",
       "Conferma con la password o Touch ID, se richiesto.",
       "Torna qui: Autoheal se ne accorge da solo.",
@@ -419,7 +419,7 @@ export const it: Strings = {
     oldSteps: [
       "Fai clic su “Apri Impostazioni”.",
       "Fai clic sul {ui:lock} lucchetto in basso a sinistra e inserisci la password.",
-      "Trova Autoheal nell'elenco. Se manca, fai clic su {ui:add} + e scegli Autoheal in Applicazioni.",
+      "Trova Autoheal nell'elenco. Se manca, fai clic su {ui:add} + e aggiungi Autoheal dalla cartella Applicazioni.",
       "Seleziona la {ui:checkbox} casella accanto ad Autoheal.",
       "Torna qui: Autoheal se ne accorge da solo.",
     ],
@@ -428,7 +428,11 @@ export const it: Strings = {
     notNow: "Non ora",
     checking: "Controllo…",
     restartWhy: "Alcune versioni di macOS lo applicano solo dopo il riavvio di Autoheal.",
+    readd: "Ancora disattivato? Seleziona Autoheal nell'elenco, rimuovilo con − e aggiungilo di nuovo con +.",
     restart: "Riavvia Autoheal",
+    outside: (path) => `Questo Autoheal si avvia da ${path}, non da Applicazioni.`,
+    eject: (names) => `Prima espelli le immagini disco di Autoheal: ${names}.`,
+    copies: (paths) => `Scegli Autoheal in Applicazioni, non ${paths}.`,
     mac: { settings: "Impostazioni di Sistema", privacySecurity: "Privacy e sicurezza", accessibility: "Accessibilità", fullDiskAccess: "Accesso completo al disco", prefs: "Preferenze di Sistema", securityPrivacy: "Sicurezza e Privacy", securityPrivacy12: "Sicurezza e Privacy",privacyTab: "Privacy" },
   },
 
@@ -459,7 +463,7 @@ export const it: Strings = {
     : state === "problem" ? it.healthFlagged(n, maybe)
     : "Autoheal: tutto a posto",
 
-  actionStatus: { applied: "", failed: " (non ha funzionato)", rolled_back: " (annullato)", skipped: " (saltato)" },
+  actionStatus: { applied: "", failed: " (non ha funzionato)", rolled_back: " (annullato)", skipped: " (saltato)", pending: "" },
 
   today: "Oggi",
   yesterday: "Ieri",

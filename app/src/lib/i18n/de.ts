@@ -412,7 +412,7 @@ export const de: Strings = {
     why: "Damit Autoheal Einstellungen für Sie ändern kann. Sie können das jederzeit ausschalten.",
     steps: [
       "Klicken Sie auf „Einstellungen öffnen“.",
-      "Suchen Sie Autoheal in der Liste. Fehlt es, klicken Sie auf {ui:add} + und wählen Sie Autoheal unter „Programme“.",
+      "Suchen Sie Autoheal in der Liste. Fehlt es, klicken Sie auf {ui:add} + und fügen Sie Autoheal aus dem Ordner „Programme“ hinzu.",
       "Schalten Sie den {ui:switch} Schalter ein.",
       "Bestätigen Sie mit Ihrem Passwort oder Touch ID, falls gefragt.",
       "Kommen Sie hierher zurück: Autoheal merkt es von selbst.",
@@ -420,7 +420,7 @@ export const de: Strings = {
     oldSteps: [
       "Klicken Sie auf „Einstellungen öffnen“.",
       "Klicken Sie unten links auf das {ui:lock} Schloss und geben Sie Ihr Passwort ein.",
-      "Suchen Sie Autoheal in der Liste. Fehlt es, klicken Sie auf {ui:add} + und wählen Sie Autoheal unter „Programme“.",
+      "Suchen Sie Autoheal in der Liste. Fehlt es, klicken Sie auf {ui:add} + und fügen Sie Autoheal aus dem Ordner „Programme“ hinzu.",
       "Kreuzen Sie das {ui:checkbox} Kästchen neben Autoheal an.",
       "Kommen Sie hierher zurück: Autoheal merkt es von selbst.",
     ],
@@ -429,7 +429,11 @@ export const de: Strings = {
     notNow: "Jetzt nicht",
     checking: "Wird geprüft…",
     restartWhy: "Manche macOS-Versionen übernehmen das erst nach einem Neustart von Autoheal.",
+    readd: "Immer noch aus? Wählen Sie Autoheal in der Liste, entfernen Sie es mit − und fügen Sie es mit + wieder hinzu.",
     restart: "Autoheal neu starten",
+    outside: (path) => `Dieses Autoheal läuft aus ${path}, nicht aus „Programme“.`,
+    eject: (names) => `Werfen Sie zuerst die Autoheal-Disk-Images aus: ${names}.`,
+    copies: (paths) => `Wählen Sie Autoheal unter „Programme“, nicht ${paths}.`,
     mac: { settings: "Systemeinstellungen", privacySecurity: "Datenschutz & Sicherheit", accessibility: "Bedienungshilfen", fullDiskAccess: "Festplattenvollzugriff", prefs: "Systemeinstellungen", securityPrivacy: "Sicherheit", securityPrivacy12: "Sicherheit & Datenschutz",privacyTab: "Datenschutz" },
   },
 
@@ -460,7 +464,7 @@ export const de: Strings = {
     : state === "problem" ? de.healthFlagged(n, maybe)
     : "Autoheal: alles in Ordnung",
 
-  actionStatus: { applied: "", failed: " (hat nicht geklappt)", rolled_back: " (rückgängig gemacht)", skipped: " (übersprungen)" },
+  actionStatus: { applied: "", failed: " (hat nicht geklappt)", rolled_back: " (rückgängig gemacht)", skipped: " (übersprungen)", pending: "" },
 
   today: "Heute",
   yesterday: "Gestern",

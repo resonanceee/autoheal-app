@@ -585,6 +585,47 @@ pub fn page_allowed(title: &str, selected: &[&str]) -> bool {
     !DENIED_SCREEN.is_match(title) && !selected.iter().any(|s| DENIED_SCREEN.is_match(s))
 }
 
+/// The words of macOS's authorization prompt in every language Autoheal speaks, as Apple's own strings say them
+/// (macOS 26's Security, SecurityAgent, coreautha and LocalAuthenticationUI tables): the title ("… is trying to unlock
+/// system settings.", the older "… wants to make changes."), the line under it ("Touch ID or enter your password to
+/// allow this.", "Enter your password…", "Enter an administrator's name and password…"), and Use Password…. Never
+/// the sidebar's "Touch ID & Password".
+static AUTH_TEXT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)is trying to unlock|wants to make changes|password to allow this|^use password\s*(…|\.\.\.)?$",
+        r"|sta tentando di sbloccare|vuole apportare (delle )?modifiche|password( di| da)?( amministratore)? per consentire l.azione|^usa password\s*(…|\.\.\.)?$",
+        r"|versucht, .{0,80}zu entsperren|möchte änderungen vornehmen|passwort ein, um dies zu erlauben|^passwort verwenden\s*(…|\.\.\.)?$",
+        r"|пытается снять защиту|хочет внести изменения|чтобы разрешить это действие|^использовать пароль\s*(…|\.\.\.)?$",
+    ))
+    .expect("valid")
+});
+
+/// The button that answers an authorization prompt's password field (Apple's "Unlock" and "Modify Settings"; German
+/// has two words for Unlock).
+static UNLOCK: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^(unlock|modify settings|sblocca|modifica impostazioni|schutz aufheben|entsperren|einstellung verändern|снять защиту|изменить настройки)$").expect("valid")
+});
+
+/// `tree` shows an authorization prompt (macOS asking for Touch ID or the user's password to allow a change, as a
+/// sheet of the app's window on macOS 26): never read or operated, it is the user's to approve (owner's Mac 0.8.4: the
+/// Wi-Fi Details' OK brought one up and the model pressed its buttons). Its words are one sign; the wording never has
+/// to match: a sheet or dialog that names Touch ID (never translated), or a password field with an Unlock button,
+/// is one too (and `mac::auth_window` sees the prompt's own window, whatever it says).
+pub fn auth_prompt(tree: &crate::outline::Node) -> bool {
+    fn dialog(n: &crate::outline::Node) -> bool {
+        matches!(n.hint.as_str(), "AXSheet" | "AXDialog" | "AXSystemDialog")
+    }
+    fn walk(n: &crate::outline::Node, in_dialog: bool, secret: &mut bool, unlock: &mut bool) -> bool {
+        let in_dialog = in_dialog || dialog(n);
+        *secret |= n.secret;
+        *unlock |= n.role == crate::outline::Role::Button && UNLOCK.is_match(n.name.trim());
+        let says = |t: &str| AUTH_TEXT.is_match(t.trim()) || (in_dialog && t.to_lowercase().contains("touch id"));
+        says(&n.name) || n.value.as_deref().is_some_and(says) || n.children.iter().any(|c| walk(c, in_dialog, secret, unlock))
+    }
+    let (mut secret, mut unlock) = (false, false);
+    walk(tree, false, &mut secret, &mut unlock) || (secret && unlock)
+}
+
 /// `page_allowed` for a window opened as `t`: on Internet Accounts its own name doesn't count (an account's page about
 /// passwords, iCloud or the Apple Account still does).
 pub fn page_allowed_on(t: Option<&Target>, title: &str, selected: &[&str]) -> bool {
@@ -628,6 +669,44 @@ pub fn deletes(label: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// macOS's authorization prompt (macOS 26's sheet in System Settings, en/it; the older password dialog) is
+    /// recognized; Settings' own "Touch ID & Password" and a Wi-Fi password field with Join are not it.
+    #[test]
+    fn auth_prompts() {
+        use crate::outline::{Node, Role};
+        let n = |role: Role, name: &str| Node { role, name: name.into(), ..Node::default() };
+        let w = |c: Vec<Node>| Node { role: Role::Window, name: "Wi-Fi".into(), children: c, ..Node::default() };
+        let sheet = |c: Vec<Node>| Node { role: Role::Container, hint: "AXSheet".into(), children: c, ..Node::default() };
+        // Apple's own strings (macOS 26 tables), en/it/de/ru, with the app's name filled in.
+        for texts in [
+            vec![n(Role::Text, "Network is trying to unlock system settings."), n(Role::Text, "Touch ID or enter your password to allow this."), n(Role::Button, "Use Password…"), n(Role::Button, "Cancel")],
+            vec![n(Role::Text, "Rete sta tentando di sbloccare le impostazioni di sistema.")],
+            vec![n(Role::Text, "Usa Touch ID o inserisci la password per consentire l’azione.")],
+            vec![n(Role::Text, "Inserisci un nome e una password di amministratore per consentire l’azione.")],
+            vec![n(Role::Button, "Usa password…")],
+            vec![n(Role::Text, "„Netzwerk“ versucht, die Systemeinstellungen zu entsperren.")],
+            vec![n(Role::Text, "Gib dein Passwort ein, um dies zu erlauben.")],
+            vec![n(Role::Button, "Passwort verwenden\u{a0}…")],
+            vec![n(Role::Text, "Приложение «Сеть» пытается снять защиту с системных настроек.")],
+            vec![n(Role::Text, "Чтобы разрешить это действие, используйте Touch ID или введите пароль.")],
+            vec![n(Role::Button, "Использовать пароль…")],
+            vec![n(Role::Button, "Use Password…")],
+            vec![n(Role::Text, "System Settings wants to make changes.")],
+            vec![n(Role::Text, "„Systemeinstellungen“ möchte Änderungen vornehmen.")],
+            vec![n(Role::TextField, "User Name"), Node { secret: true, ..n(Role::TextField, "Password") }, n(Role::Button, "Unlock")],
+            vec![Node { secret: true, ..n(Role::TextField, "Пароль") }, n(Role::Button, "Снять защиту")],
+            vec![Node { secret: true, ..n(Role::TextField, "Passwort") }, n(Role::Button, "Schutz aufheben")],
+            // Words Autoheal has no table for: a sheet that names Touch ID is the prompt all the same.
+            vec![sheet(vec![n(Role::Text, "Réseau essaie de déverrouiller Réglages Système."), n(Role::Text, "Touch ID ou saisissez votre mot de passe.")])],
+        ] {
+            assert!(auth_prompt(&w(texts.clone())), "{:?}", texts.iter().map(|t| &t.name).collect::<Vec<_>>());
+        }
+        assert!(!auth_prompt(&w(vec![n(Role::ListItem, "Touch ID & Password"), n(Role::Toggle, "Low Data Mode")])));
+        assert!(!auth_prompt(&w(vec![n(Role::Text, "Use Touch ID to unlock your Mac"), n(Role::Toggle, "Use Touch ID for purchases")])), "the Touch ID page itself");
+        assert!(!auth_prompt(&w(vec![Node { secret: true, ..n(Role::TextField, "Password") }, n(Role::Button, "Join")])));
+        assert!(!auth_prompt(&w(vec![sheet(vec![n(Role::Toggle, "Low Data Mode"), n(Role::Button, "OK")])])), "the Details sheet");
+    }
 
     #[test]
     fn allowlist() {

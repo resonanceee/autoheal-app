@@ -41,6 +41,25 @@ pub const DIY: &str = "Here is how to do it yourself:";
 pub const MAX_STEPS: usize = 25;
 /// Time from the first step on.
 pub const BUDGET: Duration = Duration::from_secs(180);
+/// macOS asks for the user's Touch ID or password to allow a change (the driver's `needs_auth`): the prompt is theirs,
+/// the run ends with this one line, and the yes reads the change back (`auth_answer`).
+pub const AUTH: &str = "Your Mac asks for Touch ID or your password to save this change. Approve it there, then may Autoheal check it?";
+/// The no to `AUTH`.
+pub const AUTH_NO: &str = "The change is saved only once you approve it with Touch ID or your password.";
+/// A change read afresh for the answer does not show what Autoheal set (`Session::verify`).
+pub const NOT_KEPT: &str = "Autoheal made the change, but it did not stay, so the setting is as it was.";
+/// The yes to `AUTH` and the change reads back as made: the generic line (a named setting's own one replaces it).
+pub const SAVED: &str = "Done, macOS saved the change.";
+/// Undo needs the user's Touch ID or password (the driver's undo answers `needs_auth`): as `AUTH`, the prompt is
+/// theirs and the yes reads the setting back (`auth_answer`).
+pub const UNDO_AUTH: &str = "Your Mac asks for Touch ID or your password to undo this change. Approve it there, then may Autoheal check it?";
+/// The yes to `AUTH` or `UNDO_AUTH` while the prompt is still up: asked again, saying so.
+pub const STILL_WAITING: &str = "Your Mac still waits for Touch ID or your password. Approve it there, then may Autoheal check it?";
+/// The yes to `UNDO_AUTH` and the setting reads back as it was before Autoheal's change.
+pub const UNDONE: &str = "Undone, the setting is back as it was.";
+/// The yes to `UNDO_AUTH` and the setting still shows Autoheal's change.
+pub const UNDO_NOT_KEPT: &str = "The setting did not go back, so it is still as Autoheal set it.";
+
 /// The run's model cost after which ui is not used any more (the run's own limit is `Config::max_cost`): what is left
 /// is for the answer.
 pub const COST_CAP: f64 = 0.07;
@@ -88,6 +107,19 @@ Another app (app \"app\", name as the user calls it): only one the user's words 
 
 static REF: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z][0-9]{1,4}$").expect("valid"));
 
+/// What reading a task's changes back afresh found (`Session::verify`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReadBack {
+    /// Each shows what Autoheal set (or there was nothing to read back).
+    Kept,
+    /// One shows otherwise, or waits for its sheet's OK: not saved.
+    NotKept,
+    /// macOS's authorization prompt is still up.
+    Auth,
+    /// One could not be read (the user took back control, the GUI can't): the act's own read-back stands.
+    Unread,
+}
+
 /// One task's use of `ui`.
 #[derive(Debug, Default)]
 pub struct Session {
@@ -127,6 +159,15 @@ pub struct Session {
     pub resolved: Option<String>,
     /// The steps the takeover offer replaced (`takeover_offer`): an app they name counts as named by the user.
     offered: String,
+    /// The switches pressed in this task (their refs): one is pressed once per task (owner's Mac 0.8.4: Low Data Mode
+    /// pressed twice, on and straight off again).
+    pressed: Vec<String>,
+    /// Each change to read back before the answer says it (`verify`): `{"restore": the act's undo, "now": its line}`.
+    checks: Vec<Value>,
+    /// The setting a rule's question named (`named_setting`'s `setting`), kept over `AUTH`.
+    setting: Value,
+    /// The changes `verify` read back as not kept (their undo): not listed as changes (`Machine::ui_mark`).
+    pub gone: Vec<Value>,
 }
 
 impl Session {
@@ -146,6 +187,8 @@ impl Session {
             if let (Some(a), Some(p)) = (o["app"].as_str().filter(|a| !a.is_empty()), o["page"].as_str()) {
                 s.at = Some((a.into(), p.into()));
             }
+            s.checks = o["check"].as_array().cloned().unwrap_or_default();
+            s.setting = o["setting"].clone();
             if o["takeover"] == true {
                 s.offered = o["steps"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
             }
@@ -334,6 +377,10 @@ impl Session {
                 if !REF.is_match(r) || autoheal_a11y::Act::parse(a).is_none() || v.is_some_and(|v| v.chars().count() > 200) {
                     return json!({"ok": false, "error": "bad_request", "message": "act needs a ref from the outline (e.g. c3), an action, and for set_value a value of at most 200 characters."});
                 }
+                if a == "toggle" && self.pressed.iter().any(|p| p == r) {
+                    self.log.push(json!({"op": "act", "ok": false, "ref": r, "action": a, "error": "pressed_already"}));
+                    return json!({"ok": false, "error": "pressed_already", "message": format!("{r} was switched already in this task: a switch is pressed once. Read the page again (op read) and go by what it shows now; never switch it back.")});
+                }
                 json!({"op": "act", "ref": r, "action": a, "value": v})
             }
         };
@@ -370,6 +417,15 @@ impl Session {
                 return json!({"outcome": "needs_user", "summary": q, "needs_user": {"kind": UI_OFFER, "prompt": q, "offer": {"app": a, "page": p, "pending": pending, "path": r["path"], "steps": self.steps, "secs": secs}}});
             }
         }
+        // macOS's authorization prompt is up (the change waits for the user's Touch ID or password): the run ends with
+        // one line and the prompt stays theirs; the yes reads the change back (`auth_answer`).
+        if r["error"] == "needs_auth" {
+            self.log.push(json!({"op": op, "ok": false, "error": "needs_auth"}));
+            return json!({"outcome": "needs_user", "summary": AUTH, "needs_user": self.auth_offer()});
+        }
+        if req["action"] == "toggle" && (r["ok"] == true || r["error"] == "not_verified") {
+            self.pressed.extend(req["ref"].as_str().map(String::from));
+        }
         if let Some(b) = r["app"].as_str() {
             self.browser = Some(b.to_string());
         } else if op == "open" {
@@ -389,6 +445,9 @@ impl Session {
             self.acts += 1;
             if let Some(now) = r["now"].as_str().filter(|_| r["change"] != "none") {
                 self.changed.push(now.into());
+                if r["undo"].is_object() {
+                    self.checks.push(json!({"restore": r["undo"], "now": now}));
+                }
             }
         }
         let mut step = json!({"op": op, "ok": r["ok"] == true});
@@ -461,6 +520,61 @@ impl Session {
                 false
             }
         }
+    }
+
+    /// `AUTH` with what its yes reads back (`auth_answer`): the changes so far, the named setting, the budget spent.
+    pub fn auth_offer(&self) -> Value {
+        let (a, p) = self.at.clone().unwrap_or_default();
+        let secs = (self.spent + self.started.map_or(Duration::ZERO, |s| s.elapsed())).as_secs();
+        json!({"kind": UI_OFFER, "prompt": AUTH, "offer": {"app": a, "page": p, "auth": true, "check": self.checks, "setting": self.setting, "steps": self.steps, "secs": secs}})
+    }
+
+    /// Every change of this task read back afresh (the driver's `check`: its page opened again, never an outline from
+    /// before it was saved), each setting once, its last change; each of its lines in `changed` becomes what the
+    /// computer shows now.
+    /// `record`: one read back as made is a change of this run (the yes to `AUTH`: the run that asked has it as
+    /// waiting).
+    pub fn verify(&mut self, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>, record: bool) -> ReadBack {
+        let id = |l: &str| autoheal_a11y::outline::parse(l).map(|l| (l.word, l.label));
+        let state = |l: &str| autoheal_a11y::outline::parse(l).map(|l| (l.on, l.value, l.selected));
+        let mut last: Vec<Value> = vec![];
+        for c in self.checks.iter().rev() {
+            if !last.iter().any(|x| id(x["now"].as_str().unwrap_or("")) == id(c["now"].as_str().unwrap_or(""))) {
+                last.push(c.clone());
+            }
+        }
+        let mut out = ReadBack::Kept;
+        for c in last.into_iter().rev() {
+            let now = c["now"].as_str().unwrap_or("");
+            let r = bridge(&json!({"op": "check", "restore": c["restore"], "now": now, "record": record})).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": e}));
+            self.log.push(json!({"op": "check", "ok": r["ok"] == true, "error": r["error"]}));
+            match (r["error"].as_str(), r["now"].as_str().filter(|_| r["ok"] == true)) {
+                (Some("needs_auth"), _) => return ReadBack::Auth,
+                (Some("not_saved"), _) => {
+                    out = ReadBack::NotKept;
+                    self.gone.push(c["restore"].clone());
+                }
+                (_, Some(f)) => {
+                    if state(f) != state(now) {
+                        out = ReadBack::NotKept;
+                        self.gone.push(c["restore"].clone());
+                    }
+                    self.changed.iter_mut().filter(|x| id(x) == id(now)).for_each(|x| *x = f.to_string());
+                }
+                _ if out == ReadBack::Kept => out = ReadBack::Unread,
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The run ends asking for the user's approval (`AUTH`): its changes are listed as waiting for it, not as made;
+    /// one `verify` found not kept is not listed at all.
+    pub fn mark(&mut self, m: &mut dyn crate::agent::Machine, waiting: bool) {
+        if waiting {
+            self.checks.iter().for_each(|c| m.ui_mark(&c["restore"], true));
+        }
+        self.gone.drain(..).for_each(|r| m.ui_mark(&r, false));
     }
 
     /// The run's use of ui, for the report and telemetry: None when the model never called it. `outcome`: changed
@@ -587,15 +701,39 @@ pub fn record(j: &mut Journal, actions: &mut Vec<Action>, req: &Value, r: &Value
     actions.push(Action { fix: "ui".into(), status: ActionStatus::Applied, journal_id: id, summary });
 }
 
+/// A change of this run (its undo, `restore`) macOS has not saved: `waiting` for the user's approval (listed so, with
+/// no Undo), else it did not stay (not a change; nothing to undo). Its journal entry is never undone.
+pub fn mark(j: &mut Journal, actions: &mut [Action], restore: &Value, waiting: bool) {
+    let Some(id) = j.entries.iter().find(|e| matches!(&e.undo, Undo::Ui { restore: r } if r == restore)).map(|e| e.journal_id.clone()) else { return };
+    j.mark(&id, EntryStatus::Failed);
+    for a in actions.iter_mut().filter(|a| a.journal_id.as_deref() == Some(id.as_str())) {
+        (a.status, a.journal_id) = (if waiting { ActionStatus::Pending } else { ActionStatus::Failed }, None);
+        if waiting {
+            a.summary = waiting_line(restore);
+        }
+    }
+}
+
+/// "Waiting for your approval: \"Low data mode\"": a change macOS saves once the user approves it.
+pub fn waiting_line(restore: &Value) -> String {
+    let what = format!("\"{}\"", restore["label"].as_str().unwrap_or(""));
+    format!("Waiting for your approval: {what}")
+}
+
 /// What the report says `req` changed (answered `r`), and whether it can be undone; None: nothing changed. A privacy
-/// switch turned on for the user (`grant`) is theirs to switch off again in Settings.
+/// switch turned on for the user (`grant`) is theirs to switch off again in Settings. A change read back (`check`)
+/// counts only when asked to (`record`) and it shows what Autoheal set.
 pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
     if r["ok"] != true {
         return None;
     }
+    let state = |v: &Value| v.as_str().and_then(autoheal_a11y::outline::parse).map(|l| (l.on, l.value, l.selected));
+    if req["op"] == "check" && (req["record"] != true || state(&req["now"]).is_none() || state(&req["now"]) != state(&r["now"])) {
+        return None;
+    }
     match req["op"].as_str() {
         // `apply`: the change the user said yes to, made by the GUI's driver (`Session::confirmed_change`).
-        Some("act" | "apply") if r["change"] != "none" && r["app"].is_string() => {
+        Some("act" | "apply" | "check") if r["change"] != "none" && r["app"].is_string() => {
             let app = r["app"].as_str().unwrap_or("");
             let now = r["now"].as_str().unwrap_or("");
             let undo = r["undo"].is_object();
@@ -625,7 +763,7 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
             };
             Some((said, undo))
         }
-        Some("act" | "apply") if r["change"] != "none" => {
+        Some("act" | "apply" | "check") if r["change"] != "none" => {
             let now = r["now"].as_str().unwrap_or("");
             // The state in its own words, so the report says "on" in the user's language too (the 0.4.7 German chat
             // showed "\"Bluetooth\" on").
@@ -839,11 +977,60 @@ pub const INTENT: &str = concat!(
     r"|(откройте|нажмите|коснитесь|выберите|отметьте|снимите|включите|отключите|выключите|перейдите)\w*.{0,80}(вкладк|меню|кнопк|настройк|параметр|боков\w* панел|раздел|страниц|переключател|флажок|обновлени|уведомлени)",
 );
 
+/// The answer to `AUTH` or `UNDO_AUTH` (`offer`, with the changes to read back): the yes reads them afresh, no
+/// model. Each shows what Autoheal set: fixed, with the named setting's own line (`low_data_done`) or `SAVED`, and a
+/// change of this answer; one doesn't: `NOT_KEPT`; the prompt still up: asked again (`STILL_WAITING`). An undo (`offer.undo`, the run
+/// it undoes in `run`): `UNDONE` (that run's change marked undone) or `UNDO_NOT_KEPT`. The no: `AUTH_NO`, nothing read.
+pub fn auth_answer(s: &mut Session, m: &mut dyn crate::agent::Machine, yes: bool, offer: &Value, out: &mut crate::agent::Outcome, trace: &mut Vec<Value>) {
+    let undo = offer["undo"] == true;
+    if !yes {
+        (out.status, out.summary) = ("needs_user".into(), AUTH_NO.into());
+        trace.push(json!({"intent": "auth", "yes": false, "undo": undo}));
+        return;
+    }
+    s.changed = s.checks.iter().filter_map(|c| c["now"].as_str().map(String::from)).collect();
+    let r = if s.checks.is_empty() { ReadBack::Unread } else { s.verify(&mut |req| m.ui(req), !undo) };
+    trace.push(json!({"intent": "auth", "yes": true, "undo": undo, "read_back": format!("{r:?}"), "changed": s.changed}));
+    match r {
+        ReadBack::Auth => {
+            (out.status, out.summary) = ("needs_user".into(), STILL_WAITING.into());
+            out.needs_user = Some(json!({"kind": UI_OFFER, "prompt": STILL_WAITING, "offer": offer}));
+        }
+        ReadBack::Kept if undo => {
+            (out.status, out.summary) = ("fixed".into(), UNDONE.into());
+            undone(offer["run"].as_str().unwrap_or(""), &s.checks);
+        }
+        ReadBack::Kept => {
+            (out.status, out.summary) = ("fixed".into(), SAVED.into());
+            low_data_done(s, Some(offer), out);
+        }
+        ReadBack::NotKept => (out.status, out.summary) = ("failed".into(), if undo { UNDO_NOT_KEPT } else { NOT_KEPT }.into()),
+        ReadBack::Unread => (out.status, out.summary) = ("failed".into(), UNREAD.into()),
+    }
+}
+
+/// The run `run_id` whose change an approved undo put back: its journal entry and its report's action say undone, as
+/// the service's rollback leaves them (History, a second Undo).
+fn undone(run_id: &str, checks: &[Value]) {
+    let dir = autoheal_core::data_dir();
+    let Ok(mut j) = Journal::load(dir.join("journal"), run_id) else { return };
+    let ids: Vec<String> = j.entries.iter().filter(|e| matches!(&e.undo, Undo::Ui { restore } if checks.iter().any(|c| &c["restore"] == restore))).map(|e| e.journal_id.clone()).collect();
+    ids.iter().for_each(|id| j.mark(id, EntryStatus::RolledBack));
+    let reports = autoheal_core::reports_dir();
+    if let Ok(mut r) = autoheal_core::load_report(&reports, run_id) {
+        r.actions.iter_mut().filter(|a| a.journal_id.as_ref().is_some_and(|id| ids.contains(id))).for_each(|a| a.status = ActionStatus::RolledBack);
+        let _ = autoheal_core::save_report(&reports, &r);
+    }
+}
+
+/// The yes to `AUTH` when the change could not be read back.
+pub const UNREAD: &str = "Autoheal could not check the change, so please look at the setting yourself.";
+
 /// `named_setting`'s question for an iPhone hotspot's data (Low Data Mode): what it does, then the take-over question.
 pub const LOW_DATA_QUESTION: &str = "Low Data Mode makes the Mac use less hotspot data. May Autoheal take control for a moment to switch it on?";
 
 /// `named_setting`'s setting for `LOW_DATA_QUESTION`, for the model (the Mac shows the label in its own language).
-const LOW_DATA_SETTING: &str = "Low Data Mode, in the Details of the network the Mac is connected to: switch it on";
+pub const LOW_DATA_SETTING: &str = "Low Data Mode, in the Details of the network the Mac is connected to: switch it on";
 /// The answer once the yes to `LOW_DATA_QUESTION` switched it on: what it did and what waits (support.apple.com/102433:
 /// automatic updates and iCloud Photos pause), no numbers.
 pub const LOW_DATA_DONE: &str = "Low Data Mode is on for this hotspot, so updates and photo sync wait while the Mac is on it.";
@@ -860,6 +1047,66 @@ pub fn low_data_done(s: &Session, offer: Option<&Value>, out: &mut crate::agent:
     }
     (out.summary, out.steps_for_user, out.steps_reason) = (LOW_DATA_DONE.into(), vec![], None);
     true
+}
+
+/// `named_setting`'s Low Data Mode is already on (`Machine::low_data`, issue #37: the owner's Mac had it on for the
+/// hotspot): the answer's first line, never the offer to switch it on.
+pub const LOW_DATA_ALREADY: &str = "Low Data Mode is already on for this network.";
+/// What used the network, per process (read only, one sample; `data_users`), run by rule when Low Data Mode is
+/// already on: the model's shell would need the judge's yes for it (gate: refused 2 runs of 3).
+pub const NETTOP: &str = "nettop -P -L 1 -x -t external -J bytes_in,bytes_out";
+
+/// The fix model's task once `LOW_DATA_ALREADY` is the answer's first line: what else uses the data (`users`, from
+/// `NETTOP`, most first).
+pub fn low_data_hogs(users: &[String]) -> String {
+    let found = if users.is_empty() { "nettop, read just now, shows nothing big using data at the moment".to_string() } else { format!("nettop, read just now, shows the most data went to: {}", users.join(", ")) };
+    format!("low data mode already on: Low Data Mode is already on for the network this Mac uses (read from the system just now, nothing opened or changed). Autoheal starts the answer with that line itself: don't say it again, and never offer to switch Low Data Mode on. {found}. Name those in plain words with one short step each to pause or quit them while on the hotspot (no commands needed). Never quote byte counts.")
+}
+
+/// The apps that used the most data in `NETTOP`'s CSV (`name.pid,bytes_in,bytes_out,` after a header), most first, at
+/// most three, by the names people know; system services that only keep the Mac online are left out, and so is
+/// anything under 1 MB.
+pub fn data_users(csv: &str) -> Vec<String> {
+    fn known(p: &str) -> Option<&str> {
+        Some(match p {
+            "photolibraryd" | "cloudphotod" | "photoanalysisd" | "Photos" => "iCloud Photos",
+            "bird" | "cloudd" | "fileproviderd" => "iCloud Drive",
+            "softwareupdated" | "storedownloadd" | "appstoreagent" | "nsurlsessiond" => "background downloads and updates",
+            "backupd" => "Time Machine",
+            "mDNSResponder" | "kernel_task" | "WindowServer" => return None,
+            // Other services of macOS (all lower case, a daemon's trailing d): keeping the Mac online, not using data.
+            _ if p.starts_with("com.apple.") || (p.ends_with('d') && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')) => return None,
+            _ => p,
+        })
+    }
+    let mut by: Vec<(String, u64)> = vec![];
+    for l in csv.lines().skip(1) {
+        let f: Vec<&str> = l.split(',').collect();
+        // The process column (`name.pid`), wherever it is (a time column comes first without -J).
+        let pid = |x: &&str| x.rsplit_once('.').is_some_and(|(n, p)| !n.is_empty() && !n.contains(':') && !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()));
+        let Some(i) = f.iter().position(|x| pid(x)) else { continue };
+        let Some(name) = f[i].rsplit_once('.').map(|(n, _)| n.trim()).and_then(known) else { continue };
+        let n: u64 = f.iter().skip(i + 1).take(2).filter_map(|b| b.trim().parse::<u64>().ok()).sum();
+        match by.iter_mut().find(|(k, _)| k == name) {
+            Some(e) => e.1 += n,
+            None => by.push((name.to_string(), n)),
+        }
+    }
+    by.retain(|(_, n)| *n >= 1_000_000);
+    by.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    by.into_iter().take(3).map(|(k, _)| k).collect()
+}
+
+/// The answer when Low Data Mode was already on (`LOW_DATA_ALREADY` in the user's language, then the model's own
+/// answer about what else uses the data), unless the answer already says Low Data Mode is on.
+pub fn low_data_already(out: &mut crate::agent::Outcome) {
+    static SAID: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)(low data mode|modalità dati ridotti|datensparmodus|экономи\w* данных)[^.]{0,40}\b(already|già|bereits|schon|уже)\b").expect("valid")
+    });
+    if !SAID.is_match(&out.summary) {
+        let line = autoheal_core::i18n::tr(LOW_DATA_ALREADY, &out.language);
+        out.summary = format!("{line} {}", out.summary).trim_end().to_string();
+    }
 }
 
 /// A setting the user's words name unambiguously, with the page it is on (`app`, `page`) and its label in English
@@ -938,6 +1185,12 @@ mod tests {
             let mut out = fixed();
             assert!(!low_data_done(&ses(line), o.as_ref(), &mut out) && out.summary == "Saved you 2 GB.", "{line}");
         }
+        // Already on: what used the data, by the names people know, most first; macOS's own services left out.
+        let csv = ",bytes_in,bytes_out,\napsd.376,16811,4000000,\nphotolibraryd.612,48211,1903328112,\nDropbox.1203,402113871,98211,\nSafari.991,23113002,811201,\ncloudphotod.88,10,2000000,\nzen.26603,900,10,\n";
+        assert_eq!(data_users(csv), ["iCloud Photos", "Dropbox", "Safari"]);
+        assert_eq!(data_users("time,,bytes_in,bytes_out,\n17:20:01.512301,Dropbox.1203,402113871,98211,\n"), ["Dropbox"], "with a time column");
+        assert!(data_users("").is_empty() && data_users(",bytes_in,bytes_out,\nmDNSResponder.491,9000000,10,\nsharingd.649,9000000,1,\n").is_empty());
+        assert!(low_data_hogs(&[]).contains("nothing big") && low_data_hogs(&["Dropbox".into()]).contains("went to: Dropbox"));
         // Its question names the store; the yes opens it by name.
         let mut s = Session { said: "update my apps in the App Store".into(), ..Session::new(None) };
         let q = s.call(Os::MacOs, &json!({"op": "open", "app": "app", "page": "App Store"}), &mut |_: &Value| -> Result<Value, String> { panic!("nothing before the yes") });
@@ -1076,6 +1329,33 @@ mod tests {
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].undo, Undo::Ui { restore: undo });
         assert_eq!(e[0].status, EntryStatus::Applied);
+    }
+
+    /// A change macOS waits to save until the user approves its prompt is listed as waiting, with no Undo (its journal
+    /// entry never undone); one that did not stay is not a change at all. A read-back counts as a change only when
+    /// asked to and it shows what Autoheal set.
+    #[test]
+    fn a_change_waiting_for_approval_or_not_kept_is_no_made_change() {
+        let tr = autoheal_core::i18n::tr;
+        for waiting in [true, false] {
+            let mut j = Journal::new("r1", None);
+            let mut actions = vec![];
+            let undo = json!({"kind": "toggle", "word": "toggle", "label": "Low data mode", "on": false, "app": "system_settings", "page": "com.apple.wifi-settings-extension", "commit": "OK"});
+            record(&mut j, &mut actions, &json!({"op": "act", "ref": "c2", "action": "toggle"}), &json!({"ok": true, "now": "[c2] toggle \"Low data mode\" on", "change": "reversible", "undo": undo}));
+            mark(&mut j, &mut actions, &undo, waiting);
+            let a = &actions[0];
+            if waiting {
+                assert_eq!((a.status, a.summary.as_str(), a.journal_id.as_deref()), (ActionStatus::Pending, "Waiting for your approval: \"Low data mode\"", None));
+                assert_eq!(tr(&a.summary, "it"), "In attesa della tua approvazione: \"Low data mode\"");
+            } else {
+                assert_eq!((a.status, a.journal_id.as_deref()), (ActionStatus::Failed, None));
+            }
+            assert!(j.undoable().is_empty(), "never undone");
+        }
+        let check = |record: bool, now: &str| change(&json!({"op": "check", "now": "[c2] toggle \"Low data mode\" on", "record": record}), &json!({"ok": true, "now": now, "undo": {}}));
+        assert_eq!(check(true, "[c2] toggle \"Low data mode\" on").map(|c| c.0).as_deref(), Some("Switched on in Settings: \"Low data mode\""));
+        assert_eq!(check(true, "[c2] toggle \"Low data mode\" off"), None, "not what Autoheal set");
+        assert_eq!(check(false, "[c2] toggle \"Low data mode\" on"), None, "the answer's own read-back");
     }
 
     #[test]

@@ -482,7 +482,7 @@ export const en = {
     why: "So Autoheal can change settings for you. You can turn it off anytime.",
     steps: [
       "Click “Open Settings”.",
-      "Find Autoheal in the list. If it's missing, click {ui:add} + and choose Autoheal in Applications.",
+      "Find Autoheal in the list. If it's missing, click {ui:add} + and add Autoheal from the Applications folder.",
       "Turn its {ui:switch} switch on.",
       "Confirm with your password or Touch ID if asked.",
       "Come back here: Autoheal notices by itself.",
@@ -490,7 +490,7 @@ export const en = {
     oldSteps: [
       "Click “Open Settings”.",
       "Click the {ui:lock} lock at the bottom left and enter your password.",
-      "Find Autoheal in the list. If it's missing, click {ui:add} + and choose Autoheal in Applications.",
+      "Find Autoheal in the list. If it's missing, click {ui:add} + and add Autoheal from the Applications folder.",
       "Tick the {ui:checkbox} box next to Autoheal.",
       "Come back here: Autoheal notices by itself.",
     ],
@@ -499,7 +499,11 @@ export const en = {
     notNow: "Not now",
     checking: "Checking…",
     restartWhy: "Some macOS versions only apply this after Autoheal restarts.",
+    readd: "Still off? Select Autoheal in the list, remove it with −, then add it again with +.",
     restart: "Restart Autoheal",
+    outside: (path: string) => `This Autoheal runs from ${path}, not from Applications.`,
+    eject: (names: string) => `Eject the Autoheal disk images first: ${names}.`,
+    copies: (paths: string) => `Pick Autoheal in Applications, not ${paths}.`,
     mac: { settings: "System Settings", privacySecurity: "Privacy & Security", accessibility: "Accessibility", fullDiskAccess: "Full Disk Access", prefs: "System Preferences", securityPrivacy: "Security & Privacy", securityPrivacy12: "Security & Privacy",privacyTab: "Privacy" },
   },
 
@@ -530,7 +534,7 @@ export const en = {
     : state === "problem" ? en.healthFlagged(n, maybe)
     : "Autoheal: everything looks OK",
 
-  actionStatus: { applied: "", failed: " (didn't work)", rolled_back: " (undone)", skipped: " (skipped)" },
+  actionStatus: { applied: "", failed: " (didn't work)", rolled_back: " (undone)", skipped: " (skipped)", pending: "" },
 
   today: "Today",
   yesterday: "Yesterday",

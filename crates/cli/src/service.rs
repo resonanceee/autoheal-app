@@ -123,9 +123,15 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
     if method == "rollback" {
         // Settings the ui tool changed go back through the GUI first; the rules' rollback does the rest.
         *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = gui;
-        ui_rollback(p["run_id"].as_str().unwrap_or(""), &autoheal_core::data_dir().join("journal"), ui_bridge());
+        let run_id = p["run_id"].as_str().unwrap_or("");
+        let waiting = ui_rollback(run_id, &autoheal_core::data_dir().join("journal"), ui_bridge());
         *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        return rules::dispatch(method, p, progress);
+        let mut r = rules::dispatch(method, p, progress)?;
+        if let Some(n) = undo_auth(run_id, waiting) {
+            autoheal_core::ask_with(ui::UI_OFFER, ui::UNDO_AUTH, &n["offer"]);
+            (r["status"], r["summary"], r["needs_user"]) = (json!("needs_user"), json!(ui::UNDO_AUTH), n);
+        }
+        return Ok(r);
     }
     if method != "fix" {
         return rules::dispatch(method, p, progress);
@@ -523,6 +529,22 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
             let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
             return to_json(rep).map(|v| applied(v, &o));
         }
+        // "Approve it there, then may Autoheal check it?" (macOS's Touch ID or password prompt after a change or an
+        // Undo): the GUI reads the setting back, no model.
+        if let Some(k) = kept.as_ref().filter(|k| k["auth"] == true) {
+            let mut m = OsMachine::new(None)?;
+            m.progress = Some(progress);
+            m.ui = ui_bridge();
+            let mut o = agent::Outcome { category: category.into(), ..agent::Outcome::default() };
+            let mut trace = vec![];
+            ui::auth_answer(&mut ui::Session::after(Some(yes), Some(k)), &mut m, yes, k, &mut o, &mut trace);
+            o.trace = trace;
+            let rep = m.result(&o);
+            crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+            remember(&o);
+            let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+            return to_json(rep).map(|v| applied(v, &o));
+        }
         // "Turn on Signal for you?" (app_media_access's next step): the GUI does that one switch, no model.
         if let Some(g) = kept.as_ref().map(|k| k["grant"].clone()).filter(Value::is_object) {
             let mut m = OsMachine::new(None)?;
@@ -560,7 +582,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         };
         let mut m = OsMachine::new(None)?;
         m.progress = Some(progress);
-        m.ui = ui_bridge().filter(|_| provider.ui_tool());
+        m.ui = ui_bridge().filter(|_| provider.ui_tool() || provider.ui_fixed());
         if let Some(o) = agent::assist(&mut m, pr) {
             UI_AB.store(true, Ordering::SeqCst);
             let rep = m.result(&o);
@@ -697,7 +719,7 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
     }
     if let Ok(p) = OpenRouter::from_env() {
         *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Value::Null;
-        UI_GROUP.store(p.ui_tool(), Ordering::SeqCst);
+        UI_GROUP.store(p.ui_tool() || p.ui_fixed(), Ordering::SeqCst);
         return Ok(Box::new(p));
     }
     // Tests never register a device with the real proxy.
@@ -705,7 +727,7 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
     let h = Hosted::connect(&url).map_err(|_| -> Unavailable {
         ("assistant.unreachable", "Autoheal's assistant could not be reached.", "Ask Autoheal can't be reached right now. The checks and fixes in the list still work.".into(), STEPS)
     })?;
-    UI_GROUP.store(h.ui_tool(), Ordering::SeqCst);
+    UI_GROUP.store(h.ui_tool() || h.ui_fixed(), Ordering::SeqCst);
     *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = h.account();
     if h.update_required() {
         return Err(("assistant.update_required", "This version of Autoheal is too old for its assistant.", "Autoheal needs an update. Download the new version from autoheal.app.".into(), STEPS));
@@ -779,6 +801,8 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
     let bridge = ui_bridge();
     // A/B: the tool only for devices the proxy puts in the ui group, and only with a GUI that can operate apps.
     cfg.ui_tool = provider.ui_tool() && bridge.is_some();
+    // "fixed": the bridge only for Autoheal's own offers and their yes (`Config::ui_fixed`), never the model's own ui.
+    cfg.ui_fixed = provider.ui_fixed() && bridge.is_some();
     if let Some((yes, offer)) = ui {
         cfg.ui_granted = Some(yes);
         cfg.ui_offer = Some(offer).filter(|o| o.is_object());
@@ -789,10 +813,10 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
         m.findings = serde_json::from_value(r["findings"].clone()).unwrap_or_default();
     }
     m.progress = Some(progress);
-    m.ui = bridge.filter(|_| cfg.ui_tool);
-    UI_AB.store(cfg.ui_tool, Ordering::SeqCst);
+    m.ui = bridge.filter(|_| cfg.ui_offers());
+    UI_AB.store(cfg.ui_offers(), Ordering::SeqCst);
     let o = agent::run_from(provider, &mut m, &cfg, text, category, rules);
-    let models = json!({"intake": cfg.intake_model, "fix": cfg.fix_model, "non_english_fix": cfg.non_english_fix_model, "judge": cfg.judge_model, "ui_tool": cfg.ui_tool});
+    let models = json!({"intake": cfg.intake_model, "fix": cfg.fix_model, "non_english_fix": cfg.non_english_fix_model, "judge": cfg.judge_model, "ui_tool": cfg.ui_tool, "ui_fixed": cfg.ui_fixed});
     crate::telemetry::stash(&o.trace, models, o.cost);
     let cancelled = autoheal_core::cancelled();
     if cancelled {
@@ -816,7 +840,7 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
     let mut v = applied(to_json(rep)?, &o);
     v["language"] = json!(o.language);
     // `ui_tool` and `ui` go to Ask Autoheal telemetry with the answer, so fixed rates compare by A/B group.
-    v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped, "ui_tool": cfg.ui_tool, "ui": o.ui});
+    v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped, "ui_tool": cfg.ui_tool, "ui_fixed": cfg.ui_fixed, "ui": o.ui});
     Ok(v)
 }
 
@@ -830,25 +854,37 @@ fn ui_report(rep: &mut Report, u: &Value) {
 
 /// Undoes the run's `ui` changes, newest first, through the GUI (`bridge`), each checked by the GUI reading the
 /// setting again; one that went back is marked rolled back, so the rules' rollback leaves it and the report shows it
-/// undone. Without the GUI they stay, and that rollback says some changes could not be undone.
-fn ui_rollback(run_id: &str, dir: &std::path::Path, bridge: Option<ui::Bridge<'_>>) {
-    let Some(mut bridge) = bridge else { return };
-    let Ok(mut j) = autoheal_core::journal::Journal::load(dir.to_path_buf(), run_id) else { return };
+/// undone. Without the GUI they stay, and that rollback says some changes could not be undone. Returned: how to read
+/// back each one macOS waits to put back until the user approves its Touch ID or password prompt (`UNDO_AUTH`).
+fn ui_rollback(run_id: &str, dir: &std::path::Path, bridge: Option<ui::Bridge<'_>>) -> Vec<Value> {
+    let Some(mut bridge) = bridge else { return vec![] };
+    let Ok(mut j) = autoheal_core::journal::Journal::load(dir.to_path_buf(), run_id) else { return vec![] };
+    let mut waiting = vec![];
     for e in j.undoable() {
         let autoheal_core::journal::Undo::Ui { restore } = &e.undo else { continue };
-        if bridge(&json!({"op": "undo", "restore": restore})).is_ok_and(|r| r["ok"] == true) {
-            j.mark(&e.journal_id, autoheal_core::journal::EntryStatus::RolledBack);
+        match bridge(&json!({"op": "undo", "restore": restore})) {
+            Ok(r) if r["ok"] == true => j.mark(&e.journal_id, autoheal_core::journal::EntryStatus::RolledBack),
+            Ok(r) if r["error"] == "needs_auth" && r["check"].is_object() => waiting.push(r["check"].clone()),
+            _ => {}
         }
     }
+    waiting
+}
+
+/// The question an Undo ends with when macOS waits for the user's approval to put a change back (`ui_rollback`):
+/// the prompt is theirs, its yes reads the setting back (`ui::auth_answer`), and Autoheal stays behind it.
+fn undo_auth(run_id: &str, waiting: Vec<Value>) -> Option<Value> {
+    (!waiting.is_empty()).then(|| json!({"kind": ui::UI_OFFER, "prompt": ui::UNDO_AUTH, "offer": {"auth": true, "undo": true, "run": run_id, "check": waiting, "steps": 0, "secs": 0}}))
 }
 
 /// The GUI that asked for this run, when it can operate apps (`params.ui`): the agent's `ui` requests go to it on the
 /// run's own connection as `{"ui": …}` lines, and it answers each with one `{"ui_result": …}` line.
 static UI_CONN: Mutex<Option<Conn>> = Mutex::new(None);
-/// This device's ui A/B group as the last assistant run found it: an answer later in the conversation runs no model.
+/// This device's ui A/B group (or "fixed") as the last assistant run found it: an answer later in the conversation runs
+/// no model.
 static UI_AB: AtomicBool = AtomicBool::new(false);
-/// This device's ui A/B group as the proxy (or a local key's `AUTOHEAL_UI_TOOL`) last said, also while an invite code
-/// is missing: `status` asks for it every minute (`assistant`).
+/// This device's ui A/B group (or "fixed") as the proxy (or a local key's `AUTOHEAL_UI_TOOL`) last said, also while an
+/// invite code is missing: `status` asks for it every minute (`assistant`).
 static UI_GROUP: AtomicBool = AtomicBool::new(false);
 /// Opening a page waits for its window (seconds); an answer later than this means the window is gone.
 const UI_WAIT: Duration = Duration::from_secs(60);
@@ -1492,28 +1528,39 @@ mod tests {
 
     #[test]
     /// Undo puts the run's Settings changes back through the GUI and marks only those that went back; the others are
-    /// the rules' rollback's.
+    /// the rules' rollback's. One macOS puts back only once the user approves its prompt (Low Data Mode on macOS 26)
+    /// ends the Undo with that question, and its yes reads it back.
     fn ui_changes_roll_back_through_the_gui() {
         use autoheal_core::journal::{EntryStatus, Journal, Undo};
         let dir = std::env::temp_dir().join(format!("autoheal-ui-rollback-{}", std::process::id()));
         let restore = json!({"kind": "toggle", "word": "toggle", "label": "Tint", "on": true, "app": "system_settings", "page": "com.apple.Appearance-Settings.extension"});
         let mut j = Journal::new("run-ui", Some(dir.clone()));
-        for u in [Undo::Exec { cmds: vec![] }, Undo::Ui { restore: restore.clone() }, Undo::Ui { restore: json!({"kind": "toggle", "label": "Gone"}) }] {
+        let ldm = json!({"kind": "toggle", "word": "toggle", "label": "Low data mode", "on": false, "app": "system_settings", "page": "com.apple.wifi-settings-extension", "commit": "OK"});
+        for u in [Undo::Exec { cmds: vec![] }, Undo::Ui { restore: ldm.clone() }, Undo::Ui { restore: restore.clone() }, Undo::Ui { restore: json!({"kind": "toggle", "label": "Gone"}) }] {
             let id = j.record("x", u).unwrap();
             j.mark(&id, EntryStatus::Applied);
         }
         let mut sent = vec![];
         let bridge: ui::Bridge = Box::new(|req: &Value| {
             sent.push(req.clone());
-            Ok(if req["restore"]["label"] == "Tint" { json!({"ok": true}) } else { json!({"ok": false, "error": "not_found"}) })
+            Ok(match req["restore"]["label"].as_str() {
+                Some("Tint") => json!({"ok": true}),
+                Some("Low data mode") => json!({"ok": false, "error": "needs_auth", "check": {"restore": req["restore"], "now": "[c0] toggle \"Low data mode\" off"}}),
+                _ => json!({"ok": false, "error": "not_found"}),
+            })
         });
-        ui_rollback("run-ui", &dir, Some(bridge));
-        assert_eq!(sent.len(), 2);
+        let waiting = ui_rollback("run-ui", &dir, Some(bridge));
+        assert_eq!(sent.len(), 3);
         assert_eq!(sent[1], json!({"op": "undo", "restore": restore}));
         let back = Journal::load(dir.clone(), "run-ui").unwrap();
         let st: Vec<EntryStatus> = back.entries.iter().map(|e| e.status).collect();
-        assert_eq!(st, [EntryStatus::Applied, EntryStatus::RolledBack, EntryStatus::Applied]);
-        ui_rollback("run-ui", &dir, None); // no GUI: nothing happens
+        assert_eq!(st, [EntryStatus::Applied, EntryStatus::Applied, EntryStatus::RolledBack, EntryStatus::Applied]);
+        assert_eq!(waiting, [json!({"restore": ldm, "now": "[c0] toggle \"Low data mode\" off"})]);
+        let q = undo_auth("run-ui", waiting).unwrap();
+        assert_eq!((q["kind"].as_str(), q["prompt"].as_str()), (Some(ui::UI_OFFER), Some(ui::UNDO_AUTH)));
+        assert_eq!((&q["offer"]["auth"], &q["offer"]["undo"], &q["offer"]["run"]), (&json!(true), &json!(true), &json!("run-ui")));
+        assert!(undo_auth("run-ui", vec![]).is_none());
+        assert!(ui_rollback("run-ui", &dir, None).is_empty()); // no GUI: nothing happens
         let _ = std::fs::remove_dir_all(dir);
     }
 

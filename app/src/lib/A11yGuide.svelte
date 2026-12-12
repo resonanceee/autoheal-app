@@ -6,19 +6,23 @@
   import { onMount } from "svelte";
   import * as api from "./api";
   import { t } from "./strings.svelte";
-  import { final, initial, oldPrefs, POLL_MS, step, type A11yStatus, type GuideEvent } from "./a11yguide";
+  import { copyNotes, final, initial, oldPrefs, POLL_MS, step, type A11yStatus, type GuideEvent } from "./a11yguide";
   import { scene } from "./a11yscene";
   import Guide from "./Guide.svelte";
 
   /** `status`: the a11y_status that opened it (needed, not trusted). `ondone(true)`: the permission is there. */
   let { status, ondone }: { status: A11yStatus; ondone: (granted: boolean) => void } = $props();
   let g = $state(initial);
+  /** The latest poll: other Autoheal copies come and go (a disk image ejected). */
+  let now = $state<A11yStatus | null>(null);
+  const notes = $derived(copyNotes(now ?? status, t.a11y));
   const old = $derived(oldPrefs(status.macos_major));
   const mac = $derived(status.macos_major === 12 ? { ...t.a11y.mac, securityPrivacy: t.a11y.mac.securityPrivacy12 } : t.a11y.mac);
   const pic = $derived(scene(old, mac));
 
   function send(e: GuideEvent) {
     if (final(g)) return;
+    if (e.type === "status") now = e.status;
     g = step(g, e);
     if (final(g)) ondone(g.state === "granted");
   }
@@ -36,7 +40,7 @@
   why={t.a11y.why}
   steps={old ? t.a11y.oldSteps : t.a11y.steps}
   {pic}
-  status={g.state === "waiting_after_done" ? t.a11y.checking : g.state === "restart_offer" ? t.a11y.restartWhy : ""}
+  status={[...notes, g.state === "waiting_after_done" ? t.a11y.checking : g.state === "restart_offer" ? `${t.a11y.readd} ${t.a11y.restartWhy}` : ""].filter(Boolean).join(" ")}
   focus={g.state === "restart_offer"}
   onescape={() => send({ type: "not_now" })}
 >

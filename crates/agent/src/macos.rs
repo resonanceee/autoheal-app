@@ -326,6 +326,14 @@ impl Machine for MacMachine<'_> {
         self.ui.is_some()
     }
 
+    fn ui_mark(&mut self, restore: &Value, waiting: bool) {
+        crate::ui::mark(&mut self.journal, &mut self.actions, restore, waiting);
+    }
+
+    fn low_data(&mut self) -> Option<bool> {
+        autoheal_core::macos::net::low_data_mode()
+    }
+
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         self.say("Running Autoheal's standard checks");
         if category != "internet" {

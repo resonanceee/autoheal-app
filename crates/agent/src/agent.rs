@@ -51,6 +51,13 @@ pub trait Machine {
     fn ui_on(&self) -> bool {
         false
     }
+    /// A `ui` change of this run (its undo, `restore`) that macOS has not saved: waiting for the user's approval, or
+    /// not kept (`ui::mark`).
+    fn ui_mark(&mut self, _restore: &Value, _waiting: bool) {}
+    /// Low Data Mode on the network this computer uses now (read only): None when it can't tell.
+    fn low_data(&mut self) -> Option<bool> {
+        None
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +93,9 @@ pub struct Config {
     /// The fix model may operate settings apps (`ui`): the proxy's A/B flag is on for this device and the GUI asked
     /// with a bridge (`Machine::ui`).
     pub ui_tool: bool,
+    /// Rule-driven GUI actions only (the proxy's `UI_TOOL` "fixed", with a bridge): Autoheal's own offers (Bluetooth,
+    /// a named setting, a browser's look) and what their yes does; the model gets `ui` only for such a yes (`ui_model`).
+    pub ui_fixed: bool,
     /// The user's answer to `ui::QUESTION` this run continues from (None: not asked), and the app and page asked about.
     pub ui_granted: Option<bool>,
     pub ui_offer: Option<Value>,
@@ -113,6 +123,7 @@ impl Default for Config {
             still_broken: false,
             locale: autoheal_core::i18n::BASE,
             ui_tool: false,
+            ui_fixed: false,
             ui_granted: None,
             ui_offer: None,
         }
@@ -120,6 +131,17 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Autoheal's rules may offer to operate an app for the user (`ui_tool` or `ui_fixed`).
+    pub fn ui_offers(&self) -> bool {
+        self.ui_tool || self.ui_fixed
+    }
+
+    /// The fix model gets the `ui` tool: the A/B group, or with `ui_fixed` only to carry out the yes to a rule's own
+    /// offer (never the takeover of the model's steps).
+    pub fn ui_model(&self) -> bool {
+        self.ui_tool || (self.ui_fixed && self.ui_granted == Some(true) && self.ui_offer.as_ref().is_some_and(|o| o["takeover"] != true))
+    }
+
     /// The shell tier on a computer of `os`: the configured one, else 3 on Linux (most Linux problems are fixed from
     /// the command line and it has few typed fixes), 2 elsewhere.
     pub fn tier(&self, os: Os) -> u8 {
@@ -1893,6 +1915,14 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 run.trace.push(json!({"ui_answer": false, "steps": "the rules' own"}));
                 Ok(())
             }
+            // The answer to `ui::AUTH` (macOS asked for the user's Touch ID or password): the change read back, no model.
+            _ if cfg.ui_offer.as_ref().is_some_and(|o| o["auth"] == true) && m.ui_on() => {
+                if let Some(cat) = earlier.and_then(|c| c.category()) {
+                    out.category = cat.into();
+                }
+                crate::ui::auth_answer(&mut run.ui, m, cfg.ui_granted == Some(true), cfg.ui_offer.as_ref().expect("checked"), &mut out, &mut run.trace);
+                Ok(())
+            }
             // Yes to the one change a ui question named: the GUI makes exactly it from the recorded way there, no model.
             _ if cfg.ui_granted == Some(true) && m.ui_on() && run.ui.confirmed_change(m, cfg.ui_offer.as_ref(), &mut out, &mut run.trace) => {
                 if let Some(cat) = earlier.and_then(|c| c.category()) {
@@ -1909,9 +1939,21 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 run.trace.push(json!({"ui_answer": cfg.ui_granted, "offer": cfg.ui_offer}));
                 Ok(())
             }
+            // Low Data Mode already on for the hotspot `named_setting` would offer it for (read, nothing opened): one
+            // line says so (`ui::low_data_already`, after the model), and the model looks for what else uses the data;
+            // never the offer to switch it on (issue #37).
+            _ if category.is_none() && !cfg.intake_only && cfg.ui_offers() && m.ui_on() && crate::ui::named_setting(m.os(), text).is_some_and(|s| s["setting"] == crate::ui::LOW_DATA_SETTING) && m.low_data() == Some(true) => {
+                out.escalated = true;
+                out.category = "internet".into();
+                // What used the data, read by rule (a fixed read-only command, so no judge), only names kept.
+                let users = crate::ui::data_users(m.powershell(crate::ui::NETTOP, None)["output"].as_str().unwrap_or(""));
+                run.trace.push(json!({"tool": "run_shell", "script": crate::ui::NETTOP, "for": "data users", "found": users}));
+                run.trace.push(json!({"intent": "named setting", "setting": crate::ui::LOW_DATA_SETTING, "already_on": true, "escalate": crate::ui::low_data_hogs(&users)}));
+                Ok(())
+            }
             // A setting the words name unambiguously ("turn off the window tint"): the ui question for its page, by
             // rule (the ui tool's own first call), no model; the yes opens that page and changes it.
-            _ if category.is_none() && !cfg.intake_only && cfg.ui_tool && m.ui_on() && let Some(s) = crate::ui::named_setting(m.os(), text) => {
+            _ if category.is_none() && !cfg.intake_only && cfg.ui_offers() && m.ui_on() && let Some(s) = crate::ui::named_setting(m.os(), text) => {
                 let args = json!({"op": "open", "app": s["app"], "page": s["page"]});
                 let os = m.os();
                 // The words that named it name the app too (`ui::Session::said`).
@@ -1967,7 +2009,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 let t = web_answer(m, w, text, &mut out);
                 // Safari's website setting: Autoheal looks into it with the user's yes rather than steps (issue #24).
                 let page = if w["device"] == "mic" { "microphone" } else { "camera" };
-                if t["safari_steps"] == true && cfg.ui_tool && m.ui_on() && crate::ui::look_offer(&mut out, m.os(), "safari", page) {
+                if t["safari_steps"] == true && cfg.ui_offers() && m.ui_on() && crate::ui::look_offer(&mut out, m.os(), "safari", page) {
                     run.trace.push(json!({"offer": "ui", "app": "safari", "page": page}));
                 }
                 run.trace.push(json!({"follow_up": "web app", "answer": t}));
@@ -2002,7 +2044,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 // into with the user's yes rather than steps (issue #24).
                 let browser = c.applied().find_map(|a| (a["args"]["app"] == app.as_str()).then(|| a["args"]["browser"].as_str().and_then(crate::ui::browser_app)).flatten());
                 if let (Some(b), Some(host)) = (browser, web_sites(app).and_then(|s| s.first())) {
-                    if cfg.ui_tool && m.ui_on() && crate::ui::look_offer(&mut out, m.os(), b, &format!("site:{host}")) {
+                    if cfg.ui_offers() && m.ui_on() && crate::ui::look_offer(&mut out, m.os(), b, &format!("site:{host}")) {
                         run.trace.push(json!({"offer": "ui", "app": b, "site": host}));
                     }
                 }
@@ -2111,6 +2153,10 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
     }
     guard_updates(m, &mut out, &mut run.trace);
     ask_in_language(&mut out);
+    // Low Data Mode was already on: that line first, in the user's language (issue #37).
+    if run.trace.iter().any(|t| t["already_on"] == true) {
+        crate::ui::low_data_already(&mut out);
+    }
     healthy_tips(&mut out);
     scrub(&mut out);
     out.steps = run.steps;
@@ -2186,7 +2232,7 @@ fn bluetooth_rule(m: &mut dyn Machine, cfg: &Config, out: &mut Outcome, said: &s
     let kept_bt = out.needs_user.as_ref().is_some_and(|n| n["offer"]["bluetooth"].is_string());
     // "Fixed" over the Bluetooth checks' own "off" is the intake model's slip (gate b75669b, ru), unless ui changed it.
     let fixed = out.status == "fixed" && (out.rules["category"] != "bluetooth" || trace.iter().any(|t| t["tool"] == "ui"));
-    if m.os() != Os::MacOs || !cfg.ui_tool || !m.ui_on() || cfg.ui_granted.is_some() || cfg.intake_only || asked || fixed || (out.needs_user.is_some() && !generic_ui && !(again && kept_bt)) || OFF.is_match(text) {
+    if m.os() != Os::MacOs || !cfg.ui_offers() || !m.ui_on() || cfg.ui_granted.is_some() || cfg.intake_only || asked || fixed || (out.needs_user.is_some() && !generic_ui && !(again && kept_bt)) || OFF.is_match(text) {
         return;
     }
     // The internet checks found an iPhone's hotspot that needs Bluetooth (issue #27): the user asked about WiFi.
@@ -2222,7 +2268,7 @@ fn web_look(m: &mut dyn Machine, cfg: &Config, out: &mut Outcome, said: &str, ea
     // A guessed Allow, or the model's "what exactly is wrong?" through ask_user (meant for data loss only; gate
     // discord-web-problem-windows-ui): the look answers it.
     let busy = out.needs_user.as_ref().is_some_and(|n| n["kind"] != ALLOW_OFFER && n["kind"] != "confirm_data_loss");
-    if !cfg.ui_tool || !m.ui_on() || cfg.ui_granted.is_some() || cfg.intake_only || asked || busy || out.stopped.is_some() || out.status == "fixed" || !out.applied.is_empty() || trace.iter().any(|t| t["tool"] == "ui") {
+    if !cfg.ui_offers() || !m.ui_on() || cfg.ui_granted.is_some() || cfg.intake_only || asked || busy || out.stopped.is_some() || out.status == "fixed" || !out.applied.is_empty() || trace.iter().any(|t| t["tool"] == "ui") {
         return;
     }
     if crate::media::Device::named(said).is_some() || subjects(said).iter().any(|s| ["audio", "camera", "internet", "bluetooth"].contains(s)) {
@@ -2527,7 +2573,9 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
 /// `user`: the user's request (for the judge); `opening`: it after the conversation so far (`follow_up`).
 fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up: bool, out: &mut Outcome) -> Result<(), String> {
     let cfg = run.cfg.clone();
-    let mut tools = fix_tools(m, cfg.tier(m.os()), cfg.ui_tool && run.ui.granted != Some(false));
+    // Low Data Mode already on: the answer names what uses the data, nothing to operate (no takeover of its steps).
+    let low_data_on = run.trace.iter().any(|t| t["already_on"] == true);
+    let mut tools = fix_tools(m, cfg.tier(m.os()), cfg.ui_model() && run.ui.granted != Some(false) && !low_data_on);
     // The deeper look (a browser after the user's yes, or "still not working" with ui on): the typed site permission
     // tool already had its turn (gate chrome-meet-camera-windows@it: Haiku went back to it and gave steps); what the
     // page shows is changed with ui, asked first.
@@ -2760,6 +2808,22 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 "finish" => match final_answer(&args, rejects < 2, out, &can, Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace), takeover: may_take_over(&run.cfg, &can) }) {
                     Ok(cap) => {
                         order_done(run, out);
+                        // What the answer says changed is what the computer shows now: each change read back afresh
+                        // (owner's Mac 0.8.4 said "on" from an outline taken before macOS saved it, and it stayed off).
+                        let back = run.ui.verify(&mut |req| m.ui(req), false);
+                        run.trace.push(json!({"read_back": format!("{back:?}")}));
+                        run.ui.mark(m, back == crate::ui::ReadBack::Auth);
+                        match back {
+                            crate::ui::ReadBack::NotKept => {
+                                (out.status, out.summary, out.steps_for_user, out.steps_reason) = ("failed".into(), crate::ui::NOT_KEPT.into(), vec![], None);
+                            }
+                            crate::ui::ReadBack::Auth => {
+                                (out.status, out.summary, out.steps_for_user, out.steps_reason) = ("needs_user".into(), crate::ui::AUTH.into(), vec![], None);
+                                out.needs_user = Some(run.ui.auth_offer());
+                                return Ok(());
+                            }
+                            _ => {}
+                        }
                         if crate::ui::low_data_done(&run.ui, cfg.ui_offer.as_ref(), out) {
                             run.trace.push(json!({"intent": "low data mode on", "summary": "by rule"}));
                         }
@@ -2853,6 +2917,10 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                         args["app"] = json!(a);
                     }
                     if let Some(n) = r["needs_user"].as_object().filter(|n| n.get("kind").and_then(Value::as_str) == Some(crate::ui::UI_OFFER)) {
+                        // macOS asks for the user's approval: what was changed waits for it.
+                        if n.get("prompt").and_then(Value::as_str) == Some(crate::ui::AUTH) {
+                            run.ui.mark(m, true);
+                        }
                         out.status = "needs_user".into();
                         out.summary = n.get("prompt").and_then(Value::as_str).unwrap_or(crate::ui::QUESTION).into();
                         out.needs_user = Some(Value::Object(n.clone()));
@@ -7101,5 +7169,70 @@ mod tests {
         let ok = run(&none, &mut bt_mac(true), &Config { earlier: Some(c), ..ui.clone() }, "Jetzt geht es", None);
         assert_eq!((ok.status.as_str(), ok.summary.as_str()), ("fixed", "Good, it works now."), "{ok:?}");
         assert_eq!(convo::reply("Jetzt geht es"), Some(convo::Reply::Works));
+    }
+
+    /// Issue #37: the owner's Mac had Low Data Mode on for the hotspot already, and the rule still offered to switch it
+    /// on. Read first: on, the line saying so and the model looks for what else uses the data; off or unknown, the offer.
+    #[test]
+    fn low_data_mode_already_on_is_said_not_offered() {
+        let scenario = |low: Value| {
+            let s: crate::sim::Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "low_data": low,
+                "ps": [{"match": "^nettop ", "output": ",bytes_in,bytes_out,\nDropbox.1203,402113871,98211,\n"}],
+                "ui": {"system_settings com.apple.wifi-settings-extension": {"name": "Wi-Fi", "children": []}}})).unwrap();
+            let mut m = crate::sim::Sim::new(s, None);
+            m.ui_on = true;
+            m
+        };
+        let hogs = json!({"status": "needs_user", "summary": "Dropbox is syncing over the hotspot.", "steps_for_user": ["Quit Dropbox while you are on the hotspot."], "steps_reason": "user_choice"});
+        let script = || Script(RefCell::new(vec![call("finish", hogs.clone())]), RefCell::new(vec![]));
+        for cfg in [Config { ui_tool: true, ..Config::default() }, Config { ui_fixed: true, ..Config::default() }] {
+            let p = script();
+            let o = run(&p, &mut scenario(json!(true)), &cfg, "my Mac is eating my hotspot data on the train", None);
+            assert!(o.summary.starts_with(crate::ui::LOW_DATA_ALREADY) && o.summary.contains("Dropbox"), "{o:?}");
+            assert!(o.needs_user.is_none(), "never the offer: {o:?}");
+            assert!(!p.1.borrow()[0]["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "ui"), "nothing to operate");
+            assert!(p.1.borrow()[0].to_string().contains("went to: Dropbox"), "what used the data, read by rule, to the model");
+            // In the user's language.
+            let o = run(&script(), &mut scenario(json!(true)), &cfg, "il Mac mi sta mangiando i dati dell'hotspot", None);
+            assert!(o.summary.starts_with("La Modalità dati ridotti è già attiva"), "{o:?}");
+            for low in [json!(false), Value::Null] {
+                let p = script();
+                let o = run(&p, &mut scenario(low), &cfg, "my Mac is eating my hotspot data on the train", None);
+                assert_eq!(o.needs_user.as_ref().and_then(|n| n["prompt"].as_str()), Some(crate::ui::LOW_DATA_QUESTION), "{o:?}");
+                assert!(p.1.borrow().is_empty(), "no model");
+            }
+        }
+        let mut out = Outcome { summary: "La Modalità dati ridotti è già attiva. Dropbox sincronizza.".into(), ..Outcome::default() };
+        crate::ui::low_data_already(&mut out);
+        assert_eq!(out.summary, "La Modalità dati ridotti è già attiva. Dropbox sincronizza.", "said once");
+        // Low Data Mode named without "already" (gate: "not by Low Data Mode"): the line still comes first.
+        let mut out = Outcome { summary: "Your data goes to background syncing, not to Low Data Mode.".into(), ..Outcome::default() };
+        crate::ui::low_data_already(&mut out);
+        assert!(out.summary.starts_with(crate::ui::LOW_DATA_ALREADY), "{out:?}");
+    }
+
+    /// The proxy's `UI_TOOL` "fixed": the rules' own offers stay and their yes operates the app, but a run of the model
+    /// never gets `ui` on its own (no takeover of its steps either).
+    #[test]
+    fn ui_fixed_keeps_the_rules_offers_and_drops_the_models_ui() {
+        let fixed = Config { ui_fixed: true, ..Config::default() };
+        let text = "Discord beeps at every message, make it stop";
+        let tools = |cfg: &Config| {
+            let finish = call("finish", json!({"status": "needs_user", "root_cause": "user_request", "summary": "Autoheal can't change Discord's settings yet.", "steps_for_user": ["Open Discord, click User Settings, then Notifications.", "Switch off Message sounds."], "steps_reason": "no_tool"}));
+            let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "audio", "language": "en"})), call("escalate", json!({"category": "audio", "reason": "app setting"})), finish]), RefCell::new(vec![]));
+            let o = run(&p, &mut Fake::default(), cfg, text, None);
+            let names: Vec<String> = p.1.borrow().last().map(|b| b["tools"].as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect()).unwrap_or_default();
+            (names, o)
+        };
+        let (names, o) = tools(&fixed);
+        assert!(!names.is_empty() && !names.iter().any(|n| n == "ui"), "{names:?}");
+        assert!(o.needs_user.is_none() && o.steps_for_user.len() == 2, "no takeover offer, the steps: {o:?}");
+        let (names, _) = tools(&Config { ui_tool: true, ..Config::default() });
+        assert!(names.iter().any(|n| n == "ui"), "{names:?}");
+        // The yes to a rule's offer (a named setting): carried out with ui; the yes to a takeover never is.
+        let named = Config { ui_granted: Some(true), ui_offer: Some(json!({"app": "settings", "page": "colors", "setting": "Transparency effects"})), ..fixed.clone() };
+        assert!(named.ui_model() && named.ui_offers());
+        let takeover = Config { ui_granted: Some(true), ui_offer: Some(json!({"takeover": true, "steps": []})), ..fixed.clone() };
+        assert!(!takeover.ui_model() && !fixed.ui_model() && fixed.ui_offers() && !Config::default().ui_offers());
     }
 }

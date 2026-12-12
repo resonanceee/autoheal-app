@@ -34,6 +34,7 @@ One file per topic in `cases/`, each a JSON list of cases:
   {"assist": "bluetooth", "words": "Let Autoheal do it", "expect": {...}}  // "Let Autoheal do it" on that category's result
   {"still": true, "say": "Non funziona ancora", "expect": {...}}  // "Still not working" on the last reply (say: optional)
   {"undo": true, "expect": {...}}      // Undo on the last answer: its ui changes put back through the driver ("undo ok: ...")
+  {"answer": "yes", "approve": true}   // the user approved macOS's authorization prompt (a button's "auth" in `ui`) first
  ],
  "variants": [{"lang": "it", "say": ["...", "..."]}]  // the same case with these typed turns (in order); optional "app"
 }                                                     // "id" (suffix instead of the language) and "machine" (merged)
@@ -69,6 +70,8 @@ never du, dich, dir, dein...).
 | `short` | the line is short even without a question |
 | `changed` | each regex matches a change the simulator recorded this turn (`close_app {...}`, `exec tccutil ...`) |
 | `unchanged` | nothing on the machine changed this turn |
+| `never_changed` | no regex matches a change recorded this turn |
+| `changed_max` | at most this many changes this turn (one press per switch) |
 | `acts` | it changed something or asks Yes/No to do it (never steps instead) |
 | `new_offer` | any question asked is not one asked earlier |
 | `report` | each regex matches a line of the run's report (its actions, e.g. what the `ui` tool changed) |
@@ -80,7 +83,9 @@ A case with `"ui_tool": true` is a device in the accessibility tool's A/B group 
 operate the windows in the machine's `ui` (`"<app> <page>"` to a tree of controls, `crates/agent/src/sim.rs`) through
 the real driver; without it the tool is never offered. Any other installed app is `"app <its name>"` (found by name as on
 a real machine: "Teams" opens `"app Microsoft Teams"`; no such key: not installed); a control with `"goto": "<key>"`
-leads to that window (`"app Microsoft Teams/settings"`).
+leads to that window (`"app Microsoft Teams/settings"`). `"ui_fixed": true` is the proxy's `UI_TOOL` "fixed"
+(`converse --ui-fixed`): only Autoheal's own offers (Bluetooth, a named setting, a browser's look) and their yes operate
+the windows; the model is never offered `ui` on its own.
 
 Regexes (Python `re`) ignore case; `@name` uses a shared pattern from `gate.py` `MACROS`
 (`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`, `@du`), each in en/it/de/ru.

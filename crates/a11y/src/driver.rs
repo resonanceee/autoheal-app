@@ -58,6 +58,11 @@ pub struct Driver<P: Platform + ?Sized> {
     /// The button (OK, Done) that confirms the sheet a switch was just changed in (`commit`): pressing it is part of
     /// that change, and its undo presses it too.
     commit: Option<String>,
+    /// The switch (word, label) `commit` confirms.
+    committing: Option<(String, String)>,
+    /// Switches (word, label) whose sheet closed on its OK with no authorization prompt: macOS saved them, and
+    /// `read_back` reads them without opening their sheet again (owner's Mac, the takeover fix build: Details opened a second time).
+    saved: Vec<(String, String)>,
     /// Set when the user takes back control (mouse moved, Esc): every later request is refused.
     pub stop: Arc<AtomicBool>,
     /// Between two looks while waiting for a window or for it to settle.
@@ -97,6 +102,22 @@ fn already_set(c: &Value, shown: &Shown) -> bool {
     }
 }
 
+/// macOS asks for the user's Touch ID or password (`allow::auth_prompt`, or the platform sees its prompt window).
+pub fn needs_auth() -> Fail {
+    Fail::new("needs_auth", "macOS is asking for the user's Touch ID or password to allow this: Autoheal never reads or operates that prompt. It stays open for the user.")
+}
+
+/// How the setting an undo puts back (`u`) reads once it is back: `{"restore": u, "now": its line}` for `check`.
+pub fn undo_check(u: &Value) -> Value {
+    let (word, label) = (u["word"].as_str().unwrap_or(""), u["label"].as_str().unwrap_or(""));
+    let now = match u["kind"].as_str() {
+        Some("toggle") => format!("[c0] {word} \"{label}\" {}", if u["on"] == true { "on" } else { "off" }),
+        Some("choose") | Some("value") => format!("[x0] {word} \"{label}\" = \"{}\"", u["value"].as_str().unwrap_or("")),
+        _ => format!("[i0] {word} \"{label}\" selected"),
+    };
+    json!({"restore": u, "now": now})
+}
+
 fn fail(f: Fail) -> Value {
     json!({"ok": false, "error": f.code, "message": f.message})
 }
@@ -124,6 +145,8 @@ impl<P: Platform + ?Sized> Driver<P> {
             path: vec![],
             deleting: false,
             commit: None,
+            committing: None,
+            saved: vec![],
             stop: Arc::new(AtomicBool::new(false)),
             poll: Duration::from_millis(200),
             open_timeout: Duration::from_secs(10),
@@ -154,7 +177,11 @@ impl<P: Platform + ?Sized> Driver<P> {
                 req["confirmed"] == true,
             ),
             // Undo of an earlier run's change (the service's rollback): never from the model.
-            "undo" => self.undo(&req["restore"]),
+            // macOS asks for the user's approval to put it back (Low Data Mode on macOS 26): the prompt stays theirs,
+            // and `check` says how to read the setting back once they have approved.
+            "undo" => self.undo(&req["restore"]).or_else(|f| if f.code == "needs_auth" { Ok(json!({"ok": false, "error": f.code, "message": f.message, "check": undo_check(&req["restore"])})) } else { Err(f) }),
+            // A change of this task read afresh for the answer (`read_back`): never from the model.
+            "check" => self.read_back(&req["restore"], req["now"].as_str().unwrap_or("")),
             // The user's yes to one browser change Autoheal asked about (`needs_confirm`): never from the model.
             "apply" => self.apply(req["app"].as_str().unwrap_or(""), req["page"].as_str(), &req["path"], &req["confirm"]),
             // The user's yes to "Turn on Signal for you?" (app_media_access): never from the model.
@@ -176,6 +203,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         loop {
             let got = self.p.snapshot(app);
             match got {
+                Ok(tree) if allow::auth_prompt(&tree) => return Err(needs_auth()),
                 Ok(tree) => {
                     let mut private = self.private.clone();
                     let tree = if app.browser() || app == App::Other { outline::web(tree, &mut private) } else { tree };
@@ -305,6 +333,16 @@ impl<P: Platform + ?Sized> Driver<P> {
                 )
             })?;
         let other = self.other();
+        // The button that opened the sheet still open (macOS keeps the window under a sheet in its tree: Wi-Fi's
+        // Details… next to the sheet's OK): never pressed again, the sheet is read where it is.
+        if act == Act::Invoke
+            && shown.role == Role::Button
+            && let Some(l) = outline::parse(&shown.line)
+            && self.path.last().is_some_and(|s| s["word"] == l.word.as_str() && s["label"] == l.label.as_str())
+            && self.sheet_open()
+        {
+            return Ok(json!({"ok": true, "change": "none", "changes": "no change", "now": shown.line, "message": format!("{r} opened the sheet that is open now: its settings are in this outline already. Don't press it again; read (op read) if needed.")}));
+        }
         // Another app's text fields are hidden like a web page's: only a search box takes words.
         if other && act == Act::SetValue && shown.role == Role::TextField && !outline::parse(&shown.line).is_some_and(|l| allow::search_field(&l.label)) {
             return Err(Fail::new("no_typing", "Autoheal types only into an app's search box: messages, documents, names and passwords are the user's."));
@@ -393,6 +431,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         let folded = !self.confirms()
             && shown.role == Role::Button
             && self.commit.take().is_some_and(|c| outline::parse(&shown.line).is_some_and(|l| l.label == c));
+        let committing = self.committing.take().filter(|_| folded);
         if folded {
             (change, undo) = ("none", Value::Null);
         }
@@ -403,12 +442,40 @@ impl<P: Platform + ?Sized> Driver<P> {
                 u.insert("path".into(), json!(self.path));
             }
         }
+        // A prompt that came up since the last look (macOS's authorization sheet over the window): nothing is pressed
+        // under it.
+        match self.p.snapshot(app) {
+            Ok(t) if allow::auth_prompt(&t) => return Err(needs_auth()),
+            Err(f) if f.code == "needs_auth" => return Err(f),
+            _ => {}
+        }
         self.p.act(&key, act, value)?;
         if !app.browser() && confirmed && choice.as_ref().is_some_and(|c| c["kind"] == "click") {
             self.deleting = true;
         }
-        let (tree, o) = self.look(app, self.settle_timeout)?;
+        let (mut tree, mut o) = self.look(app, self.settle_timeout)?;
+        // A switch can show its new state only a moment after the press (macOS 26's Wi-Fi Details read the old one for
+        // two looks: the owner's Mac 0.8.4 pressed Low Data Mode again and reported the reverse): read until it shows
+        // the other state, else say so, never the old state as the result.
+        if let Some(was) = (act == Act::Toggle).then(|| outline::parse(&shown.line).and_then(|l| l.on)).flatten() {
+            let state = |o: &Outline| o.shown.get(r).and_then(|s| outline::parse(&s.line)).and_then(|l| l.on);
+            let end = Instant::now() + self.open_timeout;
+            while state(&o) == Some(was) && Instant::now() < end {
+                std::thread::sleep(self.poll);
+                (tree, o) = self.look(app, self.settle_timeout)?;
+            }
+            if state(&o) == Some(was) {
+                Self::allowed(self.target.as_ref(), &tree)?;
+                let now = o.shown.get(r).map(|s| s.line.clone());
+                (self.last, self.tree) = (Some(o), Some(tree));
+                return Ok(json!({"ok": false, "error": "not_verified", "now": now, "message": format!("{r} still shows its state from before the press: read again (op read) before anything else, and don't press it again in this task.")}));
+            }
+        }
         Self::allowed(self.target.as_ref(), &tree)?;
+        // The sheet closed on its OK and no prompt came up (`look` fails with one): macOS saved the switch.
+        if let Some(c) = committing.filter(|_| !o.text.lines().filter_map(outline::parse).any(|l| l.word == "button" && COMMIT.is_match(&l.label))) {
+            self.saved.push(c);
+        }
         let prev = self
             .last
             .as_ref()
@@ -440,6 +507,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         {
             undo["commit"] = json!(c.label);
             self.commit = Some(c.label);
+            self.committing = outline::parse(&now).map(|l| (l.word, l.label));
         }
         self.last = Some(o);
         self.tree = Some(tree);
@@ -455,6 +523,11 @@ impl<P: Platform + ?Sized> Driver<P> {
             out["app"] = json!(t.label());
         }
         Ok(out)
+    }
+
+    /// The last outline shows a sheet's OK or Done (`COMMIT`).
+    fn sheet_open(&self) -> bool {
+        self.last.as_ref().is_some_and(|o| o.text.lines().filter_map(outline::parse).any(|l| l.word == "button" && COMMIT.is_match(&l.label)))
     }
 
     /// Every change asks the user first here (`Target::confirms`): a browser, Internet Accounts.
@@ -837,9 +910,10 @@ impl<P: Platform + ?Sized> Driver<P> {
         Ok(done)
     }
 
-    /// Puts one control back as `u` (from an act's `undo`) says: opens its page again, finds it by role and label,
-    /// acts only when its state differs, and reads the window again to check.
-    fn undo(&mut self, u: &Value) -> Result<Value, Fail> {
+    /// Opens the page of `u` (an act's `undo`) again and goes the steps that led to its setting; a step not shown
+    /// (already there) is skipped, and none is taken when the setting shows already (its sheet still open: never
+    /// opened a second time). The bool: it did show already.
+    fn reach(&mut self, u: &Value) -> Result<(Target, bool), Fail> {
         let t = allow::target(self.os, u["app"].as_str().unwrap_or(""), u["page"].as_str())
             .map_err(|e| Fail::new("not_allowed", e))?;
         let (tree, o) = if t.app.browser() {
@@ -854,15 +928,66 @@ impl<P: Platform + ?Sized> Driver<P> {
         self.target = Some(t.clone());
         self.last = Some(o);
         self.tree = Some(tree);
-        (self.path, self.commit) = (vec![], None);
-        // Back along the steps that led to the setting; a step not shown (already there) is skipped.
+        (self.path, self.commit, self.committing) = (vec![], None, None);
+        let (word, label) = (u["word"].as_str().unwrap_or(""), u["label"].as_str().unwrap_or(""));
+        let there = |d: &Self| d.last.as_ref().is_some_and(|o| o.text.lines().filter_map(outline::parse).any(|l| l.word == word && l.label == label));
+        if there(self) && u["path"].as_array().is_some_and(|p| !p.is_empty()) {
+            return Ok((t, true));
+        }
         for s in u["path"].as_array().into_iter().flatten() {
             let (w, l, a) = (s["word"].as_str().unwrap_or(""), s["label"].as_str().unwrap_or(""), s["action"].as_str().unwrap_or(""));
             let hit = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|x| x.word == w && x.label == l));
-            if let Some(h) = hit {
-                let _ = self.act(&h.r, a, None, true);
+            if let Some(h) = hit
+                && let Err(f) = self.act(&h.r, a, None, true)
+                && f.code == "needs_auth"
+            {
+                return Err(f);
             }
         }
+        Ok((t, false))
+    }
+
+    /// The setting a change left (`now`, the act's line after it) as the computer shows it now, read afresh (`u`, the
+    /// act's `undo`: its page opened again, the steps to it gone, nothing else pressed); a sheet those steps opened is
+    /// closed again with its Cancel. What the answer's last line may say, never an outline from before the change was
+    /// saved (the owner's Mac 0.8.4 said "on" while macOS still waited for the password and then kept it off).
+    fn read_back(&mut self, u: &Value, now: &str) -> Result<Value, Fail> {
+        static CANCEL: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(cancel|annulla|abbrechen|отменить|отмена)$").expect("valid"));
+        if self.commit.is_some() {
+            return Err(Fail::new("not_saved", "The change waits for its sheet's OK: it is not saved."));
+        }
+        let want = outline::parse(now).ok_or_else(|| Fail::new("bad_request", "now is an outline line."))?;
+        // Its sheet closed on its OK with no prompt in this task: saved. Only a prompt that came up since is looked
+        // for; the sheet is not opened again.
+        if let Some(app) = self.app.filter(|_| self.saved.contains(&(want.word.clone(), want.label.clone()))) {
+            return match self.p.snapshot(app) {
+                Ok(t) if allow::auth_prompt(&t) => Err(needs_auth()),
+                Err(f) if f.code == "needs_auth" => Err(f),
+                _ => Ok(json!({"ok": true, "now": now, "undo": u})),
+            };
+        }
+        let (_, open) = self.reach(u)?;
+        let found = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| l.word == want.word && l.label == want.label));
+        let line = found.as_ref().and_then(|l| self.last.as_ref()?.shown.get(&l.r)).map(|s| s.line.clone());
+        if u["commit"].is_string()
+            && let Some(c) = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| l.word == "button" && CANCEL.is_match(&l.label)))
+        {
+            self.act(&c.r, "invoke", None, true)?;
+            // Its sheet was still open (the prompt cancelled leaves it so): its OK never went through, so nothing was
+            // saved, and Cancel put it back as it was.
+            if open {
+                return Err(Fail::new("not_saved", "The change's sheet was still open: its OK never went through, nothing was saved."));
+            }
+        }
+        let line = line.ok_or_else(|| Fail::new("not_found", "That setting is not on its page any more."))?;
+        Ok(json!({"ok": true, "now": line, "undo": u}))
+    }
+
+    /// Puts one control back as `u` (from an act's `undo`) says: opens its page again, finds it by role and label,
+    /// acts only when its state differs, and reads the window again to check.
+    fn undo(&mut self, u: &Value) -> Result<Value, Fail> {
+        let (t, _) = self.reach(u)?;
         if u["kind"] == "choose" {
             self.choose(u["label"].as_str().unwrap_or(""), u["value"].as_str().unwrap_or(""))?;
             return Ok(json!({"ok": true, "now": format!("list box \"{}\" = \"{}\"", u["label"].as_str().unwrap_or(""), u["value"].as_str().unwrap_or(""))}));
@@ -871,6 +996,8 @@ impl<P: Platform + ?Sized> Driver<P> {
             u["word"].as_str().unwrap_or(""),
             u["label"].as_str().unwrap_or(""),
         );
+        // Changed again: what its sheet's OK saved before no longer stands.
+        self.saved.retain(|s| (s.0.as_str(), s.1.as_str()) != (word, label));
         let find = |d: &Self| {
             d.last.as_ref().and_then(|o| {
                 o.text
@@ -930,6 +1057,10 @@ mod tests {
         launched: Vec<Target>,
         acted: Vec<(String, Act, Option<String>)>,
         page: &'static str,
+        /// Snapshots after a press until the switch shows it.
+        press_lag: u32,
+        /// macOS's authorization prompt is over the window.
+        auth: bool,
     }
 
     impl Platform for Mock {
@@ -976,13 +1107,13 @@ mod tests {
                 key: "w".into(),
                 role: Role::Window,
                 name: "Settings".into(),
-                children: vec![nav, toggle, pw],
+                children: [vec![nav, toggle, pw], self.auth.then(|| Node { key: "k-a".into(), role: Role::Text, name: "Network is trying to unlock System Settings.".into(), ..Node::default() }).into_iter().collect()].concat(),
                 ..Node::default()
             })
         }
         fn act(&mut self, key: &str, act: Act, value: Option<&str>) -> Result<(), Fail> {
             self.acted.push((key.into(), act, value.map(String::from)));
-            self.lag = 2;
+            self.lag = self.press_lag;
             Ok(())
         }
         fn pointer(&self) -> Option<(f64, f64)> {
@@ -1001,11 +1132,39 @@ mod tests {
                 launched: vec![],
                 acted: vec![],
                 page,
+                press_lag: 2,
+                auth: false,
             }),
             "windows",
         );
         d.poll = Duration::ZERO;
         d
+    }
+
+    /// macOS 26 (owner's Mac 0.8.4): a switch read its old state for two looks after the press, and the sheet's OK
+    /// brought up the authorization prompt. The act reads until the switch shows its new state (one that never does is
+    /// not reported changed); with the prompt up nothing is read, pressed or read back.
+    #[test]
+    fn a_late_switch_is_read_until_it_flips_and_an_auth_prompt_is_never_touched() {
+        let mut d = driver("Personalization");
+        d.p.press_lag = 4;
+        d.handle(&json!({"op": "open", "app": "settings", "page": "colors"}));
+        let a = d.handle(&json!({"op": "act", "ref": "c1", "action": "toggle"}));
+        assert_eq!((a["ok"].as_bool(), a["now"].as_str()), (Some(true), Some("[c1] toggle \"Transparency effects\" off")), "{a}");
+        (d.p.press_lag, d.open_timeout) = (u32::MAX, Duration::from_millis(30));
+        let b = d.handle(&json!({"op": "act", "ref": "c1", "action": "toggle"}));
+        assert_eq!((b["ok"].as_bool(), b["error"].as_str(), b["now"].as_str()), (Some(false), Some("not_verified"), Some("[c1] toggle \"Transparency effects\" off")), "{b}");
+        d.p.auth = true;
+        let acted = d.p.acted.len();
+        assert_eq!(d.handle(&json!({"op": "read", "full": true}))["error"], "needs_auth");
+        assert_eq!(d.handle(&json!({"op": "act", "ref": "c1", "action": "toggle"}))["error"], "needs_auth");
+        let undo = json!({"kind": "toggle", "word": "toggle", "label": "Transparency effects", "on": true, "app": "settings", "page": "colors"});
+        assert_eq!(d.handle(&json!({"op": "check", "restore": undo, "now": "[c1] toggle \"Transparency effects\" off"}))["error"], "needs_auth");
+        assert_eq!(d.p.acted.len(), acted, "nothing pressed under the prompt");
+        // Gone (approved): the setting read afresh.
+        d.p.auth = false;
+        let c = d.handle(&json!({"op": "check", "restore": undo, "now": "[c1] toggle \"Transparency effects\" off"}));
+        assert_eq!((c["ok"].as_bool(), c["now"].as_str()), (Some(true), Some("[c1] toggle \"Transparency effects\" off")), "{c}");
     }
 
     #[test]

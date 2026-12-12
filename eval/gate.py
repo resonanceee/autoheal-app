@@ -240,6 +240,10 @@ def grade_turn(case, i, t, history):
         g["short"] = len(t.get("summary") or "") <= short_line(case)
     if "changed" in e:
         g["changed"] = all(any(re.search(p, a, re.I) for a in t.get("changed") or []) for p in listify(e["changed"]))
+    if "never_changed" in e:
+        g["never_changed"] = not any(re.search(p, a, re.I) for p in listify(e["never_changed"]) for a in t.get("changed") or [])
+    if "changed_max" in e:
+        g["changed_max"] = len([a for a in t.get("changed") or [] if not a.startswith("exec ")]) <= e["changed_max"]
     if e.get("unchanged"):
         g["unchanged"] = not any(not a.startswith("exec ") or re.match(CHANGE_EXEC, a) for a in t.get("changed") or [])
     if e.get("acts"):
@@ -273,11 +277,13 @@ def play(case, k, run_dir):
     d = os.path.join(run_dir, f"{case['id'].replace('@', '_')}-{k}")
     os.makedirs(os.path.join(d, "data"), exist_ok=True)
     json.dump(dict(case["sim"], now=case["sim"].get("now") or world_date(case["sim"].get("world", ""))), open(os.path.join(d, "sim.json"), "w"))
-    json.dump([{x: t[x] for x in ("say", "answer", "assist", "words", "still", "undo") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
+    json.dump([{x: t[x] for x in ("say", "answer", "assist", "words", "still", "undo", "approve") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
     env = dict(os.environ, AUTOHEAL_DATA=os.path.join(d, "data"))  # pending questions etc. never touch the real data folder
     cmd = [BIN, "converse", "--sim", os.path.join(d, "sim.json"), "--turns", os.path.join(d, "turns.json"), "--locale", case["app"]]
     if case.get("ui_tool"):
         cmd += ["--ui-tool"]
+    if case.get("ui_fixed"):
+        cmd += ["--ui-fixed"]
     if case.get("shell", True) and ARGS.shell:
         cmd += ["--sim-shell", ARGS.shell]
     t0 = time.time()

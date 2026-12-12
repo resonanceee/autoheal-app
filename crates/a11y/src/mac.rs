@@ -187,6 +187,39 @@ fn inner_text(e: &AXUIElement, depth: usize) -> String {
     String::new()
 }
 
+/// macOS's own authorization prompt has a window on screen: SecurityAgent's (an administrator's name and password)
+/// or LocalAuthentication's (Touch ID or the password: coreautha, its UI services). Its owner's name is readable
+/// without Screen Recording, and says it whatever the prompt's words.
+fn auth_window() -> bool {
+    use std::ffi::c_void;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        static kCGWindowOwnerName: *const c_void;
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *const c_void;
+    }
+    unsafe extern "C" {
+        fn CFArrayGetCount(a: *const c_void) -> isize;
+        fn CFArrayGetValueAtIndex(a: *const c_void, i: isize) -> *const c_void;
+        fn CFDictionaryGetValue(d: *const c_void, k: *const c_void) -> *const c_void;
+        fn CFRelease(cf: *const c_void);
+    }
+    const ON_SCREEN_ONLY: u32 = 1;
+    const NO_DESKTOP: u32 = 1 << 4;
+    // SAFETY: a Copy result is ours to release; its values (dictionaries, the owner's CFString) live while it does.
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | NO_DESKTOP, 0);
+        if list.is_null() {
+            return false;
+        }
+        let found = (0..CFArrayGetCount(list)).any(|i| {
+            let owner = CFDictionaryGetValue(CFArrayGetValueAtIndex(list, i), kCGWindowOwnerName) as *const CFString;
+            owner.as_ref().is_some_and(|o| matches!(o.to_string().as_str(), "SecurityAgent" | "coreautha" | "LocalAuthenticationUIService" | "LocalAuthenticationRemoteService"))
+        });
+        CFRelease(list);
+        found
+    }
+}
+
 fn ax_fail(err: AXError, what: &str) -> Fail {
     match err {
         AXError::InvalidUIElement => Fail::new("stale_ref", "That element is gone: read again."),
@@ -282,6 +315,9 @@ impl Ax {
         // A web page's conversation and list roles show in the subrole or role (AXApplicationLog, AXMenu): those first.
         let hint = if sub.starts_with("AXApplication") || sub.starts_with("AXDocument") {
             sub.clone()
+        } else if role_s == "AXSheet" || matches!(sub.as_str(), "AXDialog" | "AXSystemDialog") {
+            // A sheet or dialog over the window: what `allow::auth_prompt` looks in.
+            if role_s == "AXSheet" { role_s.clone() } else { sub.clone() }
         } else if matches!(role_s.as_str(), "AXMenu" | "AXList" | "AXListBox") {
             role_s.clone()
         } else {
@@ -487,6 +523,9 @@ impl Platform for Ax {
                 "not_supported",
                 "This app is not operated on a Mac.",
             ));
+        }
+        if auth_window() {
+            return Err(crate::driver::needs_auth());
         }
         let id = match (app, &self.other) {
             (App::Other, Some(id)) => id.as_str(),
