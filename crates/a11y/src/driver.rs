@@ -20,6 +20,11 @@
 //! `{"ok":false,"error":"needs_confirm","confirm":{…}}` without doing it, until the request carries `"confirmed":true`,
 //! which only the agent sets after the user's yes to that change. Moving between pages is no change; those steps are
 //! kept (`path`) so an undo finds its way back to the setting.
+//!
+//! Any other app (`App::Other`) is read like a web page (`outline::web`), its window title left out of the outline;
+//! a control that buys or pays is never pressed (`denied`), one that sends, deletes, signs in or out, installs and the
+//! like answers `needs_confirm` until confirmed (`other_check`), anything else (moving between pages, its own
+//! switches and choices) is done after the task's one yes; nothing is typed but into a search box (`no_typing`).
 
 use crate::allow::{self, App, Target};
 use crate::outline::{self, Limits, Line, Outline, Refs, Shown};
@@ -50,6 +55,9 @@ pub struct Driver<P: Platform + ?Sized> {
     /// Internet Accounts: the user said yes to Delete Account and it was pressed, so the button of macOS's own "are
     /// you sure" after it is that same change, not asked again.
     deleting: bool,
+    /// The button (OK, Done) that confirms the sheet a switch was just changed in (`commit`): pressing it is part of
+    /// that change, and its undo presses it too.
+    commit: Option<String>,
     /// Set when the user takes back control (mouse moved, Esc): every later request is refused.
     pub stop: Arc<AtomicBool>,
     /// Between two looks while waiting for a window or for it to settle.
@@ -57,6 +65,10 @@ pub struct Driver<P: Platform + ?Sized> {
     pub open_timeout: Duration,
     pub settle_timeout: Duration,
 }
+
+/// The button that confirms a sheet (`Driver::commit`), in the languages Autoheal has texts for.
+static COMMIT: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(ok|done|fine|fatto|fertig|готово)$").expect("valid"));
 
 /// Containers whose items are choices (a list box's or a menu's): picking one is a change.
 static POPUP: std::sync::LazyLock<regex::Regex> =
@@ -111,6 +123,7 @@ impl<P: Platform + ?Sized> Driver<P> {
             tree: None,
             path: vec![],
             deleting: false,
+            commit: None,
             stop: Arc::new(AtomicBool::new(false)),
             poll: Duration::from_millis(200),
             open_timeout: Duration::from_secs(10),
@@ -165,8 +178,13 @@ impl<P: Platform + ?Sized> Driver<P> {
             match got {
                 Ok(tree) => {
                     let mut private = self.private.clone();
-                    let tree = if app.browser() { outline::web(tree, &mut private) } else { tree };
-                    let o = outline::build(&tree, &mut self.refs, Limits::default(), &private);
+                    let tree = if app.browser() || app == App::Other { outline::web(tree, &mut private) } else { tree };
+                    // Another app's window title may name a document or a conversation: checked, never shown.
+                    let o = if app == App::Other {
+                        outline::build(&Node { name: String::new(), ..tree.clone() }, &mut self.refs, Limits::default(), &private)
+                    } else {
+                        outline::build(&tree, &mut self.refs, Limits::default(), &private)
+                    };
                     let stable = prev.as_deref() == Some(o.text.as_str());
                     if stable || Instant::now() >= end {
                         return Ok((tree, o));
@@ -193,6 +211,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         selected(tree, &mut sel);
         let sel: Vec<&str> = sel.iter().map(String::as_str).collect();
         let ok = match t.filter(|t| t.app.browser()) {
+            _ if t.is_some_and(|t| t.app == App::Other) => allow::other_page_allowed(&tree.name, &sel),
             Some(t) => {
                 let here = match (&tree.url, allow::site_host(&t.page)) {
                     (Some(u), _) => allow::on_target(u, t),
@@ -229,6 +248,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         }
         self.p.launch(t)?;
         self.path.clear();
+        self.commit = None;
         // A browser shows the page it had until the new one loads: read until it is the one opened.
         let end = Instant::now() + self.open_timeout;
         loop {
@@ -284,6 +304,11 @@ impl<P: Platform + ?Sized> Driver<P> {
                     format!("{r} is not in the last outline: read again."),
                 )
             })?;
+        let other = self.other();
+        // Another app's text fields are hidden like a web page's: only a search box takes words.
+        if other && act == Act::SetValue && shown.role == Role::TextField && !outline::parse(&shown.line).is_some_and(|l| allow::search_field(&l.label)) {
+            return Err(Fail::new("no_typing", "Autoheal types only into an app's search box: messages, documents, names and passwords are the user's."));
+        }
         if shown.secret && matches!(act, Act::SetValue | Act::Focus) {
             return Err(Fail::new(
                 "secret_field",
@@ -328,6 +353,13 @@ impl<P: Platform + ?Sized> Driver<P> {
                 "The user took back control. Don't operate apps again in this task.",
             ));
         }
+        // Checked confirmed or not: a yes never lets a purchase through.
+        if let Some(c) = if other { self.other_check(act, &shown)? } else { None }
+            && !confirmed
+        {
+            let label = self.target.as_ref().map_or("the app", |t| t.label()).to_string();
+            return Ok(json!({"ok": false, "error": "needs_confirm", "message": "This can't be taken back or reaches others: Autoheal asks the user first.", "confirm": c, "app": label, "path": self.path}));
+        }
         let choice = if self.confirms() {
             let c = self.check(&key, act, value, &shown)?;
             // A choice or value the setting already shows is no change: never asked (gate 6e4d620
@@ -352,13 +384,22 @@ impl<P: Platform + ?Sized> Driver<P> {
                 None => ("irreversible", Value::Null),
             };
         }
-        if self.confirms() && choice.is_none() {
+        // On a page that asks first only a choice changes anything; an app's Settings menu item (`mac`) only opens a
+        // window.
+        if (self.confirms() && choice.is_none()) || key == "menu:settings" {
+            (change, undo) = ("none", Value::Null);
+        }
+        // The OK or Done of the sheet a switch was just changed in: part of that change, not another one.
+        let folded = !self.confirms()
+            && shown.role == Role::Button
+            && self.commit.take().is_some_and(|c| outline::parse(&shown.line).is_some_and(|l| l.label == c));
+        if folded {
             (change, undo) = ("none", Value::Null);
         }
         if let (Some(t), Some(u)) = (&self.target, undo.as_object_mut()) {
             u.insert("app".into(), json!(t.app.name()));
             u.insert("page".into(), json!(t.page));
-            if t.confirms() {
+            if t.confirms() || t.app == App::Other || !self.path.is_empty() {
                 u.insert("path".into(), json!(self.path));
             }
         }
@@ -378,24 +419,40 @@ impl<P: Platform + ?Sized> Driver<P> {
             .shown
             .get(at)
             .map(|s| s.line.clone())
-            .unwrap_or_else(|| format!("{at} is no longer shown"));
+            // A button that led to another page (Update All, Save): the button pressed, it has no state to show.
+            .unwrap_or_else(|| if shown.role == Role::Button && combo.is_none() { shown.line.clone() } else { format!("{at} is no longer shown") });
         let changes = outline::diff(&prev, &o.text);
-        // A browser: a step between pages is kept for undo (a switch or a choice is not a step).
-        // Opening a list box or a menu is no step: the undo opens it itself.
-        if self.confirms() && choice.is_none() && matches!(act, Act::Invoke | Act::Select) && !matches!(shown.role, Role::ComboBox | Role::MenuItem) && self.path.len() < 12 {
-            if let Some(l) = outline::parse(&shown.line).filter(|l| l.label != "[account]") {
-                self.path.push(json!({"word": l.word, "label": l.label, "action": act.name()}));
-            }
+        // A step between pages is kept for undo (a switch or a choice is not a step): in Settings only one that changes
+        // nothing (a sidebar item, "Details…"). Opening a list box or a menu is no step: the undo opens it itself.
+        if (self.confirms() || other || change == "none")
+            && !folded
+            && choice.is_none()
+            && matches!(act, Act::Invoke | Act::Select)
+            && !matches!(shown.role, Role::ComboBox | Role::MenuItem)
+            && self.path.len() < 12
+            && let Some(l) = outline::parse(&shown.line).filter(|l| l.label != "[account]")
+        {
+            self.path.push(json!({"word": l.word, "label": l.label, "action": act.name()}));
+        }
+        // A switch changed in a sheet opened on the way (Wi-Fi's network Details): the sheet's OK or Done confirms it.
+        if change == "reversible" && !self.confirms() && !self.path.is_empty()
+            && let Some(c) = o.text.lines().filter_map(outline::parse).find(|l| l.word == "button" && COMMIT.is_match(&l.label))
+        {
+            undo["commit"] = json!(c.label);
+            self.commit = Some(c.label);
         }
         self.last = Some(o);
         self.tree = Some(tree);
         let mut out = json!({"ok": true, "changes": changes, "now": now, "change": change, "undo": undo});
-        if self.confirms() {
+        if self.confirms() || other {
             out["path"] = json!(self.path);
         }
-        // A browser's name goes in its report line ("Switched off in Safari"); a settings app's is "Settings".
+        // A browser's or another app's name goes in its report line ("Switched off in Safari"); a settings app's is
+        // "Settings".
         if app.browser() {
             out["app"] = json!(app.label());
+        } else if let Some(t) = self.target.as_ref().filter(|_| other) {
+            out["app"] = json!(t.label());
         }
         Ok(out)
     }
@@ -403,6 +460,31 @@ impl<P: Platform + ?Sized> Driver<P> {
     /// Every change asks the user first here (`Target::confirms`): a browser, Internet Accounts.
     fn confirms(&self) -> bool {
         self.target.as_ref().is_some_and(Target::confirms)
+    }
+
+    /// Any other app is open (`App::Other`).
+    fn other(&self) -> bool {
+        self.target.as_ref().is_some_and(|t| t.app == App::Other)
+    }
+
+    /// Another app's rules for one press (`App::Other`): buying or paying is refused; a control whose press can't be
+    /// taken back or reaches others (sending, deleting, signing in or out, installing...) is a change asked first,
+    /// by name (`confirm`, as a browser's); anything else (pages, the app's own switches and choices) goes on.
+    fn other_check(&self, act: Act, shown: &Shown) -> Result<Option<Value>, Fail> {
+        if !matches!(act, Act::Invoke | Act::Select | Act::Toggle) {
+            return Ok(None);
+        }
+        let l = outline::parse(&shown.line);
+        let (word, label) = l.as_ref().map_or(("", String::new()), |l| (l.word.as_str(), l.label.clone()));
+        let label = if label == "[account]" { String::new() } else { label };
+        if allow::purchase(&label) {
+            return Err(Fail::new("denied", format!("Autoheal never presses \"{label}\": buying and paying are the user's. Give the user steps if it is needed.")));
+        }
+        if !allow::sensitive(&label) {
+            return Ok(None);
+        }
+        let kind = if shown.role == Role::Toggle { "toggle" } else { "click" };
+        Ok(Some(json!({"kind": kind, "word": word, "label": label, "action": act.name(), "value": null, "on": l.as_ref().and_then(|l| l.on), "where": "app"})))
     }
 
     /// What one act on a page that `confirms` would change (`browser_check`, `accounts_check`), or why it is refused.
@@ -527,6 +609,11 @@ impl<P: Platform + ?Sized> Driver<P> {
     /// reversible (`undo` restores the state before); a button runs something with no known reverse; opening,
     /// scrolling, focusing and moving between pages change no setting.
     fn reverse(&self, r: &str, act: Act, shown: &Shown) -> (&'static str, Value) {
+        // A button ending in an ellipsis opens a window or sheet for more (Apple's and Microsoft's guidelines: Wi-Fi's
+        // "Details…"); what is changed there is reported itself.
+        if shown.role == Role::Button && outline::parse(&shown.line).is_some_and(|l| l.label.ends_with('…') || l.label.ends_with("...")) {
+            return ("none", Value::Null);
+        }
         let Some(before) = outline::parse(&shown.line).filter(|l| l.label != "[account]") else {
             return (
                 if matches!(act, Act::Invoke | Act::Toggle | Act::SetValue) {
@@ -767,7 +854,8 @@ impl<P: Platform + ?Sized> Driver<P> {
         self.target = Some(t.clone());
         self.last = Some(o);
         self.tree = Some(tree);
-        // A browser: back along the steps that led to the setting; a step not shown (already there) is skipped.
+        (self.path, self.commit) = (vec![], None);
+        // Back along the steps that led to the setting; a step not shown (already there) is skipped.
         for s in u["path"].as_array().into_iter().flatten() {
             let (w, l, a) = (s["word"].as_str().unwrap_or(""), s["label"].as_str().unwrap_or(""), s["action"].as_str().unwrap_or(""));
             let hit = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|x| x.word == w && x.label == l));
@@ -819,6 +907,12 @@ impl<P: Platform + ?Sized> Driver<P> {
         let now = find(self).ok_or_else(gone)?;
         if !done(&now) {
             return Err(Fail::new("failed", "The setting did not go back."));
+        }
+        // The sheet it is in is confirmed as the change was (`commit`).
+        if let Some(c) = u["commit"].as_str()
+            && let Some(b) = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| l.word == "button" && l.label == c))
+        {
+            self.act(&b.r, "invoke", None, true)?;
         }
         Ok(json!({"ok": true, "now": format!("{} \"{}\"", now.word, now.label)}))
     }
@@ -1391,5 +1485,95 @@ mod tests {
         let o = d.handle(&json!({"op": "open", "app": "settings"}));
         assert_eq!(o["error"], "page_not_allowed", "{o}");
         assert!(o.get("outline").is_none());
+    }
+
+    /// Any other app (a desktop chat app): its settings page with its own switch, a Send and a Buy button, a message
+    /// box and a search box, a conversation; the window title names a conversation.
+    struct Chat {
+        launched: Vec<Target>,
+        acted: Vec<(String, Act, Option<String>)>,
+        sounds: bool,
+        selected: &'static str,
+    }
+
+    impl Platform for Chat {
+        fn launch(&mut self, t: &Target) -> Result<(), Fail> {
+            self.launched.push(t.clone());
+            Ok(())
+        }
+        fn snapshot(&mut self, _: App) -> Result<Node, Fail> {
+            if self.launched.is_empty() {
+                return Err(Fail::new("no_window", "none"));
+            }
+            let b = |k: &str, n: &str| Node { key: k.into(), role: Role::Button, name: n.into(), acts: vec![Act::Invoke], ..Node::default() };
+            let tab = Node { key: "tab".into(), role: Role::Tab, name: self.selected.into(), selected: Some(true), acts: vec![Act::Select], ..Node::default() };
+            let sounds = Node { key: "snd".into(), role: Role::Toggle, name: "Message sounds".into(), checked: Some(self.sounds), acts: vec![Act::Toggle], ..Node::default() };
+            let chat = Node { key: "chat".into(), role: Role::Container, name: "Messages".into(), children: vec![Node { key: "m".into(), role: Role::Text, name: "Ann: my PIN is 4711".into(), ..Node::default() }], ..Node::default() };
+            let msg = Node { key: "msg".into(), role: Role::TextField, name: "Message".into(), value: Some("draft to Ann".into()), acts: vec![Act::SetValue], ..Node::default() };
+            let nick = Node { key: "nick".into(), role: Role::TextField, name: "Nickname".into(), value: Some("annie".into()), acts: vec![Act::SetValue], ..Node::default() };
+            let search = Node { key: "search".into(), role: Role::TextField, name: "Search".into(), acts: vec![Act::SetValue], ..Node::default() };
+            Ok(Node { key: "w".into(), role: Role::Window, name: "Ann Example - Taxes 2026".into(), children: vec![tab, sounds, chat, msg, nick, search, b("send", "Send"), b("buy", "Get Nitro $9.99")], ..Node::default() })
+        }
+        fn act(&mut self, key: &str, act: Act, value: Option<&str>) -> Result<(), Fail> {
+            self.acted.push((key.into(), act, value.map(String::from)));
+            if key == "snd" {
+                self.sounds = !self.sounds;
+            }
+            Ok(())
+        }
+        fn pointer(&self) -> Option<(f64, f64)> {
+            None
+        }
+        fn esc_down(&self) -> bool {
+            false
+        }
+    }
+
+    fn chat(selected: &'static str) -> Driver<Chat> {
+        let mut d = Driver::new(Box::new(Chat { launched: vec![], acted: vec![], sounds: true, selected }), "windows");
+        (d.poll, d.settle_timeout, d.open_timeout) = (Duration::ZERO, Duration::ZERO, Duration::from_millis(20));
+        d
+    }
+
+    /// Any other app: its window read like a web page (no conversation, no field's text, no window title); its own
+    /// switch done after the task's yes, with its undo; Send asked first by name, done once confirmed; buying never;
+    /// typing only into its search box; a billing page not read; a refused app never opened.
+    #[test]
+    fn any_app_rules() {
+        let mut d = chat("Notifications");
+        let o = d.handle(&json!({"op": "open", "app": "app", "page": "Discord"}));
+        assert_eq!(o["ok"], true, "{o}");
+        let text = o["outline"].as_str().unwrap();
+        assert!(text.starts_with("window\n"), "the title stays out: {text}");
+        // The compose box is part of the conversation: not even shown.
+        for never in ["4711", "draft to Ann", "Taxes", "Ann Example", "\"Message\"", "annie"] {
+            assert!(!text.contains(never), "{never} in {text}");
+        }
+        assert_eq!(d.p.launched[0], Target { app: App::Other, page: "Discord".into() }, "{text}");
+        let line = |d: &Driver<Chat>, label: &str| d.last.as_ref().unwrap().text.lines().filter_map(outline::parse).find(|l| l.label == label).unwrap().r;
+        let snd = line(&d, "Message sounds");
+        let t = d.handle(&json!({"op": "act", "ref": snd, "action": "toggle"}));
+        assert_eq!((t["ok"].as_bool(), t["change"].as_str(), t["app"].as_str()), (Some(true), Some("reversible"), Some("Discord")), "{t}");
+        assert_eq!((t["undo"]["app"].as_str(), t["undo"]["page"].as_str(), t["undo"]["on"].as_bool()), (Some("app"), Some("Discord"), Some(true)));
+        let send = line(&d, "Send");
+        let q = d.handle(&json!({"op": "act", "ref": send, "action": "invoke"}));
+        assert_eq!((q["error"].as_str(), q["confirm"]["label"].as_str(), q["app"].as_str()), (Some("needs_confirm"), Some("Send"), Some("Discord")), "{q}");
+        assert!(!d.p.acted.iter().any(|a| a.0 == "send"), "nothing sent before the yes");
+        let sent = d.handle(&json!({"op": "act", "ref": send, "action": "invoke", "confirmed": true}));
+        assert_eq!((sent["ok"].as_bool(), sent["change"].as_str()), (Some(true), Some("irreversible")), "{sent}");
+        let buy = line(&d, "Get Nitro $9.99");
+        for confirmed in [false, true] {
+            assert_eq!(d.handle(&json!({"op": "act", "ref": buy, "action": "invoke", "confirmed": confirmed}))["error"], "denied");
+        }
+        let (nick, search) = (line(&d, "Nickname"), line(&d, "Search"));
+        assert_eq!(d.handle(&json!({"op": "act", "ref": nick, "action": "set_value", "value": "hi"}))["error"], "no_typing");
+        assert_eq!(d.handle(&json!({"op": "act", "ref": search, "action": "set_value", "value": "sounds"}))["ok"], true);
+        assert!(!d.p.acted.iter().any(|a| ["buy", "msg", "nick"].contains(&a.0.as_str())));
+        // A billing page is not read; a refused app is not even launched.
+        let mut b = chat("Billing");
+        assert_eq!(b.handle(&json!({"op": "open", "app": "app", "page": "Discord"}))["error"], "page_not_allowed");
+        let mut k = chat("Notifications");
+        assert_eq!(k.handle(&json!({"op": "open", "app": "app", "page": "1Password"}))["error"], "not_allowed");
+        assert!(k.p.launched.is_empty());
     }
 }

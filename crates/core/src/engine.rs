@@ -630,14 +630,24 @@ pub fn rollback<C: Host>(ctx: &mut C, run_id: &str) -> Result<Report, String> {
             a.status = ActionStatus::RolledBack;
         }
     }
-    if !errors.is_empty() {
-        // The caller still gets the updated result: which actions are back, which are not.
-        r.summary = format!("{} Autoheal put back what it could, but some changes could not be undone.", r.summary);
-    }
+    undone(&mut r, !errors.is_empty());
     if saved.is_some() {
         let _ = crate::save_report(&dir, &r);
     }
     Ok(r)
+}
+
+/// The report after its Undo. A question it still asked ("Done. Does it work now?") no longer stands: it goes, and the
+/// answer says what Undo did (it was "Done. Does it work now? Autoheal put back what it could…", Jetson lab
+/// 2026-12-12). `failed`: some change could not be put back; the caller still gets which actions are back.
+pub fn undone(r: &mut Report, failed: bool) {
+    let asked = r.needs_user.take().is_some();
+    r.summary = match (asked, failed) {
+        (true, true) => "Autoheal put back what it could, but some changes could not be undone.".into(),
+        (true, false) => "Undid the changes of this run.".into(),
+        (false, true) => format!("{} Autoheal put back what it could, but some changes could not be undone.", r.summary),
+        (false, false) => return,
+    };
 }
 
 /// Quick check: the failing findings of a read-only probe subset that have a rule, one flag per root cause.
@@ -682,6 +692,23 @@ fn base(run_id: &str, findings: Vec<Finding>) -> Report {
 
 #[cfg(test)]
 mod tests {
+
+    /// After Undo, "Done. Does it work now?" no longer stands (Jetson lab 2026-12-12).
+    #[test]
+    fn undo_drops_the_question_it_asked() {
+        let mut r = crate::failed_report("audio", "Done. Does it work now?");
+        r.needs_user = Some(NeedsUser { kind: WORKS.into(), ssid: None, query: None, prompt: "Done. Does it work now?".into(), options: vec![] });
+        let (mut a, mut b) = (r.clone(), r.clone());
+        undone(&mut a, true);
+        undone(&mut b, false);
+        assert_eq!((a.summary.as_str(), a.needs_user.is_none()), ("Autoheal put back what it could, but some changes could not be undone.", true));
+        assert_eq!(b.summary, "Undid the changes of this run.");
+        let mut c = crate::failed_report("audio", "I started the sound service again.");
+        undone(&mut c, false);
+        assert_eq!(c.summary, "I started the sound service again.", "nothing asked: the result stays");
+        undone(&mut c, true);
+        assert!(c.summary.starts_with("I started the sound service again. Autoheal put back what it could"));
+    }
     use super::*;
     use crate::Layer;
     use serde_json::json;

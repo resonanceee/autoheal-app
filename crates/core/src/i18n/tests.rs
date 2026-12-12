@@ -464,7 +464,7 @@ const INTERNAL: &[&str] = &[
     "Contents/",
     "TCC.db",
     "It's still not working.",
-    "{text} (It's still not working",
+    "(It's still not working",
     "Autoheal's automatic repair did not solve the problem.",
     // agent lib.rs: tool specs
     "Probe {",
@@ -556,7 +556,8 @@ const INTERNAL: &[&str] = &[
     "Autoheal does not close itself",
     "Autoheal could not see the open apps",
     // ui.rs and service.rs: the ui tool's spec and its replies to the model
-    "Operate {0} for the user",
+    "Operate {0}",
+    "{name} has no pages to open by name",
     "System Settings pane id",
     "Start with op open",
     "The step limit of",
@@ -603,7 +604,8 @@ const INTERNAL: &[&str] = &[
 /// on disk, kept as is in every language so the sentence names the folder the user sees).
 const INTERNAL_EXACT: &[&str] = &["You chose", "Not charging", "This device is disabled", "Unknown symbol", "NetworkManager.service", "{id} needs a wait line", "Recovered by Autoheal", "DISM.exe", "UsoClient.exe", "InfoPlist.loctable", "{l}.lproj/InfoPlist.strings",
     // ui::named_setting: System Settings' own label, for the model (the Mac shows it in its own language)
-    "Allow wallpaper tinting in windows"];
+    "Allow wallpaper tinting in windows", "Updates in the sidebar, then Update All", "Library, then Get updates",
+    "Low Data Mode, in the Details of the network the Mac is connected to: switch it on"];
 
 /// Markers of code (PowerShell, SQL, Rust paths, environment lines, file paths) rather than words for a person.
 const CODE: &[&str] = &["$", "| ", " -EA", "SELECT ", "INSERT ", "DELETE FROM", "{{", "::", "\\", "Get-", "Set-", "New-", "Remove-", "Enable-", "Disable-", "Stop-", "Start-Service", "Restart-", "Add-", "Invoke-", "=", "/.", "/max_", "}/"];

@@ -3,7 +3,8 @@
 //! queued jobs from one `lpstat -t` (run with LC_ALL=C, so its fixed English keywords are what is read); a job's age
 //! from its spool file (/var/spool/cups/dNNNNN-001, readable by root only). Fixes use systemctl and the CUPS admin
 //! tools (cupsenable, cupsaccept, cancel, lpadmin -d), journaled first. Without CUPS there is no printing system:
-//! that is reported plainly and never "fixed" by installing it.
+//! that is reported plainly and never "fixed" by installing it. Ubuntu's CUPS can be the snap: then the scheduler is
+//! `snap.cups.cupsd.service` and the tools are /snap/bin/cups.lpstat and friends (`cups_tool`).
 
 use super::Ctx;
 use super::session::props;
@@ -36,6 +37,15 @@ pub fn quick(c: &mut Ctx) -> Vec<Finding> {
 }
 
 const SOCKET: &str = "/run/cups/cups.sock";
+/// The CUPS snap's scheduler (snapd names a daemon `snap.<snap>.<app>.service`).
+const SNAP_UNIT: &str = "snap.cups.cupsd.service";
+
+/// A CUPS tool: the system's, or the CUPS snap's (/snap/bin/cups.lpstat) when only the snap has it.
+fn cups_tool(c: &Ctx, t: &str) -> String {
+    let system = ["/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/"].iter().any(|d| c.path(&format!("{d}{t}")).exists());
+    let snap = format!("/snap/bin/cups.{t}");
+    if !system && c.path(&snap).exists() { snap } else { t.into() }
+}
 const SPOOL: &str = "/var/spool/cups";
 /// A job still queued after this long is stuck (same as Windows and macOS).
 const JOB_MAX_AGE_S: u64 = 600;
@@ -94,7 +104,8 @@ pub fn is_virtual(uri: &str) -> bool {
 
 /// Queues, default and jobs; empty when CUPS doesn't answer.
 fn lpstat(c: &mut Ctx) -> Lpstat {
-    parse_lpstat(&c.run(&["lpstat", "-t"]).unwrap_or_default())
+    let lpstat = cups_tool(c, "lpstat");
+    parse_lpstat(&c.run(&[&lpstat, "-t"]).unwrap_or_default())
 }
 
 fn unit(c: &mut Ctx, name: &str) -> Value {
@@ -104,7 +115,8 @@ fn unit(c: &mut Ctx, name: &str) -> Value {
 
 /// The scheduler can be reached: running, or its socket listening (systemd starts cupsd on the first request).
 pub fn cups_state(service: &Value, socket: &Value, sock_file: bool) -> &'static str {
-    let off = |u: &Value| matches!(u["UnitFileState"].as_str(), Some("disabled" | "masked"));
+    // No socket unit (the snap's CUPS): it can't start the service either.
+    let off = |u: &Value| matches!(u["UnitFileState"].as_str(), Some("disabled" | "masked")) || u["LoadState"].is_null();
     if service["LoadState"] == "not-found" {
         "missing"
     } else if service["ActiveState"] != "active" && !(socket["ActiveState"] == "active" && sock_file) {
@@ -117,8 +129,12 @@ pub fn cups_state(service: &Value, socket: &Value, sock_file: bool) -> &'static 
 }
 
 fn cups(c: &mut Ctx) -> Vec<Finding> {
-    let (service, socket) = (unit(c, "cups.service"), unit(c, "cups.socket"));
-    let v = json!({"service": service, "socket": socket, "socket_file": c.path(SOCKET).exists()});
+    let (mut service, mut socket) = (unit(c, "cups.service"), unit(c, "cups.socket"));
+    let snap = service["LoadState"] == "not-found" && c.path("/snap/bin/cups.lpstat").exists();
+    if snap {
+        (service, socket) = (unit(c, SNAP_UNIT), json!({}));
+    }
+    let v = json!({"service": service, "socket": socket, "socket_file": c.path(SOCKET).exists(), "snap": snap});
     c.bad = v.clone();
     let l = Layer::Local;
     vec![match cups_state(&service, &socket, c.path(SOCKET).exists()) {
@@ -217,13 +233,14 @@ fn record(j: &mut Journal, fix: &str, cmds: Vec<Vec<String>>) -> Result<(), FixO
 /// request can't start the service again in between).
 fn start_cups(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     let b = c.bad.clone();
-    let units = [("cups.socket", &b["socket"]), ("cups.service", &b["service"])];
+    let units: Vec<(&str, &Value)> = if b["snap"] == true { vec![(SNAP_UNIT, &b["service"])] } else { vec![("cups.socket", &b["socket"]), ("cups.service", &b["service"])] };
     let mut undo: Vec<Vec<String>> = units.iter().filter(|(_, u)| u["UnitFileState"] == "disabled").map(|(n, _)| argv(&["systemctl", "disable", n])).collect();
     undo.extend(units.iter().filter(|(_, u)| u["ActiveState"] != "active").map(|(n, _)| argv(&["systemctl", "stop", n])));
     if let Err(e) = record(j, "start_cups", undo) {
         return e;
     }
-    if let Err(e) = c.run(&["systemctl", "enable", "--now", "cups.socket", "cups.service"]) {
+    let on: Vec<&str> = ["systemctl", "enable", "--now"].into_iter().chain(units.iter().map(|(n, _)| *n)).collect();
+    if let Err(e) = c.run(&on) {
         return Failed(format!("Switching the printing service on failed: {e}"));
     }
     c.sleep(1);
@@ -236,11 +253,12 @@ fn per_printer(c: &mut Ctx, j: &mut Journal, fix: &str, tool: &str, undo_tool: &
     if names.is_empty() {
         return Skipped("No printer needs this.".into());
     }
-    let cmd = |t: &str| [vec![t.to_string()], names.clone()].concat();
-    if let Err(e) = record(j, fix, vec![cmd(undo_tool)]) {
+    let cmd = |t: &str| [vec![cups_tool(c, t)], names.clone()].concat();
+    let (run, undo) = (cmd(tool), cmd(undo_tool));
+    if let Err(e) = record(j, fix, vec![undo]) {
         return e;
     }
-    match c.run(&cmd(tool).iter().map(String::as_str).collect::<Vec<_>>()) {
+    match c.run(&run.iter().map(String::as_str).collect::<Vec<_>>()) {
         Ok(_) => Applied(format!("{done} (\"{}\").", names.join("\", \""))),
         Err(e) => Failed(format!("Changing the printer failed: {e}")),
     }
@@ -260,7 +278,8 @@ fn clear_stuck_jobs(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     if ids.is_empty() {
         return Skipped("Nothing is stuck.".into());
     }
-    match c.run(&[vec!["cancel"], ids.iter().map(String::as_str).collect()].concat()) {
+    let cancel = cups_tool(c, "cancel");
+    match c.run(&[vec![cancel.as_str()], ids.iter().map(String::as_str).collect()].concat()) {
         Ok(_) => Applied(format!("Removed {} stuck document(s) from the print queue. Please print again.", ids.len())),
         Err(e) => Failed(format!("Removing the stuck documents failed: {e}")),
     }
@@ -273,12 +292,13 @@ fn set_default_printer(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     if want.is_empty() {
         return Skipped("There is no single printer to make the default.".into());
     }
+    let lpadmin = cups_tool(c, "lpadmin");
     if !old.is_empty() {
-        if let Err(e) = record(j, "set_default_printer", vec![argv(&["lpadmin", "-d", &old])]) {
+        if let Err(e) = record(j, "set_default_printer", vec![argv(&[&lpadmin, "-d", &old])]) {
             return e;
         }
     }
-    match c.run(&["lpadmin", "-d", &want]) {
+    match c.run(&[&lpadmin, "-d", &want]) {
         Ok(_) => Applied(format!("Made \"{want}\" the default printer, so documents go to it.")),
         Err(e) => Failed(format!("Setting the default printer failed: {e}")),
     }
@@ -352,6 +372,28 @@ Lab-2-7                 root              2048   Sat Nov 28 10:01:00 2026
         cups_units(&f, "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n", "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n");
         let found = cups(&mut f.ctx());
         assert_eq!((found[0].id.as_str(), found[0].ok), ("printer.no_cups", false));
+    }
+
+    /// Jetson lab 2026-12-12: Ubuntu's CUPS snap was "no printing system installed".
+    #[test]
+    fn the_cups_snap_is_cups() {
+        let f = Fake::new("pr-snap");
+        cups_units(&f, "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n", "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n");
+        f.file("/snap/bin/cups.lpstat", "").file("/snap/bin/cups.cupsenable", "").file("/snap/bin/cups.cupsdisable", "");
+        f.on("systemctl show snap.cups.cupsd.service -p LoadState,ActiveState,UnitFileState", Ok("LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n"));
+        let mut c = f.ctx();
+        assert_eq!(cups(&mut c)[0].id, "printer.spooler");
+        f.on("/snap/bin/cups.lpstat -t", Ok(LPSTAT)).on("/snap/bin/cups.cupsenable Lab-2", Ok(""));
+        assert_eq!(printers(&mut c)[0].id, "printer.paused");
+        let mut j = Journal::new("t", None);
+        assert!(matches!(resume_printer(&mut c, &mut j), Applied(_)));
+        assert_eq!(j.entries[0].undo, Undo::Exec { cmds: vec![argv(&["/snap/bin/cups.cupsdisable", "Lab-2"])] });
+        // Its scheduler stopped: started with the snap's own unit, undone the same way.
+        f.on("systemctl show snap.cups.cupsd.service -p LoadState,ActiveState,UnitFileState", Ok("LoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\n"))
+            .on("systemctl enable --now snap.cups.cupsd.service", Ok(""));
+        assert_eq!(cups(&mut c)[0].id, "printer.spooler_stopped");
+        assert!(matches!(start_cups(&mut c, &mut j), Applied(_)));
+        assert_eq!(j.entries[1].undo, Undo::Exec { cmds: vec![argv(&["systemctl", "stop", "snap.cups.cupsd.service"])] });
     }
 
     #[test]

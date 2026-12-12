@@ -8,6 +8,13 @@
 //!
 //! In a browser, controls that send, post, buy, delete or sign in or out are never operated (`denied_control`), and
 //! nothing is typed into a web page (only the browser's own settings search box takes words: `search_field`).
+//!
+//! Any other installed app the user's request is about (`App::Other`, `other_target`), by its name: never a password
+//! manager, keychain or credential store, a bank, wallet, payment or trading app, a terminal, shell or system tool that
+//! runs or deletes anything, security software, a remote-access app, a file manager, or another browser
+//! (`refused_app`). Its window is read like a web page (`outline::web`: conversations dropped, fields hidden) and its
+//! title stays out of the outline; buying and paying are never pressed (`purchase`); sending, deleting, signing in or
+//! out, installing and the like ask the user first, by name (`sensitive`); nothing is typed but into a search box.
 
 use std::sync::LazyLock;
 
@@ -26,6 +33,9 @@ pub enum App {
     Chrome,
     Edge,
     Firefox,
+    /// Any other installed app the user's request is about: `Target::page` is its name as the user calls it, which the
+    /// OS layer looks up (macOS: an installed .app by its name or localized name; Windows: the Start menu's app).
+    Other,
 }
 
 impl App {
@@ -40,6 +50,7 @@ impl App {
             App::Chrome => "chrome",
             App::Edge => "edge",
             App::Firefox => "firefox",
+            App::Other => "app",
         }
     }
 
@@ -60,6 +71,7 @@ impl App {
             App::Chrome => "Chrome",
             App::Edge => "Edge",
             App::Firefox => "Firefox",
+            App::Other => "the app",
         }
     }
 }
@@ -94,6 +106,8 @@ pub enum Launch {
     System32(&'static str, Vec<String>),
     /// A browser, at a URL (its settings page or the site), or None: Safari's Settings window (its app menu).
     Browser(App, Option<String>),
+    /// Any other installed app, by its name (`App::Other`): the OS layer looks it up and refuses `refused_app`s.
+    App(String),
 }
 
 /// The settings pages of a browser the model may open: site permissions by kind ("" = all of them).
@@ -135,6 +149,9 @@ static INTERNET_ACCOUNTS_NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// Checks the app and page the model names (`os`: "windows", "macos", "linux").
 pub fn target(os: &str, app: &str, page: Option<&str>) -> Result<Target, String> {
     let page = page.map(str::trim).unwrap_or("");
+    if app == App::Other.name() {
+        return other_target(os, page);
+    }
     let page = page
         .strip_prefix("ms-settings:")
         .or_else(|| page.strip_prefix("x-apple.systempreferences:"))
@@ -325,7 +342,192 @@ pub fn privacy_pane(device: &str) -> Option<Target> {
 /// them in order until one shows the power switch.
 pub const BLUETOOTH_PANES: &[&str] = &["com.apple.BluetoothSettings", "com.apple.preferences.Bluetooth"];
 
+/// An app's name as users write it: 1 to 60 characters, never a path, a URL, an option or shell characters.
+pub fn valid_app_name(n: &str) -> bool {
+    let n = n.trim();
+    (1..=60).contains(&n.chars().count()) && !n.starts_with(['-', '.']) && !n.chars().any(|c| c.is_control() || "/\\:\"<>|*?[]`$%;&{}~".contains(c))
+}
+
+/// Any other installed app (`App::Other`) by the name the model gives: never one of the apps above under another name
+/// (they keep their own rules), nor a `refused_app`.
+fn other_target(os: &str, name: &str) -> Result<Target, String> {
+    if !["windows", "macos"].contains(&os) {
+        return Err("Operating apps is not supported on this system yet.".into());
+    }
+    let name = name.trim();
+    if !valid_app_name(name) {
+        return Err("Name one installed app as the user calls it (no paths, websites or commands).".into());
+    }
+    if let Some(a) = fixed_app(os, name) {
+        return Err(format!("{name} is opened as app {} (its own rules).", a.name()));
+    }
+    if let Some(why) = refused_app(name) {
+        return Err(why.into());
+    }
+    Ok(Target { app: App::Other, page: name.to_string() })
+}
+
+/// The settings apps and browsers above by the names users give them, in every language Autoheal speaks.
+fn fixed_app(os: &str, name: &str) -> Option<App> {
+    static FIXED: LazyLock<Vec<(regex::Regex, App)>> = LazyLock::new(|| {
+        [
+            (r"^(windows )?settings|^impostazioni|^einstellungen|^параметры|^настройки", App::WinSettings),
+            (r"control panel|pannello di controllo|systemsteuerung|панель управления", App::WinControlPanel),
+            (r"device manager|gestione dispositivi|geräte-manager|диспетчер устройств", App::WinDeviceManager),
+            (r"system (settings|preferences)|impostazioni di sistema|preferenze di sistema|systemeinstellungen|системные (настройки|параметры)", App::MacSystemSettings),
+            (r"^(settings|impostazioni|einstellungen|настройки)$", App::MacSystemSettings),
+            (r"^safari$", App::Safari),
+            (r"chrome$", App::Chrome),
+            (r"^(microsoft )?edge$", App::Edge),
+            (r"firefox$", App::Firefox),
+        ]
+        .into_iter()
+        .map(|(r, a)| (regex::Regex::new(&format!("(?i){r}")).expect("valid"), a))
+        .collect()
+    });
+    let n = name.trim();
+    FIXED.iter().find(|(r, a)| r.is_match(n) && apps(os).contains(a)).map(|(_, a)| *a)
+}
+
+/// Apps Autoheal never operates, by name, bundle id (macOS) or program and app id (Windows), with the reason the
+/// model gets: what they hold or do is the user's alone, or can't be undone.
+pub fn refused_app(s: &str) -> Option<&'static str> {
+    static REFUSED: LazyLock<Vec<(regex::Regex, &'static str)>> = LazyLock::new(|| {
+        [
+            (concat!(
+                r"1password|bitwarden|lastpass|dashlane|keepass|keeper|nordpass|enpass|roboform|proton ?pass|passwor|passwört|kennw|парол",
+                r"|keychain|portachiavi|schlüsselbund|связк\w* ключей|credential|credenzial|anmeldeinformation|учетн\w* данн|учётн\w* данн",
+                r"|authenticator|\bauthy\b"),
+             "Autoheal never operates password managers, keychains or credential stores: passwords are the user's."),
+            (concat!(
+                r"\bbank|\bbanca|\bbanco\b|sparkasse|volksbank|raiffeisen|unicredit|intesa|revolut|\bn26\b|paypal|venmo|cash app|\bwise\b|satispay|postepay|bancoposta",
+                r"|wallet|portafoglio|geldbörse|кошел|сбер|тинькофф|т-банк|coinbase|binance|kraken|crypto|bitcoin|ledger live|trezor|exodus|metamask|electrum",
+                r"|robinhood|etoro|trading|degiro|trade republic|\bpay\b|quicken|moneymoney|finanzguru"),
+             "Autoheal never operates banking, payment, wallet or trading apps: money is the user's."),
+            (concat!(
+                r"terminal|\biterm|\bwarp\b|ghostty|alacritty|\bkitty\b|wezterm|\bhyper\b|powershell|\bpwsh|\bcmd\b|command prompt|prompt dei comandi|eingabeaufforderung|командн\w* строк",
+                r"|\bbash\b|\bzsh\b|\bwsl\b|\bubuntu\b|mintty|putty|conhost|script editor|editor di script|skripteditor|редактор скриптов|automator|\bshortcuts\b|comandi rapidi|kurzbefehle|быстрые команды",
+                r"|regedit|registry|registro di sistema|registrierungs|реестр|disk utility|utility disco|festplattendienstprogramm|дисков\w* утилит|disk management|gestione disco|datenträgerverwaltung|управление дисками",
+                r"|task scheduler|utilità di pianificazione|aufgabenplanung|планировщик|group policy|gpedit|criteri di gruppo|gruppenrichtlinie|групповой политик|^services$|^servizi$|^dienste$|^службы$|\bmmc\b|installer|programma di installazione|installationsprogramm|установщик"),
+             "Autoheal never operates terminals, shells or system tools that run commands, change disks or install software."),
+            (concat!(
+                r"defender|windows security|sicurezza di windows|windows-sicherheit|безопасность windows|sechealth|antivirus|anti-virus|антивирус|norton|mcafee|avast|\bavg\b|kaspersky|касперск",
+                r"|bitdefender|\beset\b|malwarebytes|sophos|trend micro|avira|webroot|f-secure|g data|little snitch|\blulu\b|firewall|брандмауэр"),
+             "Autoheal never operates security software: switching protection off is the user's decision."),
+            (concat!(
+                r"teamviewer|anydesk|rustdesk|remote desktop|desktop remoto|remotedesktop|удаленн\w* рабоч|удалённ\w* рабоч|quick assist|assistenza rapida|remotehilfe|быстр\w* помощ",
+                r"|remote access|logmein|splashtop|\bvnc\b|parsec|screen sharing|condivisione schermo|bildschirmfreigabe|supremo|ultraviewer|screenconnect"),
+             "Autoheal never operates remote-access apps: letting someone into this computer is the user's decision."),
+            (concat!(
+                r"task manager|gestione attività|task-manager|диспетчер задач|taskmgr|activity monitor|monitoraggio attività|aktivitätsanzeige|мониторинг системы",
+                r"|file explorer|esplora file|datei-explorer|проводник|\bexplorer\b|^finder$|com\.apple\.finder|autoheal"),
+             "Autoheal doesn't operate this app: close_app closes apps, and a file manager's windows are the user's files."),
+            (r"\bbrave\b|\bopera\b|vivaldi|\barc\b|chromium|tor browser|duckduckgo|yandex|browser|navigator|safari|chrome|\bedge\b|firefox",
+             "Websites open only in Safari, Chrome, Edge or Firefox, under the browser rules."),
+        ]
+        .into_iter()
+        .map(|(r, why)| (regex::Regex::new(&format!("(?i){r}")).expect("valid"), why))
+        .collect()
+    });
+    REFUSED.iter().find(|(r, _)| r.is_match(s)).map(|(_, why)| *why)
+}
+
+fn norm(s: &str) -> String {
+    let s = s.trim().to_lowercase();
+    s.strip_suffix(".exe").or(s.strip_suffix(".app")).unwrap_or(&s).trim().to_string()
+}
+
+/// The app whose names (`apps`: an id and the names it shows, localized ones too) fit `want` best: one named exactly
+/// that, else one whose name starts with it, else one with it as a whole word ("teams" is Microsoft Teams); the
+/// shortest name wins a tie (Spotify over "Spotify Uninstaller"). None: no installed app has that name.
+pub fn best_app<'a>(apps: &'a [(String, Vec<String>)], want: &str) -> Option<&'a str> {
+    let w = norm(want);
+    if w.is_empty() {
+        return None;
+    }
+    let word = regex::Regex::new(&format!(r"(^|\W){}($|\W)", regex::escape(&w))).ok()?;
+    let rank = |n: &str| {
+        let n = norm(n);
+        if n == w { Some(0) } else if n.starts_with(&w) { Some(1) } else if word.is_match(&n) { Some(2) } else { None }
+    };
+    apps.iter()
+        .filter_map(|(id, names)| names.iter().filter_map(|n| rank(n).map(|r| (r, n.chars().count()))).min().map(|k| (k, id.as_str())))
+        .min_by_key(|(k, _)| *k)
+        .map(|(_, id)| id)
+}
+
+/// Words of an app's name that say which app it is (not "Microsoft", "app", "for"...), folded.
+fn name_words(name: &str) -> Vec<String> {
+    const GENERIC: &[&str] = &["app", "apps", "the", "for", "and", "microsoft", "apple", "google", "desktop", "mac", "macos", "windows", "pro", "beta", "work", "school", "free", "lite"];
+    crate::outline::fold(name).split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3 && !GENERIC.contains(w)).map(String::from).collect()
+}
+
+/// The user's words name the app `name` ("App Store", "Microsoft Teams"): one of its words that says which app it is,
+/// as a whole word, or the whole name ("Teams" names Microsoft Teams; "the app" names nothing).
+pub fn app_named(name: &str, said: &str) -> bool {
+    let said = crate::outline::fold(said);
+    let has = |w: &str| {
+        said.match_indices(w).any(|(i, m)| {
+            let before = said[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+            let after = said[i + m.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+            before && after
+        })
+    };
+    let whole = crate::outline::fold(name);
+    (!whole.is_empty() && has(&whole)) || name_words(name).iter().any(|w| has(w))
+}
+
+/// Whether a Windows top-level window is the app `name` opened as (`App::Other`): its program's name (`exe`, lowercase)
+/// or its title says that app. Never a browser, the shell, a system host or a refused app's window.
+pub fn window_of(name: &str, exe: &str, title: &str) -> bool {
+    const NEVER: &[&str] = &["explorer.exe", "chrome.exe", "msedge.exe", "firefox.exe", "systemsettings.exe", "mmc.exe", "control.exe", "rundll32.exe", "taskmgr.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "conhost.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "textinputhost.exe", "lockapp.exe", "consent.exe"];
+    if exe.is_empty() || NEVER.contains(&exe) || refused_app(exe).is_some() || refused_app(title).is_some() {
+        return false;
+    }
+    let stem = norm(exe);
+    let words = name_words(name);
+    let in_exe = words.iter().any(|w| stem.split(|c: char| !c.is_alphanumeric()).any(|s| s == w));
+    let in_title = app_named(name, title);
+    // A frame host shows any packaged app: only its title says which.
+    if exe == "applicationframehost.exe" { in_title } else { in_exe || in_title }
+}
+
+/// Buttons of an app that buy or pay: never pressed (a price, Buy, Subscribe...), in every language Autoheal speaks.
+static PURCHASE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)\b(buy|purchase|pay|checkout|check out|order|subscribe|upgrade|donate|free trial|start trial|in-app)\b|[$€£₽]\s?\d|\d\s?[$€£₽]",
+        r"|\b(acquista|compra|paga|ordina|abbonati|prova gratuita)\b|\b(kaufen|bestellen|bezahlen|abonnieren|jetzt kaufen|kostenlos testen)\b|купить|оплатить|заказать|подписаться|пробн\w* период",
+    ))
+    .expect("valid")
+});
+
+/// A control of an app (`App::Other`) that buys or pays: never pressed.
+pub fn purchase(label: &str) -> bool {
+    PURCHASE.is_match(label)
+}
+
+/// A control of an app (`App::Other`) whose press can't be taken back or reaches others: sending, posting, deleting,
+/// signing in or out, installing or removing, calling, clearing, resetting (`DENIED_CONTROL`'s words, App Store's Get).
+/// Asked first, by name.
+pub fn sensitive(label: &str) -> bool {
+    static MORE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^\W*(get|ottieni|laden|загрузить)\W*$|\b(move to (the )?(trash|bin)|discard|archive|block|sposta nel cestino|archivia|blocca|in den papierkorb|archivieren|blockieren|в корзину|архивировать|заблокировать)\b").expect("valid")
+    });
+    DENIED_CONTROL.is_match(label) || MORE.is_match(label)
+}
+
+/// Whether a window of an app (`App::Other`) may be read: not about passwords, accounts, privacy or security
+/// (`page_allowed`), and its selected page not about payment, billing or passwords.
+pub fn other_page_allowed(title: &str, selected: &[&str]) -> bool {
+    page_allowed(title, selected) && !selected.iter().any(|s| DENIED_WEB.is_match(s))
+}
+
 impl Target {
+    /// What the user calls the target: an app's own name for `App::Other`.
+    pub fn label(&self) -> &str {
+        if self.app == App::Other { &self.page } else { self.app.label() }
+    }
+
     /// Every change on it asks the user first (`needs_confirm`): a browser, and macOS Internet Accounts.
     pub fn confirms(&self) -> bool {
         self.app.browser() || (self.app == App::MacSystemSettings && internet_accounts_pane(&self.page))
@@ -346,6 +548,7 @@ impl Target {
                 Launch::Uri(format!("x-apple.systempreferences:{}", self.page))
             }
             App::Safari | App::Chrome | App::Edge | App::Firefox => Launch::Browser(self.app, self.url()),
+            App::Other => Launch::App(self.page.clone()),
         }
     }
 
@@ -656,6 +859,88 @@ mod tests {
             ("Touch ID & Password", ""),
         ] {
             assert!(!page_allowed(title, &[sel]), "{title} {sel}");
+        }
+    }
+
+    /// Any other app the request is about, by its name; the classes never operated, in every language Autoheal speaks,
+    /// by name, bundle id or program; the settings apps and browsers keep their own rules.
+    #[test]
+    fn any_app_and_the_refused_ones() {
+        for (os, name) in [("macos", "App Store"), ("windows", "Discord"), ("windows", "Microsoft Teams (work or school)"), ("macos", "Mail"), ("macos", "Rechner"), ("windows", "Spotify")] {
+            let t = target(os, "app", Some(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!((t.app, t.page.as_str(), t.label(), t.launch()), (App::Other, name, name, Launch::App(name.into())));
+            assert!(!t.confirms());
+        }
+        for (name, class) in [
+            ("1Password 7", "password"), ("Bitwarden", "password"), ("KeePassXC", "password"), ("Passwords", "password"), ("Passwörter", "password"), ("Пароли", "password"),
+            ("Keychain Access", "password"), ("Accesso Portachiavi", "password"), ("Schlüsselbundverwaltung", "password"), ("com.apple.keychainaccess", "password"), ("Credential Manager", "password"), ("Microsoft Authenticator", "password"),
+            ("PayPal", "money"), ("Revolut", "money"), ("Intesa Sanpaolo Mobile", "money"), ("Sparkasse", "money"), ("Ledger Live", "money"), ("Wallet", "money"), ("Сбербанк Онлайн", "money"),
+            ("Terminal", "shell"), ("com.apple.Terminal", "shell"), ("iTerm", "shell"), ("Windows PowerShell", "shell"), ("Prompt dei comandi", "shell"), ("Eingabeaufforderung", "shell"), ("Registry Editor", "shell"), ("regedit.exe", "shell"), ("Disk Utility", "shell"), ("Festplattendienstprogramm", "shell"), ("Script Editor", "shell"), ("Shortcuts", "shell"), ("Ubuntu", "shell"), ("Installer", "shell"),
+            ("Windows Security", "security"), ("Sicurezza di Windows", "security"), ("Norton 360", "security"), ("Malwarebytes", "security"), ("Kaspersky", "security"), ("Little Snitch", "security"), ("msmpeng.exe Defender", "security"),
+            ("TeamViewer", "remote"), ("AnyDesk", "remote"), ("Remote Desktop Connection", "remote"), ("Quick Assist", "remote"), ("Assistenza rapida", "remote"),
+            ("Task Manager", "system"), ("Activity Monitor", "system"), ("Monitoraggio Attività", "system"), ("Finder", "system"), ("File Explorer", "system"), ("Autoheal", "system"),
+            ("Brave Browser", "browser"), ("Opera", "browser"), ("Vivaldi", "browser"), ("Arc", "browser"),
+        ] {
+            let why = refused_app(name).unwrap_or_else(|| panic!("{name} ({class}) is not refused"));
+            assert!(target("macos", "app", Some(name)).is_err() && target("windows", "app", Some(name)).is_err(), "{name}");
+            let word = match class { "password" => "password", "money" => "money", "shell" => "terminals", "security" => "security", "remote" => "remote", "system" => "close_app", _ => "browser rules" };
+            assert!(why.contains(word), "{name}: {why}");
+        }
+        for name in ["App Store", "Discord", "Microsoft Teams", "Spotify", "Zoom", "Mail", "Outlook", "Slack", "Steam", "VLC", "Notes", "Photos", "Calendar", "Microsoft Store", "OneDrive", "Dropbox", "Signal", "WhatsApp", "Telegram"] {
+            assert_eq!(refused_app(name), None, "{name}");
+        }
+        // The settings apps and browsers by their names: their own app, never another app's rules.
+        for (os, name, app) in [("macos", "System Settings", "system_settings"), ("macos", "Impostazioni di Sistema", "system_settings"), ("macos", "Settings", "system_settings"), ("windows", "Settings", "settings"), ("windows", "Pannello di controllo", "control_panel"), ("windows", "Google Chrome", "chrome"), ("macos", "Safari", "safari"), ("windows", "Microsoft Edge", "edge")] {
+            let e = target(os, "app", Some(name)).unwrap_err();
+            assert!(e.contains(&format!("app {app}")), "{name}: {e}");
+        }
+        assert!(target("windows", "app", Some("Safari")).is_err(), "no Safari on Windows, and never as another app");
+        for bad in ["", "../x", "/Applications/Calculator.app", "a;b", "-a", "x".repeat(61).as_str(), "C:\\Windows\\cmd.exe"] {
+            assert!(target("macos", "app", Some(bad)).is_err(), "{bad}");
+        }
+        assert!(target("linux", "app", Some("Discord")).is_err());
+    }
+
+    /// The user's words name the app: a word of its name that says which app, or the whole name; never "the app".
+    #[test]
+    fn apps_the_user_named() {
+        assert!(app_named("App Store", "puoi controllarmi perche non funziona l´app store"));
+        assert!(app_named("Microsoft Teams", "turn off the Teams notification sounds"));
+        assert!(app_named("Microsoft Teams", "ich möchte, dass teams leiser ist"));
+        assert!(app_named("Discord", "Discord пищит при каждом сообщении"));
+        assert!(!app_named("Discord", "discordia"));
+        assert!(!app_named("App Store", "the app doesn't work"));
+        assert!(!app_named("Microsoft Teams", "microsoft word is slow"));
+        assert!(!app_named("1Password", "my password"));
+    }
+
+    /// A Windows window is the app's by its program or title, never a browser's, the shell's or a refused app's.
+    #[test]
+    fn windows_of_an_app() {
+        for (name, exe, title) in [("Discord", "discord.exe", "#general - Discord"), ("Microsoft Teams", "ms-teams.exe", "Chat | Microsoft Teams"), ("Microsoft Store", "applicationframehost.exe", "Microsoft Store"), ("Spotify", "spotify.exe", "Spotify Premium")] {
+            assert!(window_of(name, exe, title), "{name} {exe} {title}");
+        }
+        for (name, exe, title) in [("Discord", "msedge.exe", "Discord | Login"), ("Discord", "explorer.exe", "Discord"), ("Discord", "applicationframehost.exe", "Calculator"), ("Spotify", "notepad.exe", "Untitled - Notepad"), ("Discord", "keepassxc.exe", "Discord - KeePassXC"), ("Discord", "", "Discord")] {
+            assert!(!window_of(name, exe, title), "{name} {exe} {title}");
+        }
+    }
+
+    /// In another app: buying is never pressed; sending, deleting, signing in or out, installing ask first; its own
+    /// switches, pages and updates are neither.
+    #[test]
+    fn any_app_controls() {
+        for l in ["Buy", "Get Nitro $9.99", "4,99 €", "Subscribe", "Upgrade to Premium", "Acquista", "Jetzt kaufen", "Купить", "Free Trial"] {
+            assert!(purchase(l), "{l}");
+        }
+        for l in ["Send", "Delete Message", "Log Out", "Sign in", "Uninstall", "Install", "GET", "Download", "Move to Trash", "Elimina", "Esci", "Abmelden", "Löschen", "Удалить", "Отправить", "Archive", "Block"] {
+            assert!(sensitive(l) && !purchase(l), "{l}");
+        }
+        for l in ["Update", "Update All", "Aggiorna tutto", "Alle aktualisieren", "Обновить все", "Notifications", "Message sounds", "Voice & Video", "Back", "Settings", "Updates", "Allow"] {
+            assert!(!sensitive(l) && !purchase(l), "{l}");
+        }
+        assert!(other_page_allowed("Discord", &["Notifications"]));
+        for sel in ["Billing", "Subscriptions", "My Account", "Privacy & Safety", "Passwords"] {
+            assert!(!other_page_allowed("Discord", &[sel]), "{sel}");
         }
     }
 }

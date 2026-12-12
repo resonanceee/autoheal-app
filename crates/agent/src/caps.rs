@@ -140,8 +140,9 @@ pub static CAPS: &[Cap] = &[
     cap!("firewall_disable_rule", &[Windows], &["internet"], "disable one firewall rule that blocks a program", r"firewall|брандмауэр", Args::Model, Offer::Direct),
     cap!("rollback_driver", &[Windows], &["driver"], "go back to a device's previous driver",
         r"roll ?back|previous driver|older driver|driver precedente|vorherige\w* treiber|treiber zurück|откат|предыдущ\w* драйвер", Args::Model, Offer::Direct),
-    // Last: any typed tool above that covers the steps wins. Only in runs that offer it (`Config::ui_tool`).
-    cap!("ui", &[Windows, MacOs], &[], "change a setting in Settings, Control Panel or Device Manager (System Settings on a Mac, Internet Accounts included) the way the user would, after their yes",
+    // Last: any typed tool above that covers the steps wins. Only in runs that offer it (`Config::ui_tool`); steps it
+    // covers become the takeover offer (`ui::takeover_offer`), never for what it can't take over (`ui::takeable`).
+    cap!("ui", &[Windows, MacOs], &[], "do what the steps say in an installed app or a setting (Settings, Control Panel, Device Manager; System Settings on a Mac, Internet Accounts included) the way the user would, after their yes",
         crate::ui::INTENT, Args::Model, Offer::Direct),
 ];
 
@@ -170,7 +171,7 @@ pub fn find(os: Os, tool: &str, args: &Value) -> Option<&'static Cap> {
 /// The tool on this machine (`os`, the tools it offers: `can`) that does what `text` (an answer's summary and steps)
 /// tells the user to do; those of `category` first.
 pub fn covering(os: Os, category: &str, text: &str, can: &[String]) -> Option<&'static Cap> {
-    let here = |c: &&Cap| c.os.contains(&os) && can.iter().any(|n| n == c.call().0) && c.matches(text);
+    let here = |c: &&Cap| c.os.contains(&os) && can.iter().any(|n| n == c.call().0) && c.matches(text) && (c.tool != "ui" || crate::ui::takeable(text));
     CAPS.iter().filter(here).find(|c| c.categories.contains(&category)).or_else(|| CAPS.iter().filter(here).find(|c| c.categories.is_empty() || c.categories.contains(&category)))
 }
 
@@ -404,6 +405,37 @@ mod tests {
         assert_eq!(check_steps(MacOs, "freeform", Some("credentials"), false, false, "Apri Impostazioni di Sistema, Account Internet, e inserisci di nuovo la password dell'account.", &mac).reason, "credentials");
         // Privacy pages are never ui's (a typed tool may still cover them: app_media_access).
         assert_ne!(check_steps(MacOs, "camera", Some("os_forbids"), false, false, "Open System Settings, Privacy & Security, Camera, and switch Zoom on.", &mac).offer.map(|c| c.tool), Some("ui"));
+    }
+
+    /// Steps inside an app (owner's decision 2026-12-12) are ui's, in every language, while ui is offered; steps a
+    /// takeover can't do (a web page, the menu bar or the clock, restarting, quitting, an app never operated) aren't.
+    #[test]
+    fn steps_in_an_app_point_to_ui() {
+        let mut can = names(MacOs);
+        can.push("ui".into());
+        let ui = |text: &str| check_steps(MacOs, "freeform", Some("no_tool"), false, false, text, &can).offer.map(|c| c.tool);
+        for text in [
+            "Open the App Store and click Updates in the sidebar, then Update All.",
+            "Apri App Store dal Dock o da Launchpad e prova ad aprire la scheda Aggiornamenti.",
+            "Öffnen Sie Discord, klicken Sie auf Benutzereinstellungen und dann auf Benachrichtigungen.",
+            "Откройте Teams, нажмите на три точки и выберите Настройки, затем Уведомления.",
+            "In Microsoft Teams, click Settings and more, then Settings, and switch off Notification sounds.",
+        ] {
+            assert_eq!(ui(text), Some("ui"), "{text}");
+        }
+        for text in [
+            "Open Gmail in your browser, click the gear, then See all settings, and create a filter.",
+            "While on the Meet page, click the lock or camera icon at the left of the address bar, set Microphone and Camera to Allow, and reload the page.",
+            "Click the WiFi icon near the clock and pick the network named Home-5G.",
+            "Click the Apple menu in the menu bar and choose Restart.",
+            "Open 1Password, click Settings, then Security, and switch off Lock on sleep.",
+            "Open Terminal and click Settings, then Profiles.",
+            "Quit Zed: click its menu and choose Quit.",
+            "Plug the charger in.",
+        ] {
+            assert_ne!(ui(text), Some("ui"), "{text}");
+        }
+        assert_eq!(check_steps(MacOs, "freeform", Some("no_tool"), false, false, "Open the App Store and click Updates.", &names(MacOs)).offer.map(|c| c.tool), None, "no ui in the run: steps");
     }
 
     /// Steps that only name the clock as a place on the screen offer no clock fix (issue #35's gate: "Click the WiFi

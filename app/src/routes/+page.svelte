@@ -485,7 +485,7 @@
       convo = newConvo();
       turns.push({ prior: r });
     }
-    start({ category: "freeform", text: run.params.text, escalate: true, run_id: r.run_id, conversation_id: convo }, true, t.chatStill);
+    start({ category: "freeform", text: run.params.text, escalate: true, run_id: r.run_id, conversation_id: convo }, true, r.order ? t.orderStill : t.chatStill);
   }
 
   /** The sign-in popup while open; `then`: what goes on once signed in. */
@@ -1123,11 +1123,12 @@
         onsave={saveRun}
         onrestart={restart}
         onretry={(run) => { const { answer: _, ...again } = run.params; start(again, true); }}
-        onworks={() => {
+        onworks={(run) => {
           api.chatClick(convo, "done");
           // In the language of the answer it replies to (issue #29).
-          const s = answerStrings((turns.findLast((x) => "run" in x) as { run: { result: api.Result | null } } | undefined)?.run.result);
-          turns.push({ me: s.chatWorks }, { ai: s.chatGlad });
+          const s = answerStrings(run.result);
+          const [me, ai] = run.result?.order ? [s.orderWorks, s.orderGlad] : [s.chatWorks, s.chatGlad];
+          turns.push({ me }, { ai });
         }}
         onstill={(run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
         onlist={() => go("fix")}
@@ -1152,6 +1153,7 @@
                 <dd class="license">{t.account.plans[account.plan] ?? account.plan}<button class="btn" disabled={!account.upgrade_url} onclick={() => api.openAccountPage(account!.upgrade_url!).catch(console.error)}>{t.account.upgrade}</button></dd>
               </div>
               <div><dt>{t.chatTitle}</dt><dd>{t.account.usage(account.used, account.limit, resetsOn)}</dd></div>
+              {#if account.computer_used}<div><dt>{t.account.computer}</dt><dd>{t.account.usage(account.computer_used, account.limit, resetsOn)}</dd></div>{/if}
               {#if deleting}
                 <div class="confirm">
                   <dt>{t.account.delete}</dt>

@@ -8,7 +8,9 @@
 //! A window is read only when it belongs to the app: Settings (SystemSettings.exe, usually inside an
 //! ApplicationFrameHost frame), Device Manager (mmc.exe), or, for Control Panel, a window of its possible hosts that is
 //! new since the launch, so a File Explorer window the user had open is never read. Windows of elevated processes and
-//! the secure desktop (UAC prompt, Ctrl+Alt+Del) are refused: Windows does not let a normal app operate them.
+//! the secure desktop (UAC prompt, Ctrl+Alt+Del) are refused: Windows does not let a normal app operate them. Any
+//! other app (`App::Other`) is the Start menu's app by that name, started through its AppsFolder id; its windows are
+//! those whose program or title say that app (`allow::window_of`), never a browser's, the shell's or a refused app's.
 
 // The windows crate's constants keep their C names, and matching on them is clearer than chains of ==.
 #![allow(non_upper_case_globals)]
@@ -171,6 +173,8 @@ struct Top {
     hwnd: isize,
     pid: u32,
     class: String,
+    /// The window's title.
+    name: String,
 }
 
 /// Lives on the worker thread: UIA, its cache requests, and the elements of the last snapshot by key.
@@ -185,6 +189,8 @@ struct Worker {
     elements: HashMap<String, IUIAutomationElement>,
     /// Top-level windows that existed before the last launch.
     before: HashSet<isize>,
+    /// The app the last `Launch::App` started (`App::Other`): its name as the Start menu shows it.
+    other: Option<String>,
 }
 
 impl Worker {
@@ -197,6 +203,7 @@ impl Worker {
                 UIA_NativeWindowHandlePropertyId,
                 UIA_ProcessIdPropertyId,
                 UIA_ClassNamePropertyId,
+                UIA_NamePropertyId,
             ] {
                 top.AddProperty(p)?;
             }
@@ -239,6 +246,7 @@ impl Worker {
                 tree,
                 elements: HashMap::new(),
                 before: HashSet::new(),
+                other: None,
             })
         }
     }
@@ -260,11 +268,13 @@ impl Worker {
                     .CachedClassName()
                     .map(|c| c.to_string())
                     .unwrap_or_default();
+                let name = e.CachedName().map(|n| n.to_string()).unwrap_or_default();
                 out.push(Top {
                     e,
                     hwnd: h.0 as isize,
                     pid: pid as u32,
                     class,
+                    name,
                 });
             }
             Ok(out)
@@ -275,6 +285,15 @@ impl Worker {
         self.before = self.tops()?.iter().map(|t| t.hwnd).collect();
         match l {
             Launch::Uri(u) => open_uri(&u),
+            Launch::App(name) => {
+                let (id, shown) = start_app(&name)?;
+                if let Some(why) = crate::allow::refused_app(&id).or_else(|| crate::allow::refused_app(&shown)) {
+                    return Err(Fail::new("not_allowed", why));
+                }
+                open_uri(&format!("shell:AppsFolder\\{id}"))?;
+                self.other = Some(shown);
+                Ok(())
+            }
             Launch::Browser(app, url) => {
                 let exe = match app {
                     App::Chrome => "chrome.exe",
@@ -337,6 +356,7 @@ impl Worker {
             App::Chrome => exe == "chrome.exe",
             App::Edge => exe == "msedge.exe",
             App::Firefox => exe == "firefox.exe",
+            App::Other => self.other.as_deref().is_some_and(|n| crate::allow::window_of(n, exe, &t.name)),
             App::MacSystemSettings | App::Safari => false,
         }
     }
@@ -855,6 +875,39 @@ fn browser_exe(exe: &str) -> Option<std::path::PathBuf> {
         }
     }
     dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+}
+
+/// The Start menu's app called `name` (exactly, then starting with it, then containing it; the shortest wins), as
+/// `Get-StartApps` lists it for this user: its AppsFolder id and the name it shows. The name goes in through the
+/// environment, never into the script's text (which has no double quotes, so the command line keeps it whole).
+fn start_app(name: &str) -> Result<(String, String), Fail> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if !crate::allow::valid_app_name(name) {
+        return Err(Fail::new("bad_request", "That is not an app's name."));
+    }
+    let script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n$n = $env:AUTOHEAL_APP\n$all = @(Get-StartApps)\n\
+$a = $all | ? { $_.Name -eq $n } | select -First 1\n\
+if (-not $a) { $a = $all | ? { $_.Name -like ($n + '*') } | sort { $_.Name.Length } | select -First 1 }\n\
+if (-not $a) { $a = $all | ? { $_.Name -like ('*' + $n + '*') } | sort { $_.Name.Length } | select -First 1 }\n\
+if (-not $a) { exit 3 }\n$a.AppID\n$a.Name\nexit 0";
+    let root = std::env::var_os("SystemRoot").ok_or_else(|| Fail::new("failed", "Windows' folder is not known (SystemRoot is not set)."))?;
+    let ps = std::path::Path::new(&root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+    let out = std::process::Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("AUTOHEAL_APP", name.trim())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| Fail::new("failed", format!("The Start menu's apps could not be listed: {e}")))?;
+    if out.status.code() == Some(3) {
+        return Err(Fail::new("not_found", format!("No app called {name} is installed.")));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    match (lines.next(), lines.next()) {
+        (Some(id), Some(shown)) if out.status.success() => Ok((id.to_string(), shown.to_string())),
+        _ => Err(Fail::new("failed", format!("The Start menu's apps could not be listed (exit {:?}).", out.status.code()))),
+    }
 }
 
 /// Starts `exe` (found by the shell through App Paths) with `params`, on its own STA thread like `open_uri`.

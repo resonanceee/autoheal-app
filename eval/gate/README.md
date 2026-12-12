@@ -32,6 +32,8 @@ One file per topic in `cases/`, each a JSON list of cases:
   {"answer": "yes", "expect": {...}},  // yes | no | an option of the last question
   {"say": "it didn't ask", "soft": ["no_only_you"], "expect": {...}},
   {"assist": "bluetooth", "words": "Let Autoheal do it", "expect": {...}}  // "Let Autoheal do it" on that category's result
+  {"still": true, "say": "Non funziona ancora", "expect": {...}}  // "Still not working" on the last reply (say: optional)
+  {"undo": true, "expect": {...}}      // Undo on the last answer: its ui changes put back through the driver ("undo ok: ...")
  ],
  "variants": [{"lang": "it", "say": ["...", "..."]}]  // the same case with these typed turns (in order); optional "app"
 }                                                     // "id" (suffix instead of the language) and "machine" (merged)
@@ -76,7 +78,9 @@ never du, dich, dir, dein...).
 
 A case with `"ui_tool": true` is a device in the accessibility tool's A/B group (`converse --ui-tool`): the assistant may
 operate the windows in the machine's `ui` (`"<app> <page>"` to a tree of controls, `crates/agent/src/sim.rs`) through
-the real driver; without it the tool is never offered.
+the real driver; without it the tool is never offered. Any other installed app is `"app <its name>"` (found by name as on
+a real machine: "Teams" opens `"app Microsoft Teams"`; no such key: not installed); a control with `"goto": "<key>"`
+leads to that window (`"app Microsoft Teams/settings"`).
 
 Regexes (Python `re`) ignore case; `@name` uses a shared pattern from `gate.py` `MACROS`
 (`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`, `@du`), each in en/it/de/ru.

@@ -206,9 +206,7 @@ pub fn rollback(run_id: &str) -> Result<crate::Report, String> {
             a.status = crate::ActionStatus::RolledBack;
         }
     }
-    if !errors.is_empty() {
-        r.summary = format!("{} Autoheal put back what it could, but some changes could not be undone.", r.summary);
-    }
+    crate::engine::undone(&mut r, !errors.is_empty());
     if saved.is_some() {
         let _ = crate::save_report(&dir, &r);
     }

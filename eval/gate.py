@@ -273,7 +273,7 @@ def play(case, k, run_dir):
     d = os.path.join(run_dir, f"{case['id'].replace('@', '_')}-{k}")
     os.makedirs(os.path.join(d, "data"), exist_ok=True)
     json.dump(dict(case["sim"], now=case["sim"].get("now") or world_date(case["sim"].get("world", ""))), open(os.path.join(d, "sim.json"), "w"))
-    json.dump([{x: t[x] for x in ("say", "answer", "assist", "words") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
+    json.dump([{x: t[x] for x in ("say", "answer", "assist", "words", "still", "undo") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
     env = dict(os.environ, AUTOHEAL_DATA=os.path.join(d, "data"))  # pending questions etc. never touch the real data folder
     cmd = [BIN, "converse", "--sim", os.path.join(d, "sim.json"), "--turns", os.path.join(d, "turns.json"), "--locale", case["app"]]
     if case.get("ui_tool"):
@@ -345,7 +345,7 @@ def markdown(rep):
         for r in c["runs"]:
             L.append(f"Run {r['run'] + 1} (${r['cost']:.4f}, {r['secs']} s){': error ' + short(r['error'], 300) if r['error'] else ''}")
             for i, t in enumerate(c["turns"]):
-                said = t.get("say") if "say" in t else f"[{t.get('answer') or 'Let Autoheal do it: ' + t.get('assist', '')}]"
+                said = (f"[Still not working] {t.get('say', '')}".strip() if t.get("still") else t.get("say")) if "say" in t or t.get("still") else f"[{t.get('answer') or ('Undo' if t.get('undo') else 'Let Autoheal do it: ' + t.get('assist', ''))}]"
                 if i >= len(r["turns"]):
                     L.append(f"- **user:** {said}  \n  (not reached)")
                     continue

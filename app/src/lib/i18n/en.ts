@@ -164,6 +164,9 @@ export const en = {
   chatSecret: "(hidden)",
   chatWorks: "It works now",
   chatGlad: "Good. If it happens again, just tell me.",
+  // The same after an order ("close Teams"): nothing was broken, so thanks instead of "it works".
+  orderWorks: "Thanks",
+  orderGlad: "You're welcome.",
   // Under an answer with steps: the other two send that reply to the same conversation; "done" closes it.
   replyDone: "Done, it works now",
   replyNoHelp: "That didn't help",
@@ -184,6 +187,7 @@ export const en = {
     failed: "Voice input didn't work. Try again",
   },
   chatStill: "It's still not working",
+  orderStill: "It didn't work",
   // On a result, the way on when the fix wasn't what the user needed: the assistant starts from that result. The
   // first time, `describeLabel` under it says what happens next.
   tellAutoheal: "Not what you needed? Tell Autoheal",
@@ -443,6 +447,8 @@ export const en = {
     upgrade: "Upgrade",
     // `resets`: the next reset, already a short date ("6 Jan").
     usage: (used: number, limit: number, resets: string): string => `${used} of ${p(limit, { one: "1 question", other: "# questions" })} this month, resets ${resets}`,
+    // Shown when this computer has used more than the account: its count limits every account on it.
+    computer: "This computer (all accounts)",
     signOut: "Sign out",
     delete: "Delete account",
     deleteButton: "Delete",

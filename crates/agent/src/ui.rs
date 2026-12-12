@@ -14,6 +14,14 @@
 //! run ends with that one line, and the yes approves exactly that change (`Session::approved`), which the next run
 //! sends `confirmed`. Steps, time and cost carry over those questions (`offer`'s `steps`, `secs`), so one task stays
 //! within one budget.
+//!
+//! Any other installed app the user's words name (`app` "app", `name`; owner's decision 2026-12-12): one yes per task
+//! ("May Autoheal take control of Discord for a moment?"), then its own pages, switches and choices are operated like
+//! Settings; a control that sends, deletes, signs in or out or installs asks the user by name (`change_prompt`), buying
+//! is refused, nothing is typed but into a search box, and password managers, banking, terminals, security software
+//! and remote access are refused (`autoheal_a11y::allow::refused_app`, in the driver too). Its screen text goes to the
+//! model only, never to the trace kept for telemetry (`private`). Steps an answer would give for an app or a setting
+//! become the one-line offer to take over instead (`takeover_offer`); the no gets those steps back.
 
 use crate::agent::Os;
 use autoheal_core::journal::{EntryStatus, Journal, Undo};
@@ -25,6 +33,10 @@ use std::time::{Duration, Instant};
 /// The question's kind: a yes/no offer like `confirm_action`, but the yes runs the assistant again (service).
 pub const UI_OFFER: &str = "confirm_ui";
 pub const QUESTION: &str = "May Autoheal take control for a moment to change this in Settings?";
+/// The offer to do what an answer's steps say, in an app or a setting, instead of the steps (`takeover_offer`).
+pub const TAKEOVER: &str = "May Autoheal take control for a moment?";
+/// The no's line when the answer had only a claim besides its steps.
+pub const DIY: &str = "Here is how to do it yourself:";
 /// Steps (open, read, act) one task may take.
 pub const MAX_STEPS: usize = 25;
 /// Time from the first step on.
@@ -52,15 +64,19 @@ pub fn spec(os: Os) -> Value {
         Os::MacOs => "System Settings pane id, e.g. com.apple.Appearance-Settings.extension, com.apple.Displays-Settings.extension, com.apple.Sound-Settings.extension",
         _ => "settings: the ms-settings page, e.g. colors, display, sound, bluetooth, easeofaccess-visualeffects; control_panel: the applet's canonical name, e.g. Microsoft.Sound, Microsoft.PowerOptions; device_manager: none",
     };
+    let mut apps = apps;
+    apps.push("app");
     json!({"type": "function", "function": {"name": "ui", "description": format!(
-        "Operate {} for the user, the way they would by hand, when no typed tool does the change: open a page, read it, act on one element. \
+        "Operate {}, or any other installed app the user's request is about (app \"app\" with name, e.g. App Store, Microsoft Teams, Discord), for the user, the way they would by hand, when no typed tool does it: open a page, read it, act on one element. \
 The first call asks the user for a yes itself (the run ends with that question; never answer it yourself). After their yes: op open with the app and page, then act on refs from the outline (b button, c toggle, r radio, t text field, l link, i list item, x list box, s slider, a tab, e tree item, m menu item), one change at a time, and read the result each act returns: it is the real state, say only what it shows. \
 Passwords, accounts, privacy and security pages are the user's: refused, except macOS Internet Accounts (page com.apple.Internet-Accounts-Settings.extension) to switch off what one account brings to this Mac (its Calendars, Contacts, Mail...) or, when the user asks to remove the account, its Delete Account button: there every change asks the user itself and nothing is typed. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest. \
-A browser (safari, chrome, edge, firefox) only after the typed checks found nothing or the user says the fix didn't help: open its settings (page: {browsers}, or none) to check a website's permission, or site: the website the user named (e.g. discord.com/app) to check that web app's own settings (e.g. User Settings > Voice & Video: which camera and microphone it uses). Explore by meaning: open what leads to the setting, read, act. Every change asks the user itself (the run ends with that question). Nothing is typed into web pages, and sending, buying, deleting or signing in or out is refused.",
-        apps.iter().map(|a| a.replace('_', " ")).collect::<Vec<_>>().join(", ")),
+A browser (safari, chrome, edge, firefox) only after the typed checks found nothing or the user says the fix didn't help: open its settings (page: {browsers}, or none) to check a website's permission, or site: the website the user named (e.g. discord.com/app) to check that web app's own settings (e.g. User Settings > Voice & Video: which camera and microphone it uses). Explore by meaning: open what leads to the setting, read, act. Every change asks the user itself (the run ends with that question). Nothing is typed into web pages, and sending, buying, deleting or signing in or out is refused. \
+Another app (app \"app\", name as the user calls it): only one the user's words name; open it, find the page by reading (its settings, a tab, a list) and act. Its own switches and choices are done after the one yes; sending, deleting, signing in or out, installing and the like ask the user themselves; buying is refused; nothing is typed but into its search box. Password managers, banking or payment apps, terminals, security software and remote access are refused.",
+        apps[..apps.len() - 1].iter().map(|a| a.replace('_', " ")).collect::<Vec<_>>().join(", ")),
         "parameters": {"type": "object", "properties": {
             "op": {"type": "string", "enum": ["open", "read", "act"]},
-            "app": {"type": "string", "enum": apps, "description": "open: the app"},
+            "app": {"type": "string", "enum": apps, "description": "open: the app; \"app\" for any other installed app, with name"},
+            "name": {"type": "string", "description": "open, with app \"app\": the installed app's name as the user calls it, e.g. App Store"},
             "page": {"type": "string", "description": format!("open: {page}; a browser: {browsers} or none for its settings")},
             "site": {"type": "string", "description": "open, with app the browser, instead of page: the website the user named, e.g. discord.com/app"},
             "ref": {"type": "string", "description": "act: the element's ref from the outline, e.g. c3"},
@@ -109,6 +125,8 @@ pub struct Session {
     pub note: Option<String>,
     /// The app the last open went to when the call didn't name it (the agent records it with the call).
     pub resolved: Option<String>,
+    /// The steps the takeover offer replaced (`takeover_offer`): an app they name counts as named by the user.
+    offered: String,
 }
 
 impl Session {
@@ -128,13 +146,17 @@ impl Session {
             if let (Some(a), Some(p)) = (o["app"].as_str().filter(|a| !a.is_empty()), o["page"].as_str()) {
                 s.at = Some((a.into(), p.into()));
             }
+            if o["takeover"] == true {
+                s.offered = o["steps"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+            }
         }
         s
     }
 
-    /// Nothing changed yet and ui still works (not stopped, not declined): more can be done with it.
+    /// Nothing changed yet (a tab or button that only moves between pages is no change) and ui still works (not
+    /// stopped, not declined): more can be done with it.
     pub fn idle(&self) -> bool {
-        self.acts == 0 && self.stopped.is_none() && self.granted == Some(true)
+        self.changed.is_empty() && self.stopped.is_none() && self.granted == Some(true)
     }
 
     /// A browser settings page (`camera`) this run opened and read.
@@ -150,7 +172,7 @@ impl Session {
     /// The page read last is kept out of the trace that goes to telemetry: a browser's, or Internet Accounts' (the
     /// user's account names and addresses).
     pub fn private(&self) -> bool {
-        self.browser.is_some() || self.at.as_ref().is_some_and(|(_, p)| autoheal_a11y::allow::internet_accounts_pane(p))
+        self.browser.is_some() || self.at.as_ref().is_some_and(|(a, p)| a == autoheal_a11y::App::Other.name() || autoheal_a11y::allow::internet_accounts_pane(p))
     }
 
     fn refuse(&mut self, why: &str) -> Value {
@@ -209,6 +231,30 @@ impl Session {
                 _ => String::new(),
             };
             let given = args["app"].as_str().filter(|a| !a.is_empty());
+            // Any other app: "app" with its name, or its name given as the app (`App::Other`).
+            let other = autoheal_a11y::App::Other.name();
+            let known = |a: &str| a == other || autoheal_a11y::allow::apps(os_name(os)).iter().any(|x| x.name() == a);
+            // Its name: `name`, the page given with app "app", or the name given as the app.
+            let name = args["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).or(given.filter(|a| *a == other).and(named)).or(given.filter(|a| !known(a)));
+            if let Some(name) = name.filter(|_| given.is_none_or(|a| a == other || !known(a)) && !site_given) {
+                let t = match autoheal_a11y::allow::target(os_name(os), other, Some(name)) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        self.log.push(json!({"op": "open", "ok": false, "error": "not_allowed"}));
+                        return json!({"ok": false, "error": "not_allowed", "message": e});
+                    }
+                };
+                if !autoheal_a11y::allow::app_named(name, &format!("{}\n{}", self.said, self.offered)) {
+                    return json!({"ok": false, "error": "not_named", "message": format!("The user did not name {name}: Autoheal operates only the app their request is about.")});
+                }
+                let mut r = self.with(os, t, bridge);
+                // Another app has no pages to open by name (gate 1f34b43 app-store-update-macos-ui@en: page "Aggiornamenti",
+                // opened again and again): the way there is an act on what the outline shows.
+                if let Some(p) = args["page"].as_str().map(str::trim).filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case(name)).filter(|_| r["ok"] == true) {
+                    r["note"] = json!(format!("{name} has no pages to open by name: to reach \"{p}\", act on it in this outline (its sidebar item, tab or button), don't open again."));
+                }
+                return r;
+            }
             let app = given.or(in_value).unwrap_or(&default);
             let site = args["site"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("site:{}", s.trim_start_matches("https://").trim_start_matches("http://")));
             // Both given: a settings page named is what to open (the site's permission is on it); else the site.
@@ -227,6 +273,16 @@ impl Session {
         } else {
             None
         };
+        self.go(os, op, args, target, bridge)
+    }
+
+    /// An open of `t`, checked: asked, or done.
+    fn with(&mut self, os: Os, t: autoheal_a11y::Target, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Value {
+        self.go(os, "open", &json!({"op": "open"}), Some(t), bridge)
+    }
+
+    /// One call once its target (for an open) is known: the browser rules, the question, the budgets, the GUI.
+    fn go(&mut self, _os: Os, op: &str, args: &Value, target: Option<autoheal_a11y::Target>, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Value {
         if let Some(t) = target.as_ref().filter(|t| t.app.browser()) {
             if !self.checked {
                 return json!({"ok": false, "error": "not_yet", "message": "A browser is looked into only after the typed checks found nothing or the user says their fix didn't help: run the checks first."});
@@ -242,6 +298,7 @@ impl Session {
             let q = match autoheal_a11y::allow::site_host(&t.page) {
                 Some(site) if t.app.browser() => format!("May Autoheal open {site} in {app} and look at its settings?"),
                 None if t.app.browser() => format!("May Autoheal take control of {app} for a moment to look at its settings?"),
+                _ if t.app == autoheal_a11y::App::Other => format!("May Autoheal take control of {app} for a moment?", app = short_label(&t.page)),
                 _ => QUESTION.to_string(),
             };
             return json!({"outcome": "needs_user", "summary": q, "needs_user": {"kind": UI_OFFER, "prompt": q, "offer": {"app": t.app.name(), "page": t.page}}});
@@ -354,6 +411,10 @@ impl Session {
     /// yes still approving only that change.
     pub fn confirmed_change(&mut self, m: &mut dyn crate::agent::Machine, offer: Option<&Value>, out: &mut crate::agent::Outcome, trace: &mut Vec<Value>) -> bool {
         let (Some(c), Some(o)) = (self.approved.clone(), offer) else { return false };
+        // Another app's change (a press asked by name) is made by the model's own act again: nothing to read back.
+        if o["app"] == autoheal_a11y::App::Other.name() {
+            return false;
+        }
         let req = json!({"op": "apply", "app": o["app"], "page": o["page"], "path": o["path"], "confirm": c});
         let r = m.ui(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": e}));
         trace.push(json!({"tool": "ui", "args": req, "result": without_page(&r)}));
@@ -627,6 +688,44 @@ pub fn look_offer(out: &mut crate::agent::Outcome, os: Os, app: &str, page: &str
     true
 }
 
+/// Steps that a takeover can't do: a web page (the browser rules type nothing into one), the menu bar, taskbar or
+/// tray, restarting, quitting apps (close_app's), an app Autoheal never operates (`refused_app`).
+static NOT_TAKEN: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)browser|website|web ?page|web ?app|\bsite\b|\bsito\b|webseite|сайт|https?:|www\.|\.(com|it|de|ru|org|net)\b|gmail|outlook\.com",
+        r"|address bar|barra degli indirizzi|adressleiste|адресн\w* строк|lock icon|padlock|lucchetto|schloss|замок|reload|ricarica|neu laden|aktualisieren sie die seite|обновите страниц",
+        r"|menu bar|barra dei menu|menüleiste|строк\w* меню|taskbar|barra delle applicazioni|taskleiste|панел\w* задач|notification area|area di notifica|infobereich|\btray\b",
+        r"|control cent|centro di controllo|kontrollzentrum|пункт\w* управлени|near the clock|vicino all'orologio|neben der uhr|рядом с часами",
+        r"|restart|reboot|riavvia|neu ?start|перезагруз|shut ?down|spegni|herunterfahr|выключи|\bquit\b|force quit|esci da|beenden|заверши",
+    ))
+    .expect("valid")
+});
+
+/// Steps an answer would give that a takeover of an app or a setting can do (`caps`' ui): not `NOT_TAKEN`.
+pub fn takeable(text: &str) -> bool {
+    // The answer's own words about Autoheal name no app.
+    static SELF: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)autoheal").expect("valid"));
+    !NOT_TAKEN.is_match(text) && autoheal_a11y::allow::refused_app(&SELF.replace_all(text, "")).is_none()
+}
+
+/// The answer's steps for something in an app or a setting become the one-line offer to take over instead (owner's
+/// decision 2026-12-12: offer first, steps only after a no or a takeover that failed). The steps go with the offer: a
+/// no gets them back as they were (`declined_look`), a yes gives them to the model as the task (an app they name counts
+/// as named). False (nothing changed) without steps.
+pub fn takeover_offer(out: &mut crate::agent::Outcome, follow_q: &str) -> bool {
+    if out.steps_for_user.is_empty() {
+        return false;
+    }
+    let summary = out.summary.trim_end_matches(follow_q).trim().to_string();
+    let offer = json!({"takeover": true, "summary": summary, "steps": out.steps_for_user});
+    let steps = out.steps_for_user.join("\n");
+    let explained = [summary.as_str(), steps.as_str(), out.details.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+    (out.status, out.summary, out.details) = ("needs_user".into(), TAKEOVER.into(), explained);
+    (out.steps_for_user, out.steps_reason, out.os_limit) = (vec![], None, false);
+    out.needs_user = Some(json!({"kind": UI_OFFER, "prompt": TAKEOVER, "offer": offer}));
+    true
+}
+
 /// A no to `look_offer`'s question: the rules' steps it replaced, as the answer (the user does it; Autoheal looked at
 /// nothing). False for any other offer.
 pub fn declined_look(offer: Option<&Value>, out: &mut crate::agent::Outcome) -> bool {
@@ -731,7 +830,37 @@ fn hotspot_again(m: &mut dyn crate::agent::Machine, out: &mut crate::agent::Outc
 }
 
 /// The ui tool's intent for the capability registry: steps that walk the user through a settings app.
-pub const INTENT: &str = r"open (the )?settings|windows settings|system settings|system preferences|control panel|device manager|apri (le )?impostazioni|impostazioni di (windows|sistema)|pannello di controllo|gestione dispositivi|einstellungen (öffnen|von windows)|öffnen sie (die )?einstellungen|systemeinstellungen|systemsteuerung|geräte-manager|открой\w* (параметры|настройки)|параметры windows|системные настройки|панел\w* управлени|диспетчер устройств";
+pub const INTENT: &str = concat!(
+    r"open (the )?settings|windows settings|system settings|system preferences|control panel|device manager|apri (le )?impostazioni|impostazioni di (windows|sistema)|pannello di controllo|gestione dispositivi|einstellungen (öffnen|von windows)|öffnen sie (die )?einstellungen|systemeinstellungen|systemsteuerung|geräte-manager|открой\w* (параметры|настройки)|параметры windows|системные настройки|панел\w* управлени|диспетчер устройств",
+    // Steps inside an app: a control named after a verb that operates it, in en/it/de/ru.
+    r"|\b(open|click|tap|select|choose|tick|untick|uncheck|toggle|switch (it )?(on|off)|turn (it )?(on|off)|enable|disable|go to)\b.{0,80}\b(tab|menu|button|settings|preferences|options|sidebar|section|page|switch|checkbox|updates?|notifications?)\b",
+    r"|\b(apri\w*|clicca|fai clic|tocca|seleziona|scegli|spunta|togli la spunta|attiva|disattiva|vai (su|a|in))\b.{0,80}\b(scheda|menu|pulsante|bottone|impostazioni|preferenze|opzioni|barra laterale|sezione|pagina|interruttore|casella|aggiornament\w*|notifiche)\b",
+    r"|\b(öffnen|klicken|tippen|wählen|auswählen|aktivieren|deaktivieren|einschalten|ausschalten|gehen sie zu)\b.{0,80}\b(tab|registerkarte|menü|schaltfläche|taste|einstellungen|optionen|seitenleiste|abschnitt|seite|schalter|kästchen|updates?|aktualisierungen|mitteilungen|benachrichtigungen)\b",
+    r"|(откройте|нажмите|коснитесь|выберите|отметьте|снимите|включите|отключите|выключите|перейдите)\w*.{0,80}(вкладк|меню|кнопк|настройк|параметр|боков\w* панел|раздел|страниц|переключател|флажок|обновлени|уведомлени)",
+);
+
+/// `named_setting`'s question for an iPhone hotspot's data (Low Data Mode): what it does, then the take-over question.
+pub const LOW_DATA_QUESTION: &str = "Low Data Mode makes the Mac use less hotspot data. May Autoheal take control for a moment to switch it on?";
+
+/// `named_setting`'s setting for `LOW_DATA_QUESTION`, for the model (the Mac shows the label in its own language).
+const LOW_DATA_SETTING: &str = "Low Data Mode, in the Details of the network the Mac is connected to: switch it on";
+/// The answer once the yes to `LOW_DATA_QUESTION` switched it on: what it did and what waits (support.apple.com/102433:
+/// automatic updates and iCloud Photos pause), no numbers.
+pub const LOW_DATA_DONE: &str = "Low Data Mode is on for this hotspot, so updates and photo sync wait while the Mac is on it.";
+
+/// The yes to `LOW_DATA_QUESTION` (`offer`) switched Low Data Mode on (`s`, read back by the act): `LOW_DATA_DONE` is
+/// the answer, the model's own line and tips dropped. False otherwise (the model's answer stands).
+pub fn low_data_done(s: &Session, offer: Option<&Value>, out: &mut crate::agent::Outcome) -> bool {
+    // System Settings' label in the Mac's languages Autoheal has texts for.
+    static ON: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)toggle "(low data mode|modalità dati ridotti|datensparmodus|[^"]*экономи\w* данных)" on$"#).expect("valid")
+    });
+    if offer.is_none_or(|o| o["setting"] != LOW_DATA_SETTING) || out.status != "fixed" || !s.changed.iter().any(|c| ON.is_match(c)) {
+        return false;
+    }
+    (out.summary, out.steps_for_user, out.steps_reason) = (LOW_DATA_DONE.into(), vec![], None);
+    true
+}
 
 /// A setting the user's words name unambiguously, with the page it is on (`app`, `page`) and its label in English
 /// System Settings: the ui question goes to that page by rule, never a guess between look-alikes (gate 7fe5588
@@ -747,8 +876,26 @@ pub fn named_setting(os: Os, text: &str) -> Option<Value> {
         ))
         .expect("valid")
     });
-    (os == Os::MacOs && TINT.is_match(text))
-        .then(|| json!({"app": "system_settings", "page": "com.apple.Appearance-Settings.extension", "setting": "Allow wallpaper tinting in windows"}))
+    // Updating the store's apps (gate 2f50c6e app-store-update-macos-ui: "aggiorna le app dell'App Store" got the
+    // Mac's own update check, "nothing to install from the App Store"): the store, by rule.
+    static STORE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(update|updates|updating|aggiorn\w*|aktualisier\w*|обнов\w*)\b").expect("valid")
+    });
+    let store = |name: &str| autoheal_a11y::allow::app_named(name, text) && STORE.is_match(text);
+    // "My Mac is eating my hotspot data": Low Data Mode for the network it is on (support.apple.com/guide/mac-help/mh11935,
+    // Wi-Fi > the connected network's Details), asked with what it does.
+    static HOTSPOT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)hotspot|tethering|точк\w* доступа|хотспот|режим\w* модема").expect("valid"));
+    static DATA: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(data|usage|eat\w*|burn\w*|gigs?|dati|traffico|consum\w*|mangi\w*|daten\w*|verbrauch\w*)\b|трафик|данны|расход|жр[её]т|съеда").expect("valid")
+    });
+    match os {
+        Os::MacOs if HOTSPOT.is_match(text) && DATA.is_match(text) => Some(json!({"app": "system_settings", "page": "com.apple.wifi-settings-extension", "prompt": LOW_DATA_QUESTION,
+            "setting": LOW_DATA_SETTING})),
+        Os::MacOs if TINT.is_match(text) => Some(json!({"app": "system_settings", "page": "com.apple.Appearance-Settings.extension", "setting": "Allow wallpaper tinting in windows"})),
+        Os::MacOs if store("App Store") => Some(json!({"app": "app", "page": "App Store", "setting": "Updates in the sidebar, then Update All"})),
+        Os::Windows if store("Microsoft Store") => Some(json!({"app": "app", "page": "Microsoft Store", "setting": "Library, then Get updates"})),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -764,6 +911,37 @@ mod tests {
             assert!(named_setting(Os::MacOs, not).is_none(), "{not}");
         }
         assert!(named_setting(Os::Windows, "turn off the window tint").is_none());
+        // Updating the store's apps: the store, by rule (gate 2f50c6e: the Mac's own update check answered instead).
+        for said in ["aggiorna le app dell'App Store, fallo tu", "update my apps in the App Store, you do it", "Aktualisieren Sie die Apps im App Store", "обнови приложения в App Store"] {
+            assert_eq!(named_setting(Os::MacOs, said).map(|s| (s["app"].clone(), s["page"].clone())), Some((json!("app"), json!("App Store"))), "{said}");
+        }
+        assert_eq!(named_setting(Os::Windows, "update my apps in the Microsoft Store").map(|s| s["page"].clone()), Some(json!("Microsoft Store")));
+        for not in ["update macOS", "puoi controllarmi perche non funziona l´app store", "the app doesn't update"] {
+            assert!(named_setting(Os::MacOs, not).is_none(), "{not}");
+        }
+        // A hotspot's data: Low Data Mode on the Wi-Fi page; a hotspot that won't connect or data on home Wi-Fi is not it.
+        for said in ["my Mac is eating my hotspot data on the train", "il Mac mi sta mangiando i dati dell'hotspot", "Mein Mac verbraucht das Datenvolumen meines Hotspots", "Mac жрёт трафик через точку доступа"] {
+            assert_eq!(named_setting(Os::MacOs, said).map(|s| s["page"].clone()), Some(json!("com.apple.wifi-settings-extension")), "{said}");
+        }
+        for not in ["my Mac won't connect to my iPhone hotspot", "my Mac uses a lot of data at home", "il mio Mac non si connette all'hotspot dell'iPhone"] {
+            assert!(named_setting(Os::MacOs, not).is_none(), "{not}");
+        }
+        assert!(named_setting(Os::Windows, "my laptop is eating my hotspot data").is_none());
+        // Its yes, Low Data Mode read back on: the plain line, never the model's tips; another switch: the model's answer.
+        let offer = named_setting(Os::MacOs, "my Mac is eating my hotspot data");
+        let ses = |line: &str| Session { changed: vec![line.into()], ..Session::new(Some(true)) };
+        let fixed = || crate::agent::Outcome { status: "fixed".into(), summary: "Saved you 2 GB.".into(), steps_for_user: vec!["Check your data.".into()], ..Default::default() };
+        let mut out = fixed();
+        assert!(low_data_done(&ses("[c2] toggle \"Modalità dati ridotti\" on"), offer.as_ref(), &mut out));
+        assert_eq!((out.summary.as_str(), out.steps_for_user.len()), (LOW_DATA_DONE, 0));
+        for (line, o) in [("[c2] toggle \"Low Data Mode\" off", offer.clone()), ("[c3] toggle \"Limit IP address tracking\" on", offer.clone()), ("[c2] toggle \"Low Data Mode\" on", None)] {
+            let mut out = fixed();
+            assert!(!low_data_done(&ses(line), o.as_ref(), &mut out) && out.summary == "Saved you 2 GB.", "{line}");
+        }
+        // Its question names the store; the yes opens it by name.
+        let mut s = Session { said: "update my apps in the App Store".into(), ..Session::new(None) };
+        let q = s.call(Os::MacOs, &json!({"op": "open", "app": "app", "page": "App Store"}), &mut |_: &Value| -> Result<Value, String> { panic!("nothing before the yes") });
+        assert_eq!(q["needs_user"]["prompt"], "May Autoheal take control of App Store for a moment?");
     }
 
     fn ok_bridge(log: &mut Vec<Value>) -> impl FnMut(&Value) -> Result<Value, String> + '_ {
@@ -785,7 +963,7 @@ mod tests {
         assert_eq!(r["needs_user"]["prompt"], QUESTION);
         assert_eq!(r["needs_user"]["offer"], json!({"app": "settings", "page": "colors"}));
         assert!(sent.is_empty(), "nothing reaches the GUI before the yes");
-        assert_eq!(s.call(Os::Windows, &json!({"op": "open", "app": "notepad"}), &mut ok_bridge(&mut sent))["error"], "not_allowed", "not even asked for another app");
+        assert_eq!(s.call(Os::Windows, &json!({"op": "open", "app": "notepad"}), &mut ok_bridge(&mut sent))["error"], "not_named", "not even asked for an app the user didn't name");
         assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "c1", "action": "toggle"}), &mut ok_bridge(&mut sent))["error"], "bad_request");
         assert_eq!(s.summary().unwrap()["outcome"], "asked");
         let mut no = Session::new(Some(false));
@@ -902,8 +1080,46 @@ mod tests {
 
     #[test]
     fn spec_lists_this_os_apps() {
-        assert_eq!(spec(Os::Windows)["function"]["parameters"]["properties"]["app"]["enum"], json!(["settings", "control_panel", "device_manager", "chrome", "edge", "firefox"]));
-        assert_eq!(spec(Os::MacOs)["function"]["parameters"]["properties"]["app"]["enum"], json!(["system_settings", "safari", "chrome", "edge", "firefox"]));
+        assert_eq!(spec(Os::Windows)["function"]["parameters"]["properties"]["app"]["enum"], json!(["settings", "control_panel", "device_manager", "chrome", "edge", "firefox", "app"]));
+        assert_eq!(spec(Os::MacOs)["function"]["parameters"]["properties"]["app"]["enum"], json!(["system_settings", "safari", "chrome", "edge", "firefox", "app"]));
+    }
+
+    /// Any other app (owner's decision 2026-12-12): only one the user's words (or the steps the takeover replaced)
+    /// name, never a refused one, one question naming it; after the yes it opens by name and its screen text stays out
+    /// of the trace; a press asked by name is approved once and made by the model's own act again.
+    #[test]
+    fn any_app_the_user_named() {
+        let mut sent = vec![];
+        let mut s = Session { said: "aggiorna le app dell'App Store, fallo tu".into(), ..Session::new(None) };
+        let q = s.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "App Store"}), &mut ok_bridge(&mut sent));
+        assert_eq!((q["needs_user"]["kind"].as_str(), q["needs_user"]["prompt"].as_str()), (Some(UI_OFFER), Some("May Autoheal take control of App Store for a moment?")), "{q}");
+        assert_eq!(q["needs_user"]["offer"], json!({"app": "app", "page": "App Store"}));
+        assert_eq!(autoheal_core::i18n::tr("May Autoheal take control of App Store for a moment?", "de"), "Darf Autoheal kurz die Steuerung von App Store übernehmen?");
+        // Its name given as the app counts too; one the user didn't name, a refused one, a browser by another name: no.
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "open", "app": "App Store"}), &mut ok_bridge(&mut sent))["needs_user"]["offer"]["page"], "App Store");
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "Discord"}), &mut ok_bridge(&mut sent))["error"], "not_named");
+        let mut pw = Session { said: "1Password locks itself every minute".into(), ..Session::new(None) };
+        let r = pw.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "1Password"}), &mut ok_bridge(&mut sent));
+        assert!(r["error"] == "not_allowed" && r["message"].as_str().unwrap().contains("password"), "{r}");
+        assert_eq!(pw.call(Os::Windows, &json!({"op": "open", "app": "app", "name": "Google Chrome"}), &mut ok_bridge(&mut sent))["error"], "not_allowed");
+        assert!(sent.is_empty(), "nothing reaches the GUI before the yes");
+        // The yes: opened by name; its outline is private (kept out of the trace for telemetry).
+        let mut yes = Session { said: s.said.clone(), ..Session::after(Some(true), Some(&q["needs_user"]["offer"])) };
+        assert_eq!(yes.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "App Store"}), &mut ok_bridge(&mut sent))["ok"], true);
+        assert_eq!(sent[0], json!({"op": "open", "app": "app", "page": "App Store"}));
+        assert!(yes.private());
+        let again = yes.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "App Store", "page": "Aggiornamenti"}), &mut ok_bridge(&mut sent));
+        assert!(again["note"].as_str().unwrap().contains("act on it in this outline"), "{again}");
+        // The takeover's own steps name the app: named.
+        let offer = json!({"takeover": true, "summary": "", "steps": ["Open Discord, then User Settings."]});
+        let mut t = Session { said: "it beeps at every message".into(), ..Session::after(Some(true), Some(&offer)) };
+        assert_eq!(t.call(Os::Windows, &json!({"op": "open", "app": "app", "name": "Discord"}), &mut ok_bridge(&mut sent))["ok"], true);
+        // A press asked by name: the yes goes back to the model (no GUI apply for another app).
+        let pending = json!({"app": "app", "page": "Discord", "pending": {"kind": "click", "word": "button", "label": "Send", "action": "invoke", "value": null}});
+        let mut a = Session::after(Some(true), Some(&pending));
+        let mut m = Gui(json!({"ok": true}), vec![]);
+        assert!(!a.confirmed_change(&mut m, Some(&pending), &mut crate::agent::Outcome::default(), &mut vec![]) && m.1.is_empty() && a.approved.is_some());
+        assert_eq!(change_prompt(&pending["pending"], "Discord"), "Click \"Send\" in Discord?");
     }
 
     /// The GUI's driver for a browser change: asked first (`needs_confirm`), done when the request says confirmed.
@@ -1125,5 +1341,25 @@ mod tests {
         assert_eq!(tr("Chosen in Safari: \"FaceTime HD Camera\" for \"Camera\"", "de"), "In Safari gewählt: \"FaceTime HD Camera\" für \"Camera\"");
         assert_eq!(tr("May Autoheal open discord.com in Safari and look at its settings?", "de"), "Darf Autoheal discord.com in Safari öffnen und sich die Einstellungen ansehen?");
         assert_eq!(without_page(&json!({"ok": true, "outline": "window \"Discord\"", "now": "x"})), json!({"ok": true, "outline": "[page text not kept]", "now": "x"}));
+    }
+
+    /// Gate meet-problem-windows-ui (0.8.4): Meet's own Settings button and Audio tab pressed, nothing changed, then
+    /// steps. Moving between pages leaves ui idle, so the browser look's nudges still apply; a real change doesn't.
+    #[test]
+    fn moving_between_pages_is_no_change() {
+        let mut s = Session::new(Some(true));
+        let mut nav = |r: &Value| -> Result<Value, String> {
+            Ok(match r["op"].as_str() {
+                Some("act") => json!({"ok": true, "change": "none", "now": "[a1] tab \"Audio\""}),
+                _ => json!({"ok": true, "outline": "window \"Google Meet\"\n[a1] tab \"Audio\"\n"}),
+            })
+        };
+        s.call(Os::Windows, &json!({"op": "open", "app": "chrome", "site": "meet.google.com"}), &mut nav);
+        let r = s.call(Os::Windows, &json!({"op": "act", "ref": "a1", "action": "select"}), &mut nav);
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(s.idle(), "a tab is no change");
+        let mut set = |_: &Value| -> Result<Value, String> { Ok(json!({"ok": true, "change": "reversible", "now": "[c1] toggle \"Camera\" on"})) };
+        s.call(Os::Windows, &json!({"op": "act", "ref": "c1", "action": "toggle"}), &mut set);
+        assert!(!s.idle(), "a switch is a change");
     }
 }

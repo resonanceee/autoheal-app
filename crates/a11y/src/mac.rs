@@ -70,6 +70,8 @@ const MAX_DEPTH: usize = 40;
 #[derive(Default)]
 pub struct Ax {
     last: HashMap<String, CFRetained<AXUIElement>>,
+    /// The bundle id of the app the last `Launch::App` opened (`App::Other`): what its snapshots read.
+    other: Option<String>,
 }
 
 // SAFETY: the AX client API may be called from any thread (it messages the target app over IPC) and CF objects are
@@ -198,6 +200,42 @@ fn ax_fail(err: AXError, what: &str) -> Fail {
         ),
         e => Fail::new("failed", format!("{what} failed (AXError {}).", e.0)),
     }
+}
+
+/// An installed app by the name the user calls it (`allow::best_app` over each .app's file name and its localized
+/// name, "Rechner" for Calculator), in the folders apps install to: its bundle id. Refused apps, the settings app and
+/// the browsers (their own rules) are not opened this way.
+fn find_app(name: &str) -> Result<String, Fail> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let roots = ["/Applications".to_string(), "/Applications/Utilities".into(), "/System/Applications".into(), "/System/Applications/Utilities".into(), format!("{home}/Applications")];
+    let is_app = |p: &std::path::Path| p.extension().is_some_and(|e| e == "app");
+    let list = |d: &std::path::Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let fm = objc2_foundation::NSFileManager::defaultManager();
+    let apps: Vec<(String, Vec<String>)> = roots
+        .iter()
+        .flat_map(|r| list(std::path::Path::new(r)))
+        // An app, or a vendor's folder of apps ("Microsoft Office").
+        .flat_map(|p| if is_app(&p) { vec![p] } else if p.is_dir() { list(&p).into_iter().filter(|q| is_app(q)).collect() } else { vec![] })
+        .map(|p| {
+            let path = p.to_string_lossy().into_owned();
+            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let shown = fm.displayNameAtPath(&objc2_foundation::NSString::from_str(&path)).to_string();
+            (path, vec![stem, shown.trim_end_matches(".app").to_string()])
+        })
+        .collect();
+    let path = crate::allow::best_app(&apps, name).ok_or_else(|| Fail::new("not_found", format!("No app called {name} is installed.")))?;
+    let names = apps.iter().find(|(p, _)| p == path).map(|(_, n)| n.join(" ")).unwrap_or_default();
+    let id = objc2_foundation::NSBundle::bundleWithPath(&objc2_foundation::NSString::from_str(path))
+        .and_then(|b| b.bundleIdentifier())
+        .map(|i| i.to_string())
+        .ok_or_else(|| Fail::new("failed", format!("{name} has no bundle id.")))?;
+    if let Some(why) = crate::allow::refused_app(&id).or_else(|| crate::allow::refused_app(&names)) {
+        return Err(Fail::new("not_allowed", why));
+    }
+    if [SETTINGS, "com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac", "org.mozilla.firefox"].contains(&id.as_str()) {
+        return Err(Fail::new("not_allowed", format!("{name} is opened by its own app name (system_settings, safari, chrome, edge, firefox).")));
+    }
+    Ok(id)
 }
 
 impl Ax {
@@ -355,19 +393,23 @@ impl Ax {
         }
     }
 
-    /// Safari's Settings window, from its app menu: the item with the ⌘, shortcut (its name differs by language and
+    /// An app's Settings item in its app menu: the item with the ⌘, shortcut (its name differs by language and
     /// version: Settings…, Preferences…, Einstellungen…).
-    fn safari_settings(pid: libc::pid_t) -> Result<(), Fail> {
-        let a = unsafe { AXUIElement::new_application(pid) };
-        unsafe { a.set_messaging_timeout(2.0) };
-        let bar = attr(&a, "AXMenuBar").and_then(|v| v.downcast::<AXUIElement>().ok()).ok_or_else(|| Fail::new("failed", "Safari shows no menu bar."))?;
+    fn settings_item(a: &AXUIElement) -> Option<CFRetained<AXUIElement>> {
+        let bar = attr(a, "AXMenuBar").and_then(|v| v.downcast::<AXUIElement>().ok())?;
         // The app menu is the bar's second item (the Apple menu is the first).
-        let app_menu = children(&bar).into_iter().nth(1).ok_or_else(|| Fail::new("failed", "Safari's menu is not there."))?;
-        let item = children(&app_menu)
+        let app_menu = children(&bar).into_iter().nth(1)?;
+        children(&app_menu)
             .into_iter()
             .flat_map(|m| children(&m))
             .find(|i| text(i, "AXMenuItemCmdChar") == "," && attr(i, "AXMenuItemCmdModifiers").as_deref().and_then(number) == Some(0.0))
-            .ok_or_else(|| Fail::new("failed", "Safari's menu has no Settings item."))?;
+    }
+
+    /// Safari's Settings window, from its app menu (`settings_item`).
+    fn safari_settings(pid: libc::pid_t) -> Result<(), Fail> {
+        let a = unsafe { AXUIElement::new_application(pid) };
+        unsafe { a.set_messaging_timeout(2.0) };
+        let item = Self::settings_item(&a).ok_or_else(|| Fail::new("failed", "Safari's menu has no Settings item."))?;
         match unsafe { item.perform_action(&cfstr("AXPress")) } {
             AXError::Success => Ok(()),
             err => Err(ax_fail(err, "Settings")),
@@ -381,6 +423,15 @@ impl Platform for Ax {
     }
 
     fn launch(&mut self, t: &Target) -> Result<(), Fail> {
+        if let Launch::App(name) = t.launch() {
+            let id = find_app(&name)?;
+            let ok = std::process::Command::new("/usr/bin/open").args(["-b", &id]).status().is_ok_and(|s| s.success());
+            if !ok {
+                return Err(Fail::new("failed", format!("{name} did not open.")));
+            }
+            self.other = Some(id);
+            return Ok(());
+        }
         if let Launch::Browser(app, url) = t.launch() {
             let mut c = std::process::Command::new("/usr/bin/open");
             c.args(["-b", bundle(app)]);
@@ -431,17 +482,23 @@ impl Platform for Ax {
     }
 
     fn snapshot(&mut self, app: App) -> Result<Node, Fail> {
-        if !matches!(app, App::MacSystemSettings) && !app.browser() {
+        if !matches!(app, App::MacSystemSettings | App::Other) && !app.browser() {
             return Err(Fail::new(
                 "not_supported",
                 "This app is not operated on a Mac.",
             ));
         }
-        let pid = Self::pid(bundle(app))
+        let id = match (app, &self.other) {
+            (App::Other, Some(id)) => id.as_str(),
+            (App::Other, None) => return Err(Fail::new("not_open", "Open the app first (op open).")),
+            _ => bundle(app),
+        };
+        let pid = Self::pid(id)
             .ok_or_else(|| Fail::new("no_window", format!("{} is not open.", app.label())))?;
         let a = unsafe { AXUIElement::new_application(pid) };
         unsafe { a.set_messaging_timeout(2.0) };
-        if matches!(app, App::Chrome | App::Edge | App::Firefox) {
+        // Apps built on Chromium (Electron: Teams, Discord, Slack) build their accessibility only when asked, too.
+        if matches!(app, App::Chrome | App::Edge | App::Firefox | App::Other) {
             // Chromium and Firefox build their web pages' accessibility only for a client that asks for it.
             let yes: &CFType = CFBoolean::new(true);
             let name = if app == App::Firefox { "AXEnhancedUserInterface" } else { "AXManualAccessibility" };
@@ -457,7 +514,7 @@ impl Platform for Ax {
             })
             .ok_or_else(|| {
                 if self.trusted() {
-                    Fail::new("no_window", "System Settings has no window open.")
+                    Fail::new("no_window", format!("{} has no window open.", app.label()))
                 } else {
                     ax_fail(AXError::APIDisabled, "reading")
                 }
@@ -481,6 +538,14 @@ impl Platform for Ax {
         }
         let mut root = self.node(w, "w".into(), 0, &mut seen);
         root.role = Role::Window;
+        // Any other app: its Settings window opens from its app menu (Mail, Zoom, Spotify...), shown as one button.
+        if app == App::Other
+            && let Some(item) = Self::settings_item(&a)
+        {
+            let name = text(&item, "AXTitle");
+            root.children.push(Node { key: "menu:settings".into(), role: Role::Button, name, acts: vec![Act::Invoke], ..Node::default() });
+            self.last.insert("menu:settings".into(), item);
+        }
         Ok(root)
     }
 

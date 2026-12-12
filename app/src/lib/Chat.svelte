@@ -49,7 +49,7 @@
     onsave: (run: Run) => void;
     onrestart: (run: Run) => void;
     onretry: (run: Run) => void;
-    onworks: () => void;
+    onworks: (run: Run) => void;
     onstill: (run: Run) => void;
     /** Back to the problem list (while the assistant can't run). */
     onlist: () => void;
@@ -273,7 +273,7 @@
                   {#if replies}
                     <div class="chips" role="group" aria-label={s.userStepsTitle(r.steps_for_user.length)}>
                       {#if !info}
-                        <button class="chip big yes" onclick={onworks}>{s.replyDone}</button>
+                        <button class="chip big yes" onclick={() => onworks(run)}>{r.order ? s.orderWorks : s.replyDone}</button>
                         <button class="chip big" onclick={() => onsend(s.replyNoHelp)}>{s.replyNoHelp}</button>
                       {/if}
                       <button class="chip big" onclick={() => onsend(s.replyCantFind)}>{s.replyCantFind}</button>
@@ -283,10 +283,10 @@
                     {#if info && r.status !== "failed"}
                       <!-- only "Save report": a follow-up question goes in the box -->
                     {:else if (r.status === "fixed" || r.status === "healthy") && !replies}
-                      <button class="chip big yes" onclick={onworks}>{s.chatWorks}</button>
+                      <button class="chip big yes" onclick={() => onworks(run)}>{r.order ? s.orderWorks : s.chatWorks}</button>
                     {:else if r.status === "not_your_fault" || userSteps}
                       <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{s.checkAgain}</button>
-                      {#if userSteps && !replies}<button class="chip" onclick={onworks}>{s.chatWorks}</button>{/if}
+                      {#if userSteps && !replies}<button class="chip" onclick={() => onworks(run)}>{r.order ? s.orderWorks : s.chatWorks}</button>{/if}
                     {:else if r.status === "needs_reboot" && !run.calm}
                       <button class="chip" onclick={() => onrestart(run)}>{s.restartNow}</button>
                     {:else if r.status === "failed" && !run.calm}

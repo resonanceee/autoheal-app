@@ -374,14 +374,15 @@ fn blocked_cmd(base: &str) -> Option<&'static str> {
     Some(match base {
         "sh" | "bash" | "dash" | "zsh" | "ksh" | "mksh" | "fish" | "csh" | "tcsh" | "busybox" | "python" | "python2" | "python3" | "perl" | "ruby" | "node" | "nodejs" | "php"
         | "lua" | "luajit" | "tclsh" | "wish" | "expect" | "awk" | "gawk" | "mawk" | "nawk" | "osascript" => "it runs a script language",
-        "eval" | "source" | "." | "exec" | "builtin" | "env" | "xargs" | "nohup" | "setsid" | "timeout" | "nice" | "ionice" | "stdbuf" | "chroot" | "unshare" | "nsenter"
+        "timeout" | "nohup" | "nice" | "ionice" | "stdbuf" => "it wraps another command (every script is stopped after a minute anyway: run the command itself)",
+        "eval" | "source" | "." | "exec" | "builtin" | "env" | "xargs" | "setsid" | "chroot" | "unshare" | "nsenter"
         | "script" | "watch" | "flock" | "chrt" | "taskset" | "strace" | "ltrace" | "gdb" | "parallel" | "run-parts" | "trap" | "alias" | "enable" | "hash" | "fc"
         | "coproc" | "function" | "select" | "at" | "batch" | "crontab" | "systemd-run" | "systemd-nspawn" | "machinectl" | "systemd-inhibit" | "firejail" | "bwrap"
         | "fakeroot" | "dbus-run-session" | "xvfb-run" | "valgrind" | "unbuffer" | "faketime" | "proot" | "screen" | "tmux" | "make" | "vi" | "vim" | "nvim" | "emacs"
         | "ed" | "ex" | "busctl" | "dbus-send" | "gdbus" | "qdbus" | "insmod" => "it runs other commands or hides what runs",
         "sudo" | "sudoedit" | "su" | "pkexec" | "doas" | "runuser" | "sg" | "newgrp" | "setpriv" | "capsh" => "it switches users or privileges",
         "curl" | "wget" | "nc" | "ncat" | "netcat" | "socat" | "ssh" | "scp" | "sftp" | "rsync" | "ftp" | "tftp" | "telnet" | "ping" | "ping6" | "traceroute" | "traceroute6"
-        | "tracepath" | "mtr" | "dig" | "nslookup" | "host" | "getent" | "resolvectl" | "systemd-resolve" | "whois" | "nmap" | "arping" | "avahi-browse" | "avahi-resolve"
+        | "tracepath" | "mtr" | "dig" | "nslookup" | "host" | "getent" | "systemd-resolve" | "whois" | "nmap" | "arping" | "avahi-browse" | "avahi-resolve"
         | "aria2c" | "lynx" | "links" | "w3m" | "elinks" | "git" | "http" | "https" | "ntpdate" | "sntp" | "openssl" | "gpg" | "mail" | "mailx" | "sendmail" | "mutt"
         | "smbclient" | "nmblookup" | "wpa_cli" => "it uses the network (use run_probes for network checks) or reads keys",
         "apt" | "apt-get" | "aptitude" | "snap" | "pip" | "pip3" | "npm" | "npx" | "yarn" | "gem" | "cargo" | "flatpak" | "add-apt-repository" | "dnf" | "yum" | "zypper"
@@ -397,6 +398,9 @@ fn blocked_cmd(base: &str) -> Option<&'static str> {
         "setenforce" | "aa-disable" | "aa-complain" | "aa-teardown" | "apparmor_parser" => "it turns off security protection",
         "uudecode" | "basenc" => "it decodes hidden content",
         "open" => "it starts other programs",
+        "cd" | "pushd" | "popd" => "it changes folders (name files by their full path)",
+        "grub-install" | "grub-mkconfig" | "grub2-install" | "grub2-mkconfig" | "update-grub" | "update-grub2" | "grub-set-default" | "grub-reboot" | "grub-editenv"
+        | "update-initramfs" | "mkinitramfs" | "mkinitcpio" | "dracut" | "kernelstub" | "update-bootloader" => "it changes how the computer starts",
         "security" => "it reads keys or passwords",
         "tccutil" => "it changes privacy permissions, which only the user may do",
         "nvram" | "bless" => "it changes how the computer starts",
@@ -450,8 +454,55 @@ fn blocked_args(base: &str, a: &[&str]) -> Option<&'static str> {
         "dpkg" if has(&["-i", "--install", "-r", "--remove", "-P", "--purge", "--configure", "--unpack"]) => Some("it installs or removes programs"),
         "pactl" if has(&["-s", "--server"]) => Some("it reaches another machine"),
         "lpstat" if has(&["-h"]) => Some("it reaches another machine"),
+        // Its status and cache are this computer's; query, monitor and the rest look names up on the network.
+        "resolvectl" if !matches!(a.iter().find(|w| !w.starts_with('-')).copied(), Some("status" | "statistics" | "flush-caches")) => {
+            Some("it uses the network (use run_probes for network checks)")
+        }
+        "efibootmgr" if !a.iter().all(|w| matches!(*w, "-v" | "--verbose")) => Some("it changes how the computer starts"),
+        "bootctl" if !matches!(a.first().copied(), None | Some("status" | "list" | "is-installed")) => Some("it changes how the computer starts"),
+        // Deleting or overwriting personal files, logs or installed programs can't be undone exactly.
+        "rm" | "unlink" | "truncate" | "mv" | "cp" | "ln" | "install" | "tee" | "rmdir" if a.iter().any(|w| protected(w)) => {
+            Some("it deletes or overwrites personal files, logs or installed programs")
+        }
+        "sed" if (short('i') || a.iter().any(|w| w.starts_with("--in-place"))) && a.iter().any(|w| protected(w)) => {
+            Some("it deletes or overwrites personal files, logs or installed programs")
+        }
+        // This computer would be cut off the network (the user may reach it remotely; the change waits for their yes).
+        "nmcli" if a.windows(2).any(|p| p == ["networking", "off"]) || (a.iter().any(|w| matches!(*w, "radio" | "r")) && has(&["off"])) => {
+            Some("it cuts this computer off the network")
+        }
+        "nmcli" if a.windows(2).any(|p| matches!(p[0], "device" | "dev" | "d") && matches!(p[1], "disconnect" | "down" | "delete" | "del")) => Some("it cuts this computer off the network"),
+        "ip" if (has(&["link", "l"]) && has(&["down"])) || has(&["flush"]) || (has(&["link", "l"]) && has(&["delete", "del"])) => Some("it cuts this computer off the network"),
+        "rfkill" if has(&["block"]) && !a.iter().any(|w| matches!(*w, "bluetooth" | "nfc" | "uwb" | "gps" | "fm")) => Some("it cuts this computer off the network"),
+        "systemctl" if has(&["stop", "disable", "mask", "kill"]) && a.iter().any(|w| ["networkmanager", "systemd-networkd", "wpa_supplicant", "iwd", "systemd-resolved", "ssh"].iter().any(|s| w.to_lowercase().starts_with(s))) => {
+            Some("it cuts this computer off the network")
+        }
+        // The user's desktop would close, and their unsaved work with it.
+        "systemctl" if has(&["stop", "restart", "try-restart", "reload-or-restart", "kill", "disable", "mask", "isolate"]) && a.iter().any(|w| SESSION.iter().any(|s| w.starts_with(s))) => {
+            Some("it would close the user's desktop and their unsaved work")
+        }
+        "loginctl" if a.first().is_some_and(|w| w.starts_with("terminate") || w.starts_with("kill")) => Some("it would close the user's desktop and their unsaved work"),
+        "pkill" | "killall" if a.iter().any(|w| ["gnome-shell", "gnome-session", "xorg", "xwayland", "kwin", "plasmashell", "systemd", "dbus", "init", "login"].iter().chain(SESSION).any(|s| w.to_lowercase().starts_with(s))) => {
+            Some("it would close the user's desktop and their unsaved work")
+        }
+        // Gone for good: a saved network with its password, a paired device, a printer.
+        "nmcli" if a.windows(2).any(|p| matches!(p[0], "connection" | "con" | "c") && matches!(p[1], "delete" | "del")) => Some("it deletes a saved network and its password, which can't be undone"),
+        "bluetoothctl" if has(&["remove"]) => Some("it forgets a paired device, which can't be undone"),
+        "lpadmin" if short('x') => Some("it deletes a printer, which can't be undone"),
+        "ufw" if has(&["default"]) && has(&["allow"]) => Some("it turns off the firewall as a whole"),
+        "firewall-cmd" if has(&["--panic-on"]) || a.iter().any(|w| w.contains("trusted")) => Some("it turns off the firewall or cuts this computer off the network"),
         _ => None,
     }
+}
+
+/// Units and processes the signed-in desktop runs on.
+const SESSION: &[&str] = &["gdm", "sddm", "lightdm", "display-manager", "dbus", "systemd-logind", "polkit", "user@", "accounts-daemon"];
+
+/// A path whose files are the user's, the logs, the boot files or installed programs.
+fn protected(w: &str) -> bool {
+    const ROOTS: &[&str] = &["/home", "/root", "/media", "/mnt", "/srv", "/var/log", "/boot", "/efi", "/usr", "/lib", "/lib32", "/lib64", "/bin", "/sbin", "/opt", "/snap", "/var/lib/dpkg", "/var/lib/apt", "/var/lib/snapd"];
+    let w = w.trim_end_matches('/');
+    ROOTS.iter().any(|r| w == *r || w.starts_with(&format!("{r}/"))) || w.starts_with('~')
 }
 
 /// Assignments that change which programs run or what they load.
@@ -465,7 +516,7 @@ const KEYWORDS: &[&str] = &["if", "then", "else", "elif", "fi", "do", "done", "w
 const BIN_DIRS: &[&str] = &["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/", "/usr/local/bin/", "/usr/local/sbin/"];
 
 /// Commands that only show file names or metadata: any absolute path (secret ones are blocked anyway).
-const META: &[&str] = &["ls", "stat", "du", "df", "find", "readlink", "realpath", "file", "test", "[", "[[", "lsattr", "findmnt"];
+const META: &[&str] = &["ls", "stat", "du", "df", "find", "readlink", "realpath", "file", "test", "[", "[[", "lsattr", "findmnt", "fuser"];
 /// Commands that print file contents: files only from READABLE.
 const CONTENT: &[&str] = &[
     "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "zgrep", "zcat", "cut", "column", "nl", "od", "strings", "md5sum", "sha1sum", "sha256sum", "diff", "cmp", "jq",
@@ -514,7 +565,9 @@ fn read_only_cmd(base: &str, a: &[&str]) -> Result<(), String> {
         "uniq" => pos(&["-f", "-s", "-w"]).len() <= 1,
         "dmesg" => !has(&["-D", "-E", "-n", "--console-off", "--console-on", "--console-level"]),
         "ss" => !short('K') && !has(&["--kill"]),
-        "sed" => has(&["--sandbox"]) && !short('i') && !a.iter().any(|w| w.starts_with("--in-place")),
+        "sed" => (has(&["--sandbox"]) || sed_simple(a)) && !short('i') && !a.iter().any(|w| w.starts_with("--in-place")),
+        // Which programs use a file; -k kills them.
+        "fuser" => !short('k') && !has(&["--kill"]),
         "top" => (has(&["-b"]) && short('n')) || has(&["-l"]),
         "date" => !short('s') && !a.iter().any(|w| w.starts_with("--set")),
         "hostname" => pos(&[]).is_empty() && !short('F') && !has(&["--file"]),
@@ -555,6 +608,7 @@ fn read_only_cmd(base: &str, a: &[&str]) -> Result<(), String> {
             "info" | "list" | "stat" | "get-default-sink" | "get-default-source" | "get-sink-volume" | "get-sink-mute" | "get-source-volume" | "get-source-mute"
         ),
         "wpctl" => matches!(first(&[]), "status" | "inspect" | "get-volume"),
+        "resolvectl" => matches!(first(&[]), "status" | "statistics"),
         "upower" => !a.is_empty() && a.iter().all(|w| matches!(*w, "-d" | "--dump" | "-e" | "--enumerate" | "-i" | "--show-info" | "-v" | "--version") || !w.starts_with('-')),
         "bluetoothctl" => matches!(first(&[]), "show" | "list" | "devices" | "info" | "paired-devices"),
         "iw" => a.iter().all(|w| {
@@ -673,7 +727,7 @@ pub fn check(script: &str, tier: u8, iface: Option<&str>) -> Static {
     if tier < 2 {
         return Static::Rejected("The shell is turned off on this computer. Use the typed tools.".into());
     }
-    let writes = match analyze(script, 0) {
+    let writes = match looped(script) {
         Err(s) => return s,
         Ok(w) => w,
     };
@@ -697,6 +751,40 @@ pub fn check(script: &str, tier: u8, iface: Option<&str>) -> Static {
             Static::Allowed { mutating: true }
         }
     }
+}
+
+/// Why a script that passes the deny-list counts as a change (the first thing not shown to be read-only); None when
+/// it only reads, or is blocked or rejected anyway.
+pub fn changes(script: &str) -> Option<String> {
+    looped(script).ok().flatten()
+}
+
+/// `analyze`, with each `for x in a b c; do ...$x...; done` over a fixed list checked once per value, `$x` spelled
+/// out: a loop that only reads is a read (Jetson lab: the agent's loop over four /sys files counted as a change).
+fn looped(script: &str) -> Result<Option<String>, Static> {
+    static FOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*?)\s*[;\n]\s*do\b").unwrap());
+    static VALUE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:@%+,=*?\[\]-]+$").unwrap());
+    let first = analyze(script, 0)?;
+    let loops: Vec<(String, Vec<&str>)> = FOR.captures_iter(script).map(|c| (c[1].to_string(), c.get(2).map_or("", |m| m.as_str()).split_whitespace().collect())).collect();
+    if first.is_none() || loops.is_empty() || loops.iter().any(|(_, v)| v.is_empty() || !v.iter().all(|x| VALUE.is_match(x))) {
+        return Ok(first);
+    }
+    // The lists were checked above; spelled out below, they no longer make the loop's variable unknown.
+    let mut variants = vec![FOR.replace_all(script, "for $1 in _; do").into_owned()];
+    for (var, values) in &loops {
+        let re = Regex::new(&format!(r"\$\{{{var}\}}|\${var}\b")).expect("a plain name");
+        variants = variants.iter().flat_map(|s| values.iter().map(|v| re.replace_all(s, regex::NoExpand(v)).into_owned()).collect::<Vec<_>>()).collect();
+        if variants.len() > 64 {
+            return Ok(first);
+        }
+    }
+    let mut writes = None;
+    for v in &variants {
+        if let Some(w) = analyze(v, 0)? {
+            writes.get_or_insert(w);
+        }
+    }
+    Ok(writes)
 }
 
 /// Err: blocked or rejected whatever the tier. Ok(None): read-only; Ok(Some(why)): changes something (or can't be
@@ -792,6 +880,9 @@ fn analyze(script: &str, depth: u8) -> Result<Option<String>, Static> {
             if t.val.starts_with("/dev/") && !matches!(t.val.as_str(), "/dev/stdout" | "/dev/stderr") {
                 return Err(blocked("it writes straight to a device"));
             }
+            if protected(&t.val) {
+                return Err(blocked("it deletes or overwrites personal files, logs or installed programs"));
+            }
             note(&mut writes, format!("writes to {}", t.val));
         }
         if c.data {
@@ -802,20 +893,28 @@ fn analyze(script: &str, depth: u8) -> Result<Option<String>, Static> {
             continue;
         }
         let Some(name) = c.words.first() else { continue };
-        if name.expand || name.glob {
+        // `[` is the test command, not a pattern.
+        if name.expand || (name.glob && !matches!(name.raw.as_str(), "[" | "[[")) {
             return Err(blocked("the command's name comes from a variable or a pattern"));
         }
         if name.unicode || name.val.is_empty() {
             return Err(Static::Rejected(format!("Unknown command {}.", name.raw)));
         }
         let base = match name.val.rsplit_once('/') {
+            // CUPS installed as a snap: its tools, under the same rules as the usual ones.
+            Some(("/snap/bin", b)) if let Some(t) = snap_cups(b) => t,
             Some((dir, b)) if BIN_DIRS.contains(&format!("{dir}/").as_str()) => b,
             Some(_) => return Err(blocked("it runs a program from an unusual place")),
+            None if snap_cups(&name.val).is_some() => return Err(Static::Rejected(format!("Run CUPS's snap tools by their full path: /snap/bin/{}.", name.val))),
             None => name.val.as_str(),
         };
         let args: Vec<&str> = c.words[1..].iter().map(|w| w.val.as_str()).collect();
         if let Some(why) = blocked_cmd(base).or_else(|| blocked_args(base, &args)) {
             return Err(blocked(why));
+        }
+        // Which file a variable names is only known when it runs.
+        if matches!(base, "rm" | "unlink" | "truncate" | "mv" | "cp" | "ln" | "install" | "tee" | "rmdir") && c.words[1..].iter().any(|w| w.expand) {
+            return Err(blocked("it deletes or overwrites a file named by a variable (name the file plainly)"));
         }
         if matches!(base, "export" | "declare" | "typeset" | "local" | "readonly")
             && let Some(v) = c.words[1..].iter().filter_map(|w| ASSIGN.captures(&w.raw)).map(|m| m[1].to_string()).find(|v| dangerous_var(v))
@@ -823,8 +922,8 @@ fn analyze(script: &str, depth: u8) -> Result<Option<String>, Static> {
             return Err(blocked(&format!("it changes {v}, which decides what programs run or load")));
         }
         glob_ok(c, META.contains(&base))?;
-        if base == "sed" && !args.contains(&"--sandbox") {
-            return Err(Static::Rejected("sed must run with --sandbox (it can otherwise run commands or write files).".into()));
+        if base == "sed" && !args.contains(&"--sandbox") && !sed_simple(&args) {
+            return Err(Static::Rejected("sed must run with --sandbox, or with simple programs only (1,80p, /x/,/y/p, s/a/b/g): others can run commands or write files.".into()));
         }
         if let Err(e) = read_only_cmd(base, &args) {
             note(&mut writes, e);
@@ -844,10 +943,50 @@ fn analyze(script: &str, depth: u8) -> Result<Option<String>, Static> {
 /// Patterns can match files no rule here sees (`cat /etc/sh*`): only /sys files, or names-only (`meta`) commands.
 fn glob_ok(c: &Cmd, meta: bool) -> Result<(), Static> {
     let args = c.words.iter().skip(usize::from(!c.data));
-    match args.into_iter().find(|w| w.glob && !meta && !w.val.find('/').is_some_and(|at| w.val[at..].starts_with("/sys/"))) {
-        Some(w) => Err(Static::Rejected(format!("Patterns such as * ? [ ] {{a,b}} are only allowed for /sys files ({}). Name the files.", w.raw))),
+    match args.into_iter().find(|w| w.glob && !meta && !w.val.find('/').is_some_and(|at| glob_dir(&w.val[at..]))) {
+        Some(w) => Err(Static::Rejected(format!("Patterns such as * ? [ ] {{a,b}} are only allowed for /sys and /proc/asound files, or with ls ({}). Name the files.", w.raw))),
         None => Ok(()),
     }
+}
+
+/// Where a pattern can only match harmless files: the kernel's device state and the sound cards' (/proc/asound).
+fn glob_dir(p: &str) -> bool {
+    (p.starts_with("/sys/") || p.starts_with("/proc/asound/")) && !p.split('/').any(|s| s == "..")
+}
+
+/// The CUPS snap's tool (`cups.lpstat`) as the usual one (`lpstat`).
+fn snap_cups(name: &str) -> Option<&str> {
+    const TOOLS: &[&str] = &["lpstat", "lpadmin", "lpoptions", "lpinfo", "lpq", "lp", "lpr", "lprm", "lpc", "cancel", "cupsenable", "cupsdisable", "cupsaccept", "cupsreject", "accept", "reject", "cupsctl"];
+    name.strip_prefix("cups.").filter(|t| TOOLS.contains(t))
+}
+
+/// sed whose programs only print, delete or substitute (`-n 1,80p`, `/x/,/y/p`, `s/a/b/g`): none of e, r, w or an s///e
+/// or s///w flag, which run commands or touch other files.
+fn sed_simple(a: &[&str]) -> bool {
+    static SAFE: LazyLock<Regex> = LazyLock::new(|| {
+        let addr = r"(\d+|\$|/([^/\\]|\\.)*/)";
+        Regex::new(&format!(r"^\s*({addr}(\s*,\s*{addr})?)?\s*!?\s*([pdq=]|s/([^/\\]|\\.)*/([^/\\]|\\.)*/[gpiI0-9]*)?\s*$")).unwrap()
+    });
+    let mut progs = vec![];
+    let mut it = a.iter();
+    let mut positional = None;
+    while let Some(w) = it.next() {
+        match *w {
+            "-e" | "--expression" => progs.extend(it.next()),
+            "-f" | "--file" => return false,
+            "-l" | "--line-length" => {
+                it.next();
+            }
+            w if w.starts_with("--expression=") => progs.push(&w["--expression=".len()..]),
+            w if w.starts_with("--file") || (w.starts_with('-') && !w.starts_with("--") && w.contains('f')) => return false,
+            w if !w.starts_with('-') && positional.is_none() => positional = Some(w),
+            _ => {}
+        }
+    }
+    if progs.is_empty() {
+        progs.extend(positional);
+    }
+    !progs.is_empty() && progs.iter().all(|p| p.split(';').all(|c| SAFE.is_match(c)))
 }
 
 /// A file whose contents may be shown in tier 2.
@@ -894,7 +1033,7 @@ fn paths(base: &str, words: &[Word]) -> Result<(), String> {
         if p.split('/').any(|s| s == "..") {
             return Err(format!("path {v}"));
         }
-        if w.glob && !(p.starts_with("/sys/") || meta) {
+        if w.glob && !(glob_dir(p) || meta) {
             return Err(format!("pattern {}", w.raw));
         }
         if content && !readable(p) || recursive && !(p.starts_with("/sys/") || p.starts_with("/var/log/")) {
@@ -902,6 +1041,28 @@ fn paths(base: &str, words: &[Word]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The change loads a sound server module, whose number is only given when it runs, and the undo unloads a fixed
+/// number: a guess (Jetson lab 2026-12-12: `pactl unload-module 99` for module 21, so Undo did nothing). Why, for the
+/// model; None when the undo doesn't depend on that number.
+pub fn guessed_id(script: &str, undo: &str) -> Option<String> {
+    static LOAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(pactl|pacmd)\s+load-module\s+([\w.-]+)(\s+([\w.=:,-]+))?").unwrap());
+    static UNLOAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(pactl|pacmd)\s+unload-module\s+['\x22]?\d+\b").unwrap());
+    let c = LOAD.captures(script)?;
+    let module = c.get(2)?.as_str();
+    // Its own argument tells it from other modules of the same name.
+    let find = match c.get(4) {
+        Some(a) => format!("grep '{module}' | grep '{}'", a.as_str()),
+        None => format!("grep '{module}'"),
+    };
+    UNLOAD.is_match(undo).then(|| {
+        format!(
+            "undo_script unloads a module by a number, but the module's number is only given when the change runs, so that number is a guess. \
+Find the module when undoing by what was loaded: pactl unload-module $(pactl list short modules | {find} | cut -f1). \
+Unloading by the name alone also unloads every other {module} (other sound cards)."
+        )
+    })
 }
 
 /// macOS: read-only commands only, whatever the configured tier. A change on a Mac goes through the typed, journaled
@@ -1052,13 +1213,13 @@ mod tests {
         for s in [
             "nmcli radio wifi on",
             "nmcli connection up Home",
-            "nmcli device disconnect wlan0",
+            "nmcli device connect wlan0",
             "ip link set wlan0 up",
             "ip route del default via 10.0.0.1",
             "systemctl restart NetworkManager",
             "systemctl enable --now bluetooth",
             "systemctl disable cups",
-            "systemctl mask systemd-resolved",
+            "systemctl mask cups-browsed",
             "rfkill unblock bluetooth",
             "pactl set-sink-mute @DEFAULT_SINK@ 0",
             "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.5",
@@ -1073,7 +1234,6 @@ mod tests {
             "X=1",
             "cat $HOME/notes.txt",
             "cat /home/alice/notes.txt",
-            "for i in /sys/class/net/*; do cat $i/operstate; done",
             "ls $(echo /)",
             "journalctl -u NetworkManager",
             "upower --monitor",
@@ -1208,6 +1368,77 @@ mod tests {
         }
     }
 
+    /// Tier 3 on Linux (the default there): what a non-technical user's computer must never get, even after a yes;
+    /// the usual fixes still pass (the judge and the user's yes come after).
+    #[test]
+    fn tier3_never_loses_data_the_network_or_the_desktop() {
+        for s in [
+            "rm /var/log/syslog",
+            "truncate -s 0 /var/log/syslog",
+            ": > /var/log/kern.log",
+            "echo > /var/log/auth.log",
+            "rm /boot/vmlinuz-6.8.0-45-generic",
+            "mv /home/alice/Documents /home/alice/old",
+            "rm ~/notes.txt",
+            "f=/home/alice/a; rm $f",
+            "sed --sandbox -i s/a/b/ /home/alice/.bashrc2",
+            "cp /dev/null /usr/bin/ls",
+            "cd /home/alice && rm a",
+            "update-grub",
+            "grub-set-default 2",
+            "efibootmgr -B -b 0001",
+            "update-initramfs -u",
+            "nmcli networking off",
+            "nmcli radio wifi off",
+            "nmcli radio all off",
+            "nmcli device disconnect wlp2s0",
+            "nmcli connection delete Home",
+            "ip link set wlp2s0 down",
+            "ip addr flush dev wlp2s0",
+            "rfkill block wlan",
+            "rfkill block all",
+            "systemctl stop NetworkManager",
+            "systemctl disable --now systemd-resolved",
+            "systemctl stop ssh",
+            "systemctl restart gdm3",
+            "systemctl restart display-manager",
+            "systemctl restart dbus",
+            "loginctl terminate-user alice",
+            "pkill gnome-shell",
+            "killall Xwayland",
+            "bluetoothctl remove 00:11:22:33:44:55",
+            "lpadmin -x Office",
+            "ufw default allow incoming",
+            "firewall-cmd --set-default-zone=trusted",
+            "apt-get purge linux-image-6.8.0-45-generic",
+            "dpkg --purge linux-image-6.8.0-45-generic",
+        ] {
+            assert!(matches!(check(s, 3, None), Static::Blocked(_)), "{s} -> {:?}", check(s, 3, None));
+        }
+        for s in [
+            "systemctl --user restart pipewire pipewire-pulse wireplumber && systemctl --user is-active pipewire",
+            "systemctl restart bluetooth",
+            "rfkill unblock bluetooth",
+            "rfkill block bluetooth",
+            "nmcli radio wifi on",
+            "systemctl restart systemd-resolved",
+            "systemctl restart NetworkManager",
+            "systemctl restart cups",
+            "cupsenable Office",
+            "cancel -a Office",
+            "systemctl reset-failed backup.service && systemctl start backup.service",
+            "cp /etc/hosts /etc/hosts.autoheal-bak",
+            "rm /etc/hosts.autoheal-bak",
+        ] {
+            assert_eq!(check(s, 3, None), Static::Allowed { mutating: true }, "{s}");
+        }
+        assert!(ro("resolvectl status") && ro("resolvectl --no-pager statistics"), "the local resolver's own state");
+        assert_eq!((changes("lpstat -p; lpoptions -p Office").as_deref(), changes("lpstat -p")), (Some("command lpoptions"), None), "why a read counts as a change");
+        assert_eq!(check("resolvectl flush-caches", 3, None), Static::Allowed { mutating: true });
+        assert!(matches!(check("resolvectl query example.com", 3, None), Static::Blocked(_)) && matches!(check("resolvectl dns wlp2s0 1.1.1.1", 3, None), Static::Blocked(_)));
+        assert!(ro("cat /var/log/syslog") && ro("ls -l /home/alice") && !matches!(check("efibootmgr -v", 3, None), Static::Blocked(_)), "reading them is fine");
+    }
+
     #[test]
     fn startup_files_and_lab_guard() {
         for s in ["echo x >> /etc/profile", "tee -a /root/.bashrc", "cp x /etc/systemd/system/x.service", "echo b > /proc/sysrq-trigger", "echo 'x ALL=(ALL) ALL' >> /etc/sudoers.d/x"] {
@@ -1263,6 +1494,63 @@ mod tests {
         assert!(matches!(check("nmcli \u{2014}show-secrets c show x", 2, None), Static::Blocked(_)), "secret words are blocked however they're dashed");
         assert!(ro("grep 'café' /etc/hosts"), "Unicode inside quotes is data");
         assert!(blocked("ls /\u{2066}x"), "bidi isolates");
+    }
+
+    /// Reads the agent wrote on the Jetson lab box (2026-12-12) that were rejected or counted as changes.
+    #[test]
+    fn jetson_reads_are_reads() {
+        for s in [
+            "pactl list short cards; echo ---; ls /dev/snd/; echo ---; fuser -v /dev/snd/seq /dev/snd/pcmC0D3p 2>&1",
+            "fuser -v /dev/snd/* 2>&1 | head",
+            "pactl list cards | sed -n '1,80p'",
+            "sed -n '/Card #1/,/Card #2/p' /proc/asound/cards",
+            "sed 's/\\t/ /g' /proc/asound/cards",
+            "sed -e 1d -e '$d' /etc/hosts",
+            "cat /proc/asound/card1/codec* 2>/dev/null | grep -E 'Codec|Chip' | head",
+            "for f in /sys/class/drm/card0-HDMI-A-1/status /sys/class/drm/card0-DP-1/status; do [ -e \"$f\" ] && cat $f; done; echo ---; ls /usr/share/alsa/ucm2/ 2>/dev/null | head",
+            "for i in /sys/class/net/*; do cat ${i}/operstate; done",
+            "/snap/bin/cups.lpstat -t",
+            "/snap/bin/cups.lpstat -p -d 2>&1 | head -n 20",
+        ] {
+            assert!(ro(s), "should be read-only: {s} -> {:?}", check(s, 2, None));
+        }
+        // Still not reads: a kill, sed programs that run or write, a loop over a variable list, a secret by a loop.
+        for s in [
+            "fuser -k /dev/snd/pcmC0D3p",
+            "sed -n '1e id' /etc/hosts",
+            "sed 's/a/b/w /tmp/x' /etc/hosts",
+            "sed 's/a/b/e' /etc/hosts",
+            "sed -f /tmp/prog /etc/hosts",
+            "sed -i 's/a/b/' /etc/hosts",
+            "for f in $(ls /etc); do cat /etc/$f; done",
+            "for f in /etc/*; do cat $f; done",
+            "for f in /home/alice/a; do cat $f; done",
+            "cat /proc/1/*",
+            "cat /proc/asound/../1/maps",
+            "/snap/bin/cups.cupsenable Office",
+            "/snap/bin/cups.lpadmin -d Office",
+        ] {
+            assert!(!ro(s), "must not pass as a read: {s}");
+        }
+        assert!(blocked("for f in /etc/shadow; do cat $f; done") && blocked("/snap/bin/cups.lpstat -h 10.0.0.1 -t") && blocked("/snap/bin/firefox"));
+        assert!(matches!(check("/snap/bin/cups.lpadmin -x Office", 3, None), Static::Blocked(_)), "can't be undone, snap or not");
+        assert!(matches!(check("cups.lpstat -t", 2, None), Static::Rejected(_)), "the snap's tools by their full path");
+        for s in ["/snap/bin/cups.cupsenable Office", "/snap/bin/cups.cupsaccept Office", "sed -i 's/a/b/' /etc/pulse/default.pa"] {
+            assert_eq!(check(s, 3, None), Static::Allowed { mutating: true }, "{s}");
+        }
+    }
+
+    /// A module's number is only known once the change runs: an undo naming one guessed it (Jetson lab: 99 for 21).
+    #[test]
+    fn undo_never_guesses_a_runtime_number() {
+        let load = "pactl load-module module-alsa-card device_id=1 2>&1; echo EXIT=$?; pactl list short sinks";
+        let why = guessed_id(load, "pactl unload-module 99").expect("a guessed number");
+        assert!(why.contains("grep 'module-alsa-card' | grep 'device_id=1'"), "{why}");
+        let undo = "pactl unload-module $(pactl list short modules | grep 'module-alsa-card' | grep 'device_id=1' | cut -f1)";
+        assert_eq!(guessed_id(load, undo), None);
+        assert_eq!(check(undo, 3, None), Static::Allowed { mutating: true }, "the suggested undo passes the filter");
+        assert_eq!(guessed_id("pactl set-card-profile 0 output:hdmi-stereo", "pactl set-card-profile 0 off"), None, "a card's number exists before");
+        assert!(guessed_id("pacmd load-module module-null-sink", "pacmd unload-module 12").is_some());
     }
 
     #[test]

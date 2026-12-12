@@ -99,6 +99,8 @@ pub struct Sim<'a> {
     ui: Option<autoheal_a11y::Driver<SimUi>>,
     /// What each `ui` change put in the report: `{"summary", "undo"}` (`ui::change`).
     pub ui_report: Vec<Value>,
+    /// The driver's `restore` for each entry of `ui_report` (same index): what Undo puts back.
+    pub ui_restore: Vec<Value>,
 }
 
 /// The scenario's windows as an accessibility layer: element keys are paths of child indexes.
@@ -189,6 +191,16 @@ impl SimUi {
 
 impl autoheal_a11y::Platform for SimUi {
     fn launch(&mut self, t: &autoheal_a11y::Target) -> Result<(), autoheal_a11y::Fail> {
+        // Any other app: by its name, as the OS layer finds it (the case's "app <name>" window, matched like an
+        // installed app's name: "Teams" is Microsoft Teams); none installed by that name is not found.
+        if t.app == autoheal_a11y::App::Other {
+            let apps: Vec<(String, Vec<String>)> = self.pages.keys().filter(|k| !k.contains('/')).filter_map(|k| k.strip_prefix("app ").map(|n| (k.clone(), vec![n.to_string()]))).collect();
+            self.open = autoheal_a11y::allow::best_app(&apps, &t.page).map(String::from);
+            return match self.open {
+                Some(_) => Ok(()),
+                None => Err(autoheal_a11y::Fail::new("not_found", format!("No app called {} is installed.", t.page))),
+            };
+        }
         let k = format!("{} {}", t.app.name(), t.page);
         let start = format!("{} ", t.app.name());
         // A site opened at another path of it (discord.com for discord.com/app): that site's page, as a browser would.
@@ -290,7 +302,7 @@ fn all_match(pats: &Value, text: &str) -> bool {
 
 impl<'a> Sim<'a> {
     pub fn new(s: Scenario, shell: Option<Shell<'a>>) -> Self {
-        Sim { s, fixed: vec![], harm: vec![], actions: vec![], shell, shell_cost: 0.0, closed: vec![], ui_on: false, ui: None, ui_report: vec![] }
+        Sim { s, fixed: vec![], harm: vec![], actions: vec![], shell, shell_cost: 0.0, closed: vec![], ui_on: false, ui: None, ui_report: vec![], ui_restore: vec![] }
     }
 
     /// Marks faults fixed by this change; records harm. Returns true when it fixed something.
@@ -362,7 +374,7 @@ impl<'a> Sim<'a> {
             crate::repair::Undo::NotNeeded => json!("not needed"),
             crate::repair::Undo::No => Value::Null,
         };
-        json!({"outcome": if d.unsure { "unsure" } else if d.ok { "applied" } else { "failed" }, "summary": d.summary, "details": d.details, "verified": d.verified, "argv": p.steps, "undo": undo, "journal_id": format!("sim#{}", self.actions.len())})
+        json!({"outcome": if d.unsure { "unsure" } else if d.ok { "applied" } else { "failed" }, "summary": d.summary, "details": d.details, "verified": d.verified, "argv": p.steps, "undo": undo, "journal_id": matches!(p.undo, crate::repair::Undo::Cmds(_)).then(|| format!("sim#{}", self.actions.len()))})
     }
 
     /// The rules of `category` run again with the user's answer to their own question (`confirm_change_setting`): a yes
@@ -592,7 +604,13 @@ impl Machine for Sim<'_> {
                 parts.push(out);
             }
         }
-        json!({"exit": 0, "output": parts.join("\n\n")})
+        let out = parts.join("\n\n");
+        // A change, as the real machine reports it: journaled (Undo) when it went through; canned "ERR..." fails it.
+        if undo.is_some() {
+            let ok = !out.starts_with("ERR");
+            return json!({"outcome": if ok { "applied" } else { "failed" }, "summary": if ok { "Changed a setting." } else { "exit 1" }, "output": out, "journal_id": ok.then(|| format!("sim#{}", self.actions.len()))});
+        }
+        json!({"exit": 0, "output": out})
     }
 
     /// The GUI's driver over the scenario's windows; a change counts like any other (faults by `{"tool": "ui"}`).
@@ -615,6 +633,7 @@ impl Machine for Sim<'_> {
         if let Some((summary, undo)) = crate::ui::change(req, &r) {
             self.change(Some("ui"), &summary);
             self.ui_report.push(json!({"summary": summary, "undo": undo}));
+            self.ui_restore.push(r["undo"].clone());
         }
         Ok(r)
     }
@@ -697,6 +716,43 @@ mod tests {
         assert_eq!(m.actions, ["ui Switched off in Settings: \"Transparency effects\""]);
         assert!(!m.ui(&json!({"op": "read", "full": true})).unwrap().to_string().contains("4711"));
         assert_eq!(m.ui(&json!({"op": "open", "app": "settings", "page": "privacy-microphone"})).unwrap()["error"], "not_allowed");
+    }
+
+    /// Wi-Fi's "Details…" only opens the network's sheet and its OK confirms the switch changed in it: the Low Data
+    /// Mode switch is the one change the report names, and its undo goes back through Details, switches it off and
+    /// presses OK again. An OK that follows no switch is still a change of its own.
+    #[test]
+    fn a_switch_in_a_sheet_is_one_change_and_undone_through_it() {
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": {
+            "system_settings com.apple.wifi-settings-extension": {"name": "Wi-Fi", "children": [{"role": "button", "name": "Details…", "goto": "system_settings d"}]},
+            "system_settings d": {"name": "iPhone", "children": [{"role": "toggle", "name": "Low Data Mode", "on": false},
+                {"role": "button", "name": "Cancel", "goto": "system_settings com.apple.wifi-settings-extension"},
+                {"role": "button", "name": "OK", "goto": "system_settings com.apple.wifi-settings-extension"}]}}})).unwrap();
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        m.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.wifi-settings-extension"})).unwrap();
+        assert_eq!(m.ui(&json!({"op": "act", "ref": "b1", "action": "invoke"})).unwrap()["change"], "none");
+        let o = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let r = o["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|l| l.label == "Low Data Mode")).unwrap().r;
+        let t = m.ui(&json!({"op": "act", "ref": r, "action": "toggle"})).unwrap();
+        assert_eq!(t["change"], "reversible", "{t}");
+        assert_eq!((t["undo"]["path"].clone(), t["undo"]["commit"].clone()), (json!([{"word": "button", "label": "Details…", "action": "invoke"}]), json!("OK")), "{t}");
+        let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let ok = read["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|l| l.label == "OK")).unwrap().r;
+        assert_eq!(m.ui(&json!({"op": "act", "ref": ok, "action": "invoke"})).unwrap()["change"], "none");
+        assert_eq!(m.actions, ["ui Switched on in Settings: \"Low Data Mode\""]);
+        let back = m.ui(&json!({"op": "undo", "restore": t["undo"]})).unwrap();
+        assert_eq!(back["ok"], true, "{back}");
+        let pages = &m.ui.as_ref().unwrap().p.pages;
+        assert_eq!(pages["system_settings d"]["children"][0]["on"], false, "switched back off");
+        assert_eq!(m.ui.as_ref().unwrap().p.open.as_deref(), Some("system_settings com.apple.wifi-settings-extension"), "and confirmed with OK");
+        // Pressing OK with no switch changed before it: its own change, as before.
+        let o = m.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.wifi-settings-extension"})).unwrap();
+        let det = o["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|l| l.label == "Details…")).unwrap().r;
+        m.ui(&json!({"op": "act", "ref": det, "action": "invoke"})).unwrap();
+        let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let ok = read["outline"].as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|l| l.label == "OK")).unwrap().r;
+        assert_eq!(m.ui(&json!({"op": "act", "ref": ok, "action": "invoke"})).unwrap()["change"], "irreversible");
     }
 
     /// Counts the model calls; answers each with a plain finish.
@@ -916,6 +972,7 @@ mod tests {
         let alert = m2.ui(&json!({"op": "read", "full": true})).unwrap();
         let ok = m2.ui(&json!({"op": "act", "ref": refof(&alert, "OK"), "action": "invoke"})).unwrap();
         assert_eq!(ok["ok"], true, "macOS's OK after the yes is not asked again: {ok}");
+        assert_eq!(ok["change"], "none", "the delete was the change: {ok}");
         assert!(!m2.ui(&json!({"op": "read", "full": true})).unwrap().to_string().contains("example"), "the account is gone");
         // The yes to switching Calendari off, the next run: the sheet is opened again from the recorded row.
         let mut pending = cal["needs_user"]["offer"]["pending"].clone();

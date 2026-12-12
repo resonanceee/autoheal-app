@@ -18,7 +18,7 @@ pub struct AgentArgs {
     /// The category button the user pressed, if any (internet, audio, printer, slow, pointer, bluetooth).
     #[arg(long)]
     category: Option<String>,
-    /// PowerShell tier: 1 typed tools only, 2 + read-only PowerShell, 3 + changes with undo. Default: service config, else 2.
+    /// Shell tier: 1 typed tools only, 2 + read-only shell, 3 + changes with undo. Default: service config, else 3 on Linux, 2 elsewhere.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
     tier: Option<u8>,
     #[arg(long)]
@@ -83,7 +83,7 @@ pub struct JudgeArgs {
 
 fn config(a: &AgentArgs) -> Config {
     let mut c = Config::load();
-    c.tier = a.tier.unwrap_or(c.tier);
+    c.tier = a.tier.or(c.tier);
     for (o, f) in [(&a.intake_model, &mut c.intake_model), (&a.fix_model, &mut c.fix_model), (&a.non_english_fix_model, &mut c.non_english_fix_model), (&a.judge_model, &mut c.judge_model)] {
         if let Some(m) = o {
             *f = m.clone();
@@ -192,6 +192,10 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
         cfg.locale = autoheal_core::i18n::locale(l);
     }
     let (mut c, mut asked, mut out, mut cost, mut error) = (Convo::default(), None::<Asked>, vec![], 0.0, None);
+    // The last reply's result: what "Still not working" starts from.
+    let mut last: Option<Value> = None;
+    // The ui changes of the last turn: what its Undo puts back.
+    let mut last_ui = 0..0;
     for (i, t) in turns.iter().enumerate() {
         let (before, shell_before, ui_before) = (m.actions.len(), m.shell_cost, m.ui_report.len());
         // "Do it yourself" typed while the offer waits, "now it works" while "does it work now?" does: the yes to it,
@@ -259,6 +263,34 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                     (Err(m.answer_rules(cat, yes)), words, q.text)
                 }
             }
+        } else if t["still"] == true {
+            // "Still not working" on the last reply, as the service starts it (`fix_run` with `escalate`): the assistant
+            // inherits that result, with the words typed, if any (`agent::still_words`).
+            asked = None;
+            let Some(prior) = last.clone() else {
+                error = Some(format!("turn {}: \"still\" needs an earlier reply", i + 1));
+                break;
+            };
+            let mut cf = cfg.clone();
+            (cf.still_broken, cf.earlier) = (true, Some(c.clone()));
+            let words = agent::still_words(t["say"].as_str().unwrap_or("").trim());
+            let cat = prior["category"].as_str().filter(|x| agent::CATEGORIES.contains(x)).map(String::from);
+            (Ok(agent::run_from(&p, &mut m, &cf, &words, cat.as_deref(), Some(prior))), convo::user_words(&json!({"escalate": true})), words)
+        } else if t["undo"] == true {
+            // Undo on the last answer, as the service's `ui_rollback`: each ui change put back through the GUI, newest
+            // first, checked by reading it again.
+            asked = None;
+            let restores: Vec<Value> = m.ui_restore[last_ui.clone()].iter().rev().filter(|r| r.is_object()).cloned().collect();
+            let mut all = !restores.is_empty();
+            for r in &restores {
+                let back = m.ui(&json!({"op": "undo", "restore": r})).unwrap_or_else(|e| json!({"ok": false, "message": e}));
+                all &= back["ok"] == true;
+                let what = if back["ok"] == true { &back["now"] } else { &back["message"] };
+                m.actions.push(format!("undo {}: {}", if back["ok"] == true { "ok" } else { "failed" }, what.as_str().unwrap_or("")));
+            }
+            let summary = if all { "Undid the changes of this run." } else { "Some changes could not be undone." };
+            let v = json!({"category": c.turns.last().map_or("freeform", |t| t.category.as_str()), "status": if all { "fixed" } else { "failed" }, "summary": summary, "findings": [], "actions": [], "steps_for_user": []});
+            (Err(v), "Undo".to_string(), "Undo".to_string())
         } else if let Some(cat) = t["assist"].as_str() {
             // "Let Autoheal do it" on that category's result, as the service starts it: the button's rules run, then
             // Autoheal's own offer for what they found (`agent::assist`), no model; `words`: the button as the GUI says it.
@@ -273,7 +305,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             (Ok(o), words.clone(), words)
         } else {
             let Some(text) = t["say"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-                error = Some(format!("turn {}: needs \"say\", \"answer\" or \"assist\"", i + 1));
+                error = Some(format!("turn {}: needs \"say\", \"answer\", \"assist\" or \"undo\"", i + 1));
                 break;
             };
             asked = None;
@@ -296,7 +328,9 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                 a.push(json!({"fix": "ui", "status": "applied", "journal_id": if u["undo"] == true { json!(format!("sim-ui#{}", a.len())) } else { Value::Null }, "summary": u["summary"]}));
             }
         }
+        last_ui = if t["undo"] == true { 0..0 } else { ui_before..m.ui_report.len() };
         autoheal_core::fit_json(&mut v);
+        last = Some(v.clone());
         let o = o.ok();
         // The offer kept with the question stays out of the chat result (the service keeps it, the GUI never sees it).
         let need = o.as_ref().and_then(|o| o.needs_user.clone()).or_else(|| Some(v["needs_user"].clone()).filter(|n| n.is_object()));
@@ -327,7 +361,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
 /// What the chat shows of an assistant run, as the service sends it (the machine's report of the outcome).
 fn chat_result(o: &agent::Outcome, i: usize) -> Value {
     let status = if ["fixed", "healthy", "not_your_fault", "needs_user", "needs_reboot"].contains(&o.status.as_str()) { o.status.as_str() } else { "failed" };
-    let actions: Vec<Value> = o.trace.iter().filter(|t| t["result"]["outcome"] == "applied").map(|t| json!({"fix": t["tool"], "status": "applied", "journal_id": null, "summary": t["result"]["summary"].as_str().unwrap_or("")})).collect();
+    let actions: Vec<Value> = o.trace.iter().filter(|t| t["result"]["outcome"] == "applied").map(|t| json!({"fix": t["tool"], "status": "applied", "journal_id": t["result"]["journal_id"], "summary": t["result"]["summary"].as_str().unwrap_or("")})).collect();
     let mut need = o.needs_user.clone();
     if let Some(n) = need.as_mut().and_then(Value::as_object_mut) {
         n.remove("offer");

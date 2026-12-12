@@ -237,13 +237,20 @@ impl Hosted {
         [SIGN_IN_REQUIRED, INVITE_REQUIRED, CODE_DISABLED].into_iter().find(|c| self.usage["invite"] == *c)
     }
 
-    /// The signed-in account for the GUI: `{email, plan, used, limit, resets, upgrade_url?}`, or Null when not signed in.
+    /// The signed-in account for the GUI: `{email, plan, used, limit, resets, computer_used?, upgrade_url?}`, or Null when
+    /// not signed in. `used`: the account's own count; `computer_used`: this computer's, only when it is the larger one
+    /// (it limits every account on this computer).
     pub fn account(&self) -> Value {
         let u = &self.usage;
         if !u["account"].is_object() {
             return Value::Null;
         }
-        let mut a = serde_json::json!({"email": u["account"]["email"], "plan": u["account"]["plan"], "used": u["used"], "limit": u["limit"], "resets": u["resets"]});
+        // A proxy from before `account.used` sends only the larger count.
+        let own = if u["account"]["used"].is_u64() { &u["account"]["used"] } else { &u["used"] };
+        let mut a = serde_json::json!({"email": u["account"]["email"], "plan": u["account"]["plan"], "used": own, "limit": u["limit"], "resets": u["resets"]});
+        if u["used"].as_u64() > own.as_u64() {
+            a["computer_used"] = u["used"].clone();
+        }
         if let Some(url) = u["upgrade_url"].as_str() {
             a["upgrade_url"] = url.into();
         }
@@ -566,6 +573,15 @@ mod tests {
         assert!(heads[0].contains("Bearer ahs_old") && heads[1].contains("Bearer ahs_new") && heads[2].contains("Bearer ahs_new"));
         assert!(heads[3].starts_with("GET /v1/usage") && heads[3].contains("Bearer p1"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Each account shows its own count; this computer's shows too only when it is the larger (binding) one.
+    #[test]
+    fn the_account_shows_its_own_count_and_the_computer_count_only_when_larger() {
+        let h = |usage: &str| Hosted { base: String::new(), pass: String::new(), question: String::new(), http: ureq::Agent::config_builder().build().into(), usage: serde_json::from_str(usage).unwrap() };
+        let a = |used: u64, own: u64| h(&format!(r#"{{"used":{used},"limit":50,"resets":"2027-01-06","account":{{"email":"b@example.com","plan":"free","used":{own}}}}}"#)).account();
+        assert_eq!(a(5, 0), serde_json::json!({"email": "b@example.com", "plan": "free", "used": 0, "limit": 50, "resets": "2027-01-06", "computer_used": 5}));
+        assert_eq!(a(7, 7)["computer_used"], Value::Null);
     }
 
     /// Gate 6e4d620: a body that never came held the question 90 s and ended it with no retry.

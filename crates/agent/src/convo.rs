@@ -156,7 +156,7 @@ pub enum Reply {
 pub fn reply(text: &str) -> Option<Reply> {
     static WORKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(concat!(
-            r"(?i)\b(it )?(works?|working)( now| again| fine)?\b|\b(fixed|solved|resolved|all good|perfect|great)\b|they (can )?(hear|see) me|it'?s fine now",
+            r"(?i)\b(it )?(works?|working|worked)( now| again| fine)?\b|\b(fixed|solved|resolved|all good|perfect|great)\b|they (can )?(hear|see) me|it'?s fine now",
             r"|\bfunziona|\bva (bene|ora|adesso)\b|\brisolto\b|\bsistemato\b|mi (sentono|vedono)|tutto (ok|a posto)\b|perfetto",
             r"|funktioniert|\bgeht (jetzt|wieder)\b|\b(jetzt|nun) geht'?s\b|\b(jetzt|nun) geht es\b|\bes geht (jetzt|wieder)\b|\bklappt\b|\bgelöst\b|\bbehoben\b|(hören|sehen) mich|alles (gut|ok)\b",
             r"|работает|заработал|получилось|решено|(меня )?(слышно|видно|слышат|видят)|всё (хорошо|ок)|все (хорошо|ок)",
@@ -172,9 +172,20 @@ pub fn reply(text: &str) -> Option<Reply> {
         ))
         .expect("the DONE regex is valid")
     });
+    // It worked before, not now: "ieri funzionavano" was read as "it works now" (Jetson lab, 2026-12-12). Past forms
+    // that say so ("used to work", "funzionava", "funktionierte", "работало") and "worked" with a time before now.
+    static BEFORE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)\bused to work|\b(was|were) working\b|\bstopped working\b|\bworked\b.*\b(yesterday|before|earlier|until|last (week|night|time|month)|this morning)\b|\b(yesterday|earlier|last (week|night|time|month)|this morning)\b.*\bwork(ed|ing)\b",
+            r"|\bfunzionav\w*|\b(andava|andavano)\b|\bsmess[oa] di funzionare|\b(ieri|stamattina|l'altro giorno|la settimana scorsa|fino a)\b.*\bfunzion|\bfunzionat[oaie]\b.*\b(ieri|fino a)\b",
+            r"|\bfunktionierte\w*|\baufgehört\b|\b(gestern|vorher|früher|heute morgen|letzte woche)\b.*\b(funktioniert|ging|lief|klappte)\w*|\b(ging|lief|klappte)\b",
+            r"|\bработал[аои]?\b|\bперестал\w*|\b(вчера|раньше|до этого|утром)\b.*работа",
+        ))
+        .expect("the BEFORE regex is valid")
+    });
     // A negation wins: "it doesn't work", "non funziona", "it's on but they still can't hear me", "it didn't ask??".
     // Otherwise a question ("how does it work?") reports nothing.
-    if crate::media::not_fixed(text) {
+    if crate::media::not_fixed(text) || BEFORE.is_match(text) {
         Some(Reply::Fails)
     } else if text.trim_end().ends_with(['?', '？']) {
         None
@@ -469,6 +480,28 @@ mod tests {
             ("it is turned on but they still can't hear me", Some(Reply::Fails)),
             ("non funziona", Some(Reply::Fails)),
             ("всё ещё ничего", Some(Reply::Fails)),
+            // Worked before, not now (Jetson lab 2026-12-12: "Bene, ora funziona." with no sound).
+            ("Le casse sono collegate al jack audio e ieri funzionavano", Some(Reply::Fails)),
+            ("ieri funzionava", Some(Reply::Fails)),
+            ("fino a ieri ha funzionato", Some(Reply::Fails)),
+            ("prima andava benissimo", Some(Reply::Fails)),
+            ("ha smesso di funzionare", Some(Reply::Fails)),
+            ("it worked yesterday", Some(Reply::Fails)),
+            ("it used to work fine", Some(Reply::Fails)),
+            ("it was working this morning", Some(Reply::Fails)),
+            ("the speakers stopped working", Some(Reply::Fails)),
+            ("gestern funktionierte es noch", Some(Reply::Fails)),
+            ("es hat gestern funktioniert", Some(Reply::Fails)),
+            ("vorher ging es", Some(Reply::Fails)),
+            ("вчера работало", Some(Reply::Fails)),
+            ("раньше всё работало", Some(Reply::Fails)),
+            ("перестал работать звук", Some(Reply::Fails)),
+            // Still "it works now".
+            ("it worked!", Some(Reply::Works)),
+            ("ha funzionato, grazie", Some(Reply::Works)),
+            ("funzionano", Some(Reply::Works)),
+            ("es hat funktioniert", Some(Reply::Works)),
+            ("заработало", Some(Reply::Works)),
             ("which one?", None),
             ("how does it work?", None),
             ("ok", None),

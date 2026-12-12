@@ -1064,31 +1064,9 @@ pub fn close_not_open(trace: &[Value]) -> Option<String> {
     wanted(&calls[0]["args"]).first().map(|app| format!("{app} is not open."))
 }
 
-/// A name `open_app` takes: an app's name as users write it, never a path, a URL, an option or wildcard characters
-/// (it reaches `open -a`, a PowerShell single-quoted string and a .desktop name match).
-pub fn valid_app_name(n: &str) -> bool {
-    let n = n.trim();
-    (1..=60).contains(&n.chars().count()) && !n.starts_with(['-', '.']) && !n.chars().any(|c| c.is_control() || "/\\:\"<>|*?[]`$%;&{}~".contains(c))
-}
-
-/// The app whose names (`apps`: an id and the names it shows, localized ones too) fit `want` best: one named exactly
-/// that, else one whose name starts with it, else one with it as a whole word ("teams" is Microsoft Teams); the
-/// shortest name wins a tie (Spotify over "Spotify Uninstaller"). None: no installed app has that name.
-pub fn best_app<'a>(apps: &'a [(String, Vec<String>)], want: &str) -> Option<&'a str> {
-    let w = norm(want);
-    if w.is_empty() {
-        return None;
-    }
-    let word = regex::Regex::new(&format!(r"(^|\W){}($|\W)", regex::escape(&w))).ok()?;
-    let rank = |n: &str| {
-        let n = norm(n);
-        if n == w { Some(0) } else if n.starts_with(&w) { Some(1) } else if word.is_match(&n) { Some(2) } else { None }
-    };
-    apps.iter()
-        .filter_map(|(id, names)| names.iter().filter_map(|n| rank(n).map(|r| (r, n.chars().count()))).min().map(|k| (k, id.as_str())))
-        .min_by_key(|(k, _)| *k)
-        .map(|(_, id)| id)
-}
+/// A name `open_app` takes (it reaches `open -a`, a PowerShell single-quoted string and a .desktop name match), and the
+/// installed app a name fits best: the same as the ui tool's for any other app.
+pub use autoheal_a11y::allow::{best_app, valid_app_name};
 
 /// The names a Linux app's .desktop file shows in menus (`Name`, its translations, `GenericName`); None for one that
 /// isn't an app shown in menus (`NoDisplay`, `Hidden`, another `Type`).

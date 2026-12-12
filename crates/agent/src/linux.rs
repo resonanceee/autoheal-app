@@ -451,12 +451,18 @@ impl Machine for LinuxMachine<'_> {
                     out = text;
                     if code == 0 { Ok("Changed a setting.".into()) } else { Err(format!("exit {code}")) }
                 });
-                json!({"outcome": r["outcome"], "output": out})
+                json!({"outcome": r["outcome"], "output": out, "journal_id": r["journal_id"]})
             }
             None => {
                 let (code, out) = run_sh(&argv);
                 json!({"exit": code, "output": out})
             }
+        }
+    }
+
+    fn name_change(&mut self, summary: &str) {
+        if let Some(a) = self.actions.last_mut().filter(|a| a.fix == "shell") {
+            a.summary = summary.into();
         }
     }
 
@@ -483,15 +489,21 @@ impl Machine for LinuxMachine<'_> {
 }
 
 impl LinuxMachine<'_> {
-    /// How a script runs. Audio tools (pactl, wpctl) need the signed-in user's sound server: such a script runs as the
-    /// desktop session's user, in that session (the undo too).
+    /// How a script runs. Audio tools (pactl, wpctl) need the signed-in user's sound server and `systemctl --user` their
+    /// service manager (PipeWire, WirePlumber): such a script runs as the desktop session's user, in that session (the
+    /// undo too).
     fn argv(&mut self, script: &str) -> Vec<String> {
         let a = sh_argv(script);
-        match self.ctx.session().filter(|_| script.contains("pactl") || script.contains("wpctl")) {
+        match self.ctx.session().filter(|_| in_session(script)) {
             Some(s) => s.argv(&a.iter().map(String::as_str).collect::<Vec<_>>(), SH_TIMEOUT.as_secs() as u32 - 5, true),
             None => a,
         }
     }
+}
+
+/// The script talks to the signed-in user's own sound server or service manager.
+fn in_session(script: &str) -> bool {
+    script.contains("pactl") || script.contains("wpctl") || script.contains("systemctl --user")
 }
 
 /// One plain command runs as argv; anything with shell syntax through bash without profile or rc files.

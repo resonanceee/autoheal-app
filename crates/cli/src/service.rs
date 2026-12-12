@@ -343,6 +343,7 @@ fn fix(p: &Value, progress: Progress, who: Option<&Caller>) -> Result<Value, Str
     let r = fix_run(p, progress, earlier.clone(), prior.clone()).map(|mut v| {
         autoheal_core::fit_json(&mut v);
         answer_language(&mut v, p, earlier.as_ref());
+        order_flag(&mut v, p, earlier.as_ref());
         v
     });
     if let Ok(v) = &r {
@@ -376,6 +377,21 @@ fn answer_language(v: &mut Value, p: &Value, earlier: Option<&Convo>) {
     }
     let typed = p["text"].as_str().map(str::trim).filter(|t| !t.is_empty() && p["answer"].as_object().is_none_or(|a| a.is_empty()));
     v["language"] = json!(agent::turn_language(typed, None, earlier, i18n::locale(p["locale"].as_str().unwrap_or(""))).0);
+}
+
+/// `order` on an answer to an order ("close Teams"), so the chat thanks rather than says "It works now"; missing: a
+/// problem. By the user's words (`agent::is_order`): a button's answer carries the request's text, a typed yes to the
+/// offer is about the turn that asked. Never on an answer about what an app is.
+// shortcut: a typed yes to an offer that itself answered an offer reads "Yes, go ahead." there; upgrade if gates show it.
+fn order_flag(v: &mut Value, p: &Value, earlier: Option<&Convo>) {
+    let text = p["text"].as_str().unwrap_or("");
+    let words = match convo::typed_yes(earlier, text) {
+        Some(_) => earlier.and_then(|c| c.turns.last()).map_or("", |t| t.user.as_str()),
+        None => text,
+    };
+    if v["category"] != agent::INFO && agent::is_order(words) {
+        v["order"] = json!(true);
+    }
 }
 
 /// The offer `v` asks, as `remember` kept it for the yes (with what the yes does, which the result doesn't carry).
@@ -557,7 +573,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
     // The fix model inherits everything that run checked and changed; the rules don't run again.
     if let Some(prior) = prior {
         let cat = prior["category"].as_str().filter(|c| agent::CATEGORIES.contains(c)).map(String::from);
-        let words = if text.is_empty() { "It's still not working.".to_string() } else { format!("{text} (It's still not working after Autoheal's last try.)") };
+        let words = agent::still_words(text);
         return match assistant() {
             Ok(provider) => run_agent(provider.as_ref(), p, cat.as_deref(), &words, Some(prior), confirmed, earlier, true, progress, None),
             Err((id, finding, summary, _)) => to_json(failure(
@@ -1431,6 +1447,23 @@ mod tests {
         assert_eq!(decide(json!({}), de_app(json!({"text": "the sound is gone"})), None), "en", "the words typed (the assistant offline)");
         assert_eq!(decide(json!({}), de_app(json!({"category": "audio"})), None), "de", "a button and no conversation: the app's");
         assert_eq!(decide(json!({}), json!({"text": "Не помогло"}), Some(&convo("de"))), "ru", "clear words beat the conversation");
+    }
+
+    #[test]
+    fn an_order_is_marked_for_its_chips() {
+        let flag = |v: Value, p: Value, c: Option<&Convo>| {
+            let mut v = v;
+            order_flag(&mut v, &p, c);
+            v["order"] == true
+        };
+        let fixed = json!({"category": "freeform", "status": "fixed"});
+        assert!(flag(fixed.clone(), json!({"text": "close Teams"}), None));
+        assert!(flag(fixed.clone(), json!({"text": "chiudi Teams", "answer": {"confirm_action": "yes"}}), None), "a Yes carries the order's words");
+        let asked = Convo { turns: vec![Turn { user: "close Teams".into(), offer: Some(json!({"kind": agent::ACTION_OFFER})), ..Turn::default() }] };
+        assert!(flag(fixed.clone(), json!({"text": "do it yourself"}), Some(&asked)), "a typed yes: the turn that asked");
+        assert!(!flag(fixed.clone(), json!({"text": "my wifi is slow"}), None), "a problem");
+        assert!(!flag(json!({"category": agent::INFO}), json!({"text": "remove AnyDesk"}), None), "what an app is: no chips");
+        assert!(!flag(fixed, json!({"category": "audio"}), None), "a button");
     }
 
     #[test]

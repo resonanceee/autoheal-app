@@ -47,6 +47,9 @@ export interface Result {
   steps_reason?: "physical" | "credentials" | "user_choice" | "os_forbids" | "no_tool";
   /** The language the answer is written in (en, it... or other; issue #29): its lines and buttons use it. Missing: the app's. */
   language?: string;
+  /** The user ordered something done ("close Teams"), not a problem fixed: the chat thanks instead of "It works now".
+   *  Missing: a problem. */
+  order?: boolean;
   /** A check's result whose steps Ask Autoheal does itself on this computer (service `assistable`): "Let Autoheal do it". */
   assist?: boolean;
 }
@@ -80,9 +83,10 @@ export const isMock = () => useMock;
 
 /** Called first: decides pipe vs mock. Throws if the service is unreachable in a release build. `categories`: what the
  *  service's engine has rules for on this OS (the GUI shows exactly those rows); missing from older services. */
-/** The signed-in Ask Autoheal account; `resets`: the next reset of `used` (YYYY-MM-DD); `upgrade_url`: only when an
- *  upgrade can be bought. */
-export interface Account { email: string; plan: "free"; used: number; limit: number; resets: string; upgrade_url?: string }
+/** The signed-in Ask Autoheal account; `used`: its own questions; `resets`: the next reset of `used` (YYYY-MM-DD);
+ *  `computer_used`: this computer's questions, only when more than `used` (they limit every account on it);
+ *  `upgrade_url`: only when an upgrade can be bought. */
+export interface Account { email: string; plan: "free"; used: number; limit: number; resets: string; computer_used?: number; upgrade_url?: string }
 /** `assistant`: "ready", or why Ask Autoheal can't run: "not_set_up" | "offline" | "unreachable" | "limit_reached" | "paused" |
  *  "sign_in_required" (older services: "invite_required" | "code_disabled"). `account`: null or missing = not signed in. */
 export interface ServiceStatus { online: boolean; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string }; account?: Account | null }

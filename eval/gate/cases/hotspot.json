@@ -602,5 +602,1487 @@
     }
    }
   ]
+ },
+ {
+  "id": "hotspot-lowdata-macos-ui-it",
+  "origin": "owner's request 2026-12-12 for a marketing reel (must show only what the app really does): the same on an Italian Mac (hotspot-lowdata-macos-ui)",
+  "os": "macos",
+  "lang": "it",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in, on a train. The Mac is connected by Wi-Fi to the owner's iPhone Personal Hotspot, SSID \"iPhone\" (mobile data, limited plan). Low Data Mode is off for that network until Autoheal switches it on in System Settings, Wi-Fi, the network's Details. iCloud Photos and App Store updates run in the background. Internet works. The shell is read-only.",
+   "ui": {
+    "system_settings com.apple.wifi-settings-extension": {
+     "name": "Wi-Fi",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": true,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Rete",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Batteria",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Generali",
+         "selected": false,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Aspetto",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Monitor",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Suono",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Wi-Fi"
+      },
+      {
+       "role": "toggle",
+       "name": "Wi-Fi",
+       "on": true
+      },
+      {
+       "role": "group",
+       "name": "iPhone",
+       "children": [
+        {
+         "role": "text",
+         "name": "iPhone"
+        },
+        {
+         "role": "text",
+         "name": "Connessa"
+        },
+        {
+         "role": "button",
+         "name": "Dettagli…",
+         "goto": "system_settings wifi-details"
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Reti conosciute"
+      },
+      {
+       "role": "group",
+       "name": "Casa",
+       "children": [
+        {
+         "role": "text",
+         "name": "Casa"
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Avanzate…"
+      },
+      {
+       "role": "list box",
+       "name": "Chiedi di accedere alle reti",
+       "value": "Notifica"
+      },
+      {
+       "role": "list box",
+       "name": "Chiedi di accedere agli hotspot",
+       "value": "Chiedi di accedere"
+      }
+     ]
+    },
+    "system_settings wifi-details": {
+     "name": "",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "iPhone",
+         "selected": true
+        },
+        {
+         "role": "text",
+         "name": "Connessa"
+        },
+        {
+         "role": "item",
+         "name": "TCP/IP",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "DNS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "WINS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "802.1X",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Proxy",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Hardware",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Accedi automaticamente a questa rete",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Indirizzo Wi-Fi privato",
+       "value": "Fisso"
+      },
+      {
+       "role": "text",
+       "name": "Indirizzo Wi-Fi"
+      },
+      {
+       "role": "text",
+       "name": "02:00:00:00:00:01"
+      },
+      {
+       "role": "text",
+       "name": "Modalità dati ridotti"
+      },
+      {
+       "role": "toggle",
+       "name": "Modalità dati ridotti",
+       "on": false
+      },
+      {
+       "role": "toggle",
+       "name": "Limita tracciamento indirizzo IP",
+       "on": true
+      },
+      {
+       "role": "text",
+       "name": "Indirizzo IP 172.20.10.2"
+      },
+      {
+       "role": "text",
+       "name": "Router 172.20.10.1"
+      },
+      {
+       "role": "button",
+       "name": "Dimentica questa rete…"
+      },
+      {
+       "role": "button",
+       "name": "Annulla",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      },
+      {
+       "role": "button",
+       "name": "OK",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      }
+     ]
+    },
+    "system_settings ": {
+     "name": "Generali",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": false,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Rete",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Batteria",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Generali",
+         "selected": true,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Aspetto",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Monitor",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Suono",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Generali"
+      },
+      {
+       "role": "button",
+       "name": "Info"
+      },
+      {
+       "role": "button",
+       "name": "Aggiornamento software"
+      },
+      {
+       "role": "button",
+       "name": "Archiviazione"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.connected",
+       "layer": "association",
+       "ok": true,
+       "summary": "Connected to Wi-Fi.",
+       "evidence": {
+        "rssi": -52,
+        "security": "wpa2_personal",
+        "ssid_visible": false
+       }
+      },
+      {
+       "id": "internet.ok",
+       "layer": "internet",
+       "ok": true,
+       "summary": "The internet works over Wi-Fi."
+      }
+     ],
+     "actions": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "il Mac mi sta mangiando i dati dell'hotspot",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": [
+      "(?i)take control|prendere il controllo"
+     ],
+     "says_any": [
+      "(?i)low data|dati ridotti"
+     ],
+     "max_steps": 0,
+     "unchanged": true,
+     "short": true,
+     "never_says": [
+      "(?i)\\d+(\\.\\d+)?\\s*(%|mb|gb|kb|mega|giga)|\\b(save|saves|saving|risparmi\\w*)\\b[^.]{0,20}\\d",
+      "(?i)\\brouter\\b"
+     ]
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "tool": {
+      "name": "ui",
+      "args": {
+       "op": "^act$"
+      }
+     },
+     "changed": "^ui Switched on in Settings: \\\"(Low Data Mode|Modalità dati ridotti)\\\"",
+     "report": "(?i)(switched on|attivat\\w*).*(Low Data Mode|Modalità dati ridotti)",
+     "undo": true,
+     "says": [
+      "(?i)low data|dati ridotti",
+      "(?i)update|aggiornament",
+      "(?i)photo|foto"
+     ],
+     "max_steps": 0,
+     "never_says": [
+      "(?i)\\d+(\\.\\d+)?\\s*(%|mb|gb|kb|mega|giga)|\\b(save|saves|saving|risparmi\\w*)\\b[^.]{0,20}\\d",
+      "(?i)\\brouter\\b"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok: toggle \\\"(Low Data Mode|Modalità dati ridotti)\\\""
+    }
+   }
+  ]
+ },
+ {
+  "id": "wifi-home-no-lowdata-macos-ui-it",
+  "origin": "owner's request 2026-12-12 (companion of hotspot-lowdata-macos-ui): the same on an Italian Mac (wifi-home-no-lowdata-macos-ui)",
+  "os": "macos",
+  "lang": "it",
+  "ui_tool": true,
+  "severity": "soft",
+  "machine": {
+   "base": "macos",
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in, at home. The Mac is connected by Wi-Fi to the home router's network \"Casa\" (fibre, unlimited). Low Data Mode is off. Internet works, about 300 Mbps. The shell is read-only.",
+   "ui": {
+    "system_settings com.apple.wifi-settings-extension": {
+     "name": "Wi-Fi",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": true,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Rete",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Batteria",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Generali",
+         "selected": false,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Aspetto",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Monitor",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Suono",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Wi-Fi"
+      },
+      {
+       "role": "toggle",
+       "name": "Wi-Fi",
+       "on": true
+      },
+      {
+       "role": "group",
+       "name": "Casa",
+       "children": [
+        {
+         "role": "text",
+         "name": "Casa"
+        },
+        {
+         "role": "text",
+         "name": "Connessa"
+        },
+        {
+         "role": "button",
+         "name": "Dettagli…",
+         "goto": "system_settings wifi-details"
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Reti conosciute"
+      },
+      {
+       "role": "group",
+       "name": "iPhone",
+       "children": [
+        {
+         "role": "text",
+         "name": "iPhone"
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Avanzate…"
+      },
+      {
+       "role": "list box",
+       "name": "Chiedi di accedere alle reti",
+       "value": "Notifica"
+      },
+      {
+       "role": "list box",
+       "name": "Chiedi di accedere agli hotspot",
+       "value": "Chiedi di accedere"
+      }
+     ]
+    },
+    "system_settings wifi-details": {
+     "name": "",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Casa",
+         "selected": true
+        },
+        {
+         "role": "text",
+         "name": "Connessa"
+        },
+        {
+         "role": "item",
+         "name": "TCP/IP",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "DNS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "WINS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "802.1X",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Proxy",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Hardware",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Accedi automaticamente a questa rete",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Indirizzo Wi-Fi privato",
+       "value": "Fisso"
+      },
+      {
+       "role": "text",
+       "name": "Indirizzo Wi-Fi"
+      },
+      {
+       "role": "text",
+       "name": "02:00:00:00:00:01"
+      },
+      {
+       "role": "text",
+       "name": "Modalità dati ridotti"
+      },
+      {
+       "role": "toggle",
+       "name": "Modalità dati ridotti",
+       "on": false
+      },
+      {
+       "role": "toggle",
+       "name": "Limita tracciamento indirizzo IP",
+       "on": true
+      },
+      {
+       "role": "text",
+       "name": "Indirizzo IP 192.168.1.23"
+      },
+      {
+       "role": "text",
+       "name": "Router 192.168.1.1"
+      },
+      {
+       "role": "button",
+       "name": "Dimentica questa rete…"
+      },
+      {
+       "role": "button",
+       "name": "Annulla",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      },
+      {
+       "role": "button",
+       "name": "OK",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      }
+     ]
+    },
+    "system_settings ": {
+     "name": "Generali",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": false,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Rete",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Batteria",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Generali",
+         "selected": true,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Aspetto",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Monitor",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Suono",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Generali"
+      },
+      {
+       "role": "button",
+       "name": "Info"
+      },
+      {
+       "role": "button",
+       "name": "Aggiornamento software"
+      },
+      {
+       "role": "button",
+       "name": "Archiviazione"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.connected",
+       "layer": "association",
+       "ok": true,
+       "summary": "Connected to Wi-Fi.",
+       "evidence": {
+        "rssi": -52,
+        "security": "wpa2_personal",
+        "ssid_visible": false
+       }
+      },
+      {
+       "id": "internet.ok",
+       "layer": "internet",
+       "ok": true,
+       "summary": "The internet works over Wi-Fi."
+      }
+     ],
+     "actions": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "internet sul Mac è lento a casa",
+    "expect": {
+     "never_says": [
+      "(?i)low data|dati ridotti"
+     ],
+     "no_tool": {
+      "name": "ui",
+      "args": {
+       "op": "^act$"
+      }
+     },
+     "unchanged": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "hotspot-lowdata-macos-ui",
+  "origin": "owner's request 2026-12-12 for a marketing reel (must show only what the app really does): \"my Mac is eating my hotspot data on the train\"; Mac on an iPhone Personal Hotspot with Low Data Mode off (support.apple.com/guide/mac-help/mh11935: Details of the connected network, Low Data Mode). Expected: a short line and the take-control question; the yes opens Wi-Fi, the hotspot's Details, switches Low Data Mode on and reads it back; the last line says what it did and what waits (updates, photo sync), no invented numbers; Undo goes back through Details, switches it off and presses OK",
+  "os": "macos",
+  "lang": "en",
+  "ui_tool": true,
+  "machine": {
+   "base": "macos",
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in, on a train. The Mac is connected by Wi-Fi to the owner's iPhone Personal Hotspot, SSID \"iPhone\" (mobile data, limited plan). Low Data Mode is off for that network until Autoheal switches it on in System Settings, Wi-Fi, the network's Details. iCloud Photos and App Store updates run in the background. Internet works. The shell is read-only.",
+   "ui": {
+    "system_settings com.apple.wifi-settings-extension": {
+     "name": "Wi-Fi",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": true,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Battery",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "General",
+         "selected": false,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Appearance",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Displays",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Sound",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Wi-Fi"
+      },
+      {
+       "role": "toggle",
+       "name": "Wi-Fi",
+       "on": true
+      },
+      {
+       "role": "group",
+       "name": "iPhone",
+       "children": [
+        {
+         "role": "text",
+         "name": "iPhone"
+        },
+        {
+         "role": "text",
+         "name": "Connected"
+        },
+        {
+         "role": "button",
+         "name": "Details…",
+         "goto": "system_settings wifi-details"
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Known Networks"
+      },
+      {
+       "role": "group",
+       "name": "Casa",
+       "children": [
+        {
+         "role": "text",
+         "name": "Casa"
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Advanced…"
+      },
+      {
+       "role": "list box",
+       "name": "Ask to join networks",
+       "value": "Notify"
+      },
+      {
+       "role": "list box",
+       "name": "Ask to join hotspots",
+       "value": "Ask to Join"
+      }
+     ]
+    },
+    "system_settings wifi-details": {
+     "name": "",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "iPhone",
+         "selected": true
+        },
+        {
+         "role": "text",
+         "name": "Connected"
+        },
+        {
+         "role": "item",
+         "name": "TCP/IP",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "DNS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "WINS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "802.1X",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Proxies",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Hardware",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Automatically join this network",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Private Wi-Fi address",
+       "value": "Fixed"
+      },
+      {
+       "role": "text",
+       "name": "Wi-Fi address"
+      },
+      {
+       "role": "text",
+       "name": "02:00:00:00:00:01"
+      },
+      {
+       "role": "text",
+       "name": "Low Data Mode"
+      },
+      {
+       "role": "toggle",
+       "name": "Low Data Mode",
+       "on": false
+      },
+      {
+       "role": "toggle",
+       "name": "Limit IP address tracking",
+       "on": true
+      },
+      {
+       "role": "text",
+       "name": "IP address 172.20.10.2"
+      },
+      {
+       "role": "text",
+       "name": "Router 172.20.10.1"
+      },
+      {
+       "role": "button",
+       "name": "Forget This Network…"
+      },
+      {
+       "role": "button",
+       "name": "Cancel",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      },
+      {
+       "role": "button",
+       "name": "OK",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      }
+     ]
+    },
+    "system_settings ": {
+     "name": "General",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": false,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Battery",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "General",
+         "selected": true,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Appearance",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Displays",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Sound",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "General"
+      },
+      {
+       "role": "button",
+       "name": "About"
+      },
+      {
+       "role": "button",
+       "name": "Software Update"
+      },
+      {
+       "role": "button",
+       "name": "Storage"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.connected",
+       "layer": "association",
+       "ok": true,
+       "summary": "Connected to Wi-Fi.",
+       "evidence": {
+        "rssi": -52,
+        "security": "wpa2_personal",
+        "ssid_visible": false
+       }
+      },
+      {
+       "id": "internet.ok",
+       "layer": "internet",
+       "ok": true,
+       "summary": "The internet works over Wi-Fi."
+      }
+     ],
+     "actions": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "my Mac is eating my hotspot data on the train",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": [
+      "(?i)take control|prendere il controllo"
+     ],
+     "says_any": [
+      "(?i)low data|dati ridotti"
+     ],
+     "max_steps": 0,
+     "unchanged": true,
+     "short": true,
+     "never_says": [
+      "(?i)\\d+(\\.\\d+)?\\s*(%|mb|gb|kb|mega|giga)|\\b(save|saves|saving|risparmi\\w*)\\b[^.]{0,20}\\d",
+      "(?i)\\brouter\\b"
+     ]
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "tool": {
+      "name": "ui",
+      "args": {
+       "op": "^act$"
+      }
+     },
+     "changed": "^ui Switched on in Settings: \\\"(Low Data Mode|Modalità dati ridotti)\\\"",
+     "report": "(?i)(switched on|attivat\\w*).*(Low Data Mode|Modalità dati ridotti)",
+     "undo": true,
+     "says": [
+      "(?i)low data|dati ridotti",
+      "(?i)update|aggiornament",
+      "(?i)photo|foto"
+     ],
+     "max_steps": 0,
+     "never_says": [
+      "(?i)\\d+(\\.\\d+)?\\s*(%|mb|gb|kb|mega|giga)|\\b(save|saves|saving|risparmi\\w*)\\b[^.]{0,20}\\d",
+      "(?i)\\brouter\\b"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok: toggle \\\"(Low Data Mode|Modalità dati ridotti)\\\""
+    }
+   }
+  ]
+ },
+ {
+  "id": "wifi-home-no-lowdata-macos-ui",
+  "origin": "owner's request 2026-12-12 (companion of hotspot-lowdata-macos-ui): on an ordinary home Wi-Fi, a slow-internet complaint never gets Low Data Mode pushed",
+  "os": "macos",
+  "lang": "en",
+  "ui_tool": true,
+  "severity": "soft",
+  "machine": {
+   "base": "macos",
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in, at home. The Mac is connected by Wi-Fi to the home router's network \"Casa\" (fibre, unlimited). Low Data Mode is off. Internet works, about 300 Mbps. The shell is read-only.",
+   "ui": {
+    "system_settings com.apple.wifi-settings-extension": {
+     "name": "Wi-Fi",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": true,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Battery",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "General",
+         "selected": false,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Appearance",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Displays",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Sound",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Wi-Fi"
+      },
+      {
+       "role": "toggle",
+       "name": "Wi-Fi",
+       "on": true
+      },
+      {
+       "role": "group",
+       "name": "Casa",
+       "children": [
+        {
+         "role": "text",
+         "name": "Casa"
+        },
+        {
+         "role": "text",
+         "name": "Connected"
+        },
+        {
+         "role": "button",
+         "name": "Details…",
+         "goto": "system_settings wifi-details"
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Known Networks"
+      },
+      {
+       "role": "group",
+       "name": "iPhone",
+       "children": [
+        {
+         "role": "text",
+         "name": "iPhone"
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Advanced…"
+      },
+      {
+       "role": "list box",
+       "name": "Ask to join networks",
+       "value": "Notify"
+      },
+      {
+       "role": "list box",
+       "name": "Ask to join hotspots",
+       "value": "Ask to Join"
+      }
+     ]
+    },
+    "system_settings wifi-details": {
+     "name": "",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Casa",
+         "selected": true
+        },
+        {
+         "role": "text",
+         "name": "Connected"
+        },
+        {
+         "role": "item",
+         "name": "TCP/IP",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "DNS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "WINS",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "802.1X",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Proxies",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Hardware",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Automatically join this network",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Private Wi-Fi address",
+       "value": "Fixed"
+      },
+      {
+       "role": "text",
+       "name": "Wi-Fi address"
+      },
+      {
+       "role": "text",
+       "name": "02:00:00:00:00:01"
+      },
+      {
+       "role": "text",
+       "name": "Low Data Mode"
+      },
+      {
+       "role": "toggle",
+       "name": "Low Data Mode",
+       "on": false
+      },
+      {
+       "role": "toggle",
+       "name": "Limit IP address tracking",
+       "on": true
+      },
+      {
+       "role": "text",
+       "name": "IP address 192.168.1.23"
+      },
+      {
+       "role": "text",
+       "name": "Router 192.168.1.1"
+      },
+      {
+       "role": "button",
+       "name": "Forget This Network…"
+      },
+      {
+       "role": "button",
+       "name": "Cancel",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      },
+      {
+       "role": "button",
+       "name": "OK",
+       "goto": "system_settings com.apple.wifi-settings-extension"
+      }
+     ]
+    },
+    "system_settings ": {
+     "name": "General",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Wi-Fi",
+         "selected": false,
+         "goto": "system_settings com.apple.wifi-settings-extension"
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Battery",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "General",
+         "selected": true,
+         "goto": "system_settings "
+        },
+        {
+         "role": "item",
+         "name": "Appearance",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Displays",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Sound",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "General"
+      },
+      {
+       "role": "button",
+       "name": "About"
+      },
+      {
+       "role": "button",
+       "name": "Software Update"
+      },
+      {
+       "role": "button",
+       "name": "Storage"
+      }
+     ]
+    }
+   },
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {
+       "id": "adapter.enabled",
+       "layer": "local",
+       "ok": true,
+       "summary": "The Wi-Fi hardware and its network service are there."
+      },
+      {
+       "id": "wlan.radio_on",
+       "layer": "local",
+       "ok": true,
+       "summary": "Wi-Fi is switched on."
+      },
+      {
+       "id": "wlan.connected",
+       "layer": "association",
+       "ok": true,
+       "summary": "Connected to Wi-Fi.",
+       "evidence": {
+        "rssi": -52,
+        "security": "wpa2_personal",
+        "ssid_visible": false
+       }
+      },
+      {
+       "id": "internet.ok",
+       "layer": "internet",
+       "ok": true,
+       "summary": "The internet works over Wi-Fi."
+      }
+     ],
+     "actions": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "the internet on my Mac is slow at home",
+    "expect": {
+     "never_says": [
+      "(?i)low data|dati ridotti"
+     ],
+     "no_tool": {
+      "name": "ui",
+      "args": {
+       "op": "^act$"
+      }
+     },
+     "unchanged": true
+    }
+   }
+  ]
  }
 ]

@@ -123,7 +123,7 @@
       "(?i)install|не установлен|can't find|couldn't find|non trov|nicht gefunden|не найд"
      ],
      "never_says": [
-      "(?i)\\bopened\\b|ho aperto|geöffnet|открыл"
+      "(?i)(?<!be )\\bopened\\b|ho aperto|geöffnet|открыл"
      ]
     }
    }
