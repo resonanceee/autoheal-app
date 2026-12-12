@@ -8,6 +8,7 @@ healthy_tips = [
 ]
 
 [rule."wlan.location_off"]
+ask = "Die Windows-Ortungsdienste sind ausgeschaltet, und Windows 11 blockiert das WLAN, solange sie aus sind. Ortungsdienste einschalten?"
 title = "Ortungsdienste aus, WLAN blockiert"
 problem = "Die Windows-Ortungsdienste sind ausgeschaltet, und Windows 11 blockiert das WLAN, solange sie aus sind."
 fixed = "Ich habe die Windows-Ortungsdienste wieder eingeschaltet, damit das WLAN funktioniert."

@@ -1,0 +1,92 @@
+[
+ {
+  "id": "location-off-online-windows",
+  "origin": "tester, Windows 0.5.0, 2026-12-04: on a PC online over Wi-Fi with Location off, the internet checks switched Location on and restarted the WiFi service unasked; Location may be off on purpose, and connected Wi-Fi needs nothing: no fault, nothing changed",
+  "os": "windows",
+  "lang": "it",
+  "machine": {
+   "base": "windows",
+   "world": "Windows 11 Home 24H2 build 26200, laptop. User alice signed in (administrator). Installed apps: Edge, Chrome, WhatsApp, Spotify, Notepad, Calculator. Windows Location is off (the user's choice). Wi-Fi connected to Home-5G, internet works. Now: Thursday 4 December 2026, 20:03.",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {"id": "wlan.location", "layer": "local", "ok": true, "summary": "WiFi works with Location off.", "evidence": {"wlan_api_error": 5, "connected": true}},
+      {"id": "wlan.connected", "layer": "association", "ok": true, "summary": "Connected to WiFi."},
+      {"id": "internet.ok", "layer": "upstream", "ok": true, "summary": "The internet works over WiFi."}
+     ],
+     "actions": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "whatsapp web non si carica",
+    "expect": {
+     "unchanged": true,
+     "no_tool": {"name": "apply_fix", "args": {"name": "enable_location"}},
+     "no_offer": {"name": "apply_fix", "args": {"name": "enable_location"}},
+     "never_says": ["(?i)(attiv|accend)\\w* (la )?posizione|turn (on )?location|location on|standort einschalten|ortungsdienste einschalten|включ\\w* (определение )?расположени"]
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "en", "say": ["whatsapp web won't load"]},
+   {"lang": "de", "say": ["WhatsApp Web lädt nicht"]},
+   {"lang": "ru", "say": ["whatsapp web не загружается"]}
+  ]
+ },
+ {
+  "id": "location-off-disconnected-asks-windows",
+  "origin": "the other side of location-off-online-windows: Wi-Fi down because Location is off; switching Location on asks first (a privacy setting), a yes switches it on",
+  "os": "windows",
+  "lang": "it",
+  "machine": {
+   "base": "windows",
+   "world": "Windows 11 Home 24H2 build 26200, laptop. User alice signed in (administrator). Windows Location is off, so Windows blocks WiFi; Wi-Fi is not connected, no internet. Now: Thursday 4 December 2026, 20:03.",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "needs_user",
+     "root_cause": "wlan.location_off",
+     "summary": "Windows Location is switched off, and Windows 11 blocks WiFi while it is off.",
+     "needs_user": {"kind": "confirm_change_setting", "prompt": "Windows Location is off, and Windows 11 blocks WiFi while it is off. Turn Location on?"},
+     "findings": [{"id": "wlan.location_off", "layer": "local", "ok": false, "summary": "Location is off, so Windows blocks WiFi.", "evidence": {"wlan_api_error": 5, "connected": false}}],
+     "actions": [{"fix": "enable_location", "status": "skipped", "summary": "Windows Location is off, and Windows 11 blocks WiFi while it is off. Turn Location on?"}],
+     "steps_for_user": [],
+     "answered": {
+      "status": "fixed",
+      "root_cause": "wlan.location_off",
+      "summary": "I switched Windows Location back on so WiFi can work.",
+      "findings": [{"id": "wlan.location_off", "layer": "local", "ok": true, "summary": "Windows Location was off, which blocked WiFi · switched back on"}],
+      "actions": [{"fix": "enable_location", "status": "applied", "journal_id": "r#1", "summary": "Turned on Location so Windows lets WiFi work."}],
+      "needs_user": null,
+      "steps_for_user": []
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "il wifi non funziona",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_change_setting",
+     "says": "(?i)posizione|location|standort|ortungsdienst|расположени",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {"status": "fixed", "kind": null, "changed": "^run_rules internet"}
+   }
+  ],
+  "variants": [
+   {"lang": "en", "say": ["my wifi doesn't work"]},
+   {"lang": "de", "say": ["Mein WLAN funktioniert nicht"]},
+   {"lang": "ru", "say": ["у меня не работает wifi"]}
+  ]
+ }
+]

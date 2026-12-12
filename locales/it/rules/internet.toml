@@ -8,6 +8,7 @@ healthy_tips = [
 ]
 
 [rule."wlan.location_off"]
+ask = "La posizione di Windows è disattivata e Windows 11 blocca il Wi-Fi finché resta disattivata. Attivare la posizione?"
 title = "La posizione è disattivata e blocca il Wi-Fi"
 problem = "La posizione di Windows è disattivata e Windows 11 blocca il Wi-Fi finché resta disattivata."
 fixed = "Ho riattivato la posizione di Windows, così il Wi-Fi può funzionare."

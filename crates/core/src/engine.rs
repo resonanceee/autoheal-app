@@ -1047,6 +1047,9 @@ steps = ["Unplug the router for 30 seconds."]
         }
         let up = rules.find("internet.unreachable").unwrap();
         assert!(up.fixes.is_empty() && up.status == Status::NotYourFault, "upstream_no_internet");
+        // Location is a privacy setting the user may keep off: never switched on without a yes.
+        let loc = rules.find("wlan.location_off").unwrap();
+        assert!(loc.filled(&json!({})).asks(), "wlan.location_off asks first");
     }
 
     #[test]

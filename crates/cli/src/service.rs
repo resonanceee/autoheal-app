@@ -81,6 +81,8 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         "prefs" => return prefs(p, owner),
         // Beta: a click in Ask Autoheal only the app sees (Details, Done...), for the shared conversation.
         "telemetry" => return crate::telemetry::click(owner, p),
+        // "Report a problem": the exact body it would send (the app shows it); with `send: true`, sent to the proxy.
+        "report_problem" => return crate::telemetry::report(p, only),
         // Accounts: sign-in in the browser, handed back by polling; the session token stays in the service.
         "sign_in" | "sign_in_poll" | "sign_out" | "delete_account" => return Ok(account(method, p)),
         // Linux "Update now": installs the newest signed .deb (update.rs). Never asked for in the background.
@@ -148,12 +150,13 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
 /// installs, helper.rs; `build` is set by tools/build-macos.sh, null elsewhere).
 fn status(owner: &str) -> Value {
     crate::telemetry::resume_delete();
-    // `assistant`: why it can't run ("not_set_up" | "offline" | "unreachable" | "limit_reached" | "update_required": the
+    // `assistant`: why it can't run ("not_set_up" | "offline" | "unreachable" | "limit_reached" | "paused" | "update_required": the
     // GUI then shows only "Update required" | "invite_required" | "code_disabled": its invite code form), so the GUI says the
-    // right thing; "ready" when it can. `limit`: the sentence for "limit_reached" (when the questions reset).
+    // right thing; "ready" when it can. `limit`: the sentence for "limit_reached" (when the questions reset), "paused"
+    // (when it is back) and "unreachable", shown in place of the offline text.
     let a = assistant().map(|_| ());
     let flagged = flag::flags().list_for(owner, &crate::prefs::load(&crate::prefs::dir(), owner));
-    let limit = a.as_ref().err().filter(|e| e.0 == "assistant.limit_reached").map(|e| json!({"summary": e.2}));
+    let limit = a.as_ref().err().filter(|e| matches!(e.0, "assistant.limit_reached" | "assistant.paused" | "assistant.unreachable")).map(|e| json!({"summary": e.2}));
     // `account`: the signed-in account (`{email, plan, used, limit, resets, upgrade_url?}`) as the proxy last said, else null.
     let account = ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     json!({"online": a.is_ok(), "assistant": a.as_ref().err().map_or("ready", |e| e.0.trim_start_matches("assistant.")), "limit": limit, "account": account, "flagged": flagged, "categories": autoheal_core::quick::categories(),
@@ -559,7 +562,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
             Ok(provider) => run_agent(provider.as_ref(), p, cat.as_deref(), &words, Some(prior), confirmed, earlier, true, progress, None),
             Err((id, finding, summary, _)) => to_json(failure(
                 cat.as_deref().unwrap_or(category),
-                if matches!(id, "assistant.limit_reached" | "assistant.update_required" | "assistant.invite_required" | "assistant.code_disabled") { &summary } else { "To look further, Autoheal's assistant needs the internet, and it isn't available right now. Nothing was changed." },
+                if matches!(id, "assistant.limit_reached" | "assistant.paused" | "assistant.unreachable" | "assistant.update_required" | "assistant.invite_required" | "assistant.code_disabled") { &summary } else { "To look further, Autoheal's assistant needs the internet, and it isn't available right now. Nothing was changed." },
                 id,
                 finding,
                 &["Restarting the computer fixes many problems.", "Save a report and show it to someone who can help."],
@@ -684,7 +687,7 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
     // Tests never register a device with the real proxy.
     let url = if cfg!(test) { "http://127.0.0.1:9".into() } else { Config::load().api_url };
     let h = Hosted::connect(&url).map_err(|_| -> Unavailable {
-        ("assistant.unreachable", "Autoheal's assistant could not be reached.", "Autoheal's assistant can't be reached right now. Try again in a while.".into(), STEPS)
+        ("assistant.unreachable", "Autoheal's assistant could not be reached.", "Ask Autoheal can't be reached right now. The checks and fixes in the list still work.".into(), STEPS)
     })?;
     UI_GROUP.store(h.ui_tool(), Ordering::SeqCst);
     *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = h.account();
@@ -700,6 +703,10 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
     }
     if let Some((limit, resets)) = h.limit_reached() {
         return Err(("assistant.limit_reached", "All of this month's questions to Autoheal's assistant are used.", agent::limit_message(limit, &resets), STEPS));
+    }
+    // Paused for everyone (the daily cap, a refused key or credits): said before anyone asks, not after a failed question.
+    if let Some(code) = h.paused() {
+        return Err(("assistant.paused", "Ask Autoheal is paused for everyone right now.", agent::paused_message(code).unwrap_or_default(), STEPS));
     }
     Ok(Box::new(h))
 }

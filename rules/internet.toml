@@ -37,8 +37,11 @@ healthy_tips = [
 
 [[rule]]
 id = "wlan.location_off"
+# Location is a privacy setting the person may keep off on purpose: even a click asks first.
+maybe_deliberate = true
 title = "Location is off, which blocks WiFi"
 fixes = ["enable_location"]
+ask = "Windows Location is off, and Windows 11 blocks WiFi while it is off. Turn Location on?"
 status = "needs_user"
 problem = "Windows Location is switched off, and Windows 11 blocks WiFi while it is off."
 fixed = "I switched Windows Location back on so WiFi can work."

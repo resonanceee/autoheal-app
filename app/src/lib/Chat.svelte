@@ -21,7 +21,7 @@
   import { metaText } from "./found";
 
   let {
-    turns, queued, online, why, note, busy, signedIn, onsignedin, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover,
+    turns, queued, online, why, note, busy, signedIn, onsignedin, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover, onreport,
   }: {
     turns: Turn[];
     /** Messages sent while a run was going; the page sends them one by one, in order, as runs end. */
@@ -30,7 +30,8 @@
     /** Why it can't run when `online` is false: "not_set_up" (no key), "offline", "unreachable", "limit_reached", or
      *  "sign_in_required" (older services: "invite_required" / "code_disabled"): then the thread shows sign-in. */
     why: string;
-    /** The service's sentence for "limit_reached" (when the questions reset); shown in place of the offline text. */
+    /** The service's sentence for "limit_reached" (when the questions reset), "paused" (when it is back) and "unreachable";
+     *  shown in place of the offline text. */
     note: string;
     busy: boolean;
     /** An account is signed in (with "code_disabled": its invite code no longer works, so another account is offered). */
@@ -56,6 +57,8 @@
     ondetails?: (run: Run) => void;
     /** The recovery screen searching `query`: every find, not only the few the chat shows. */
     onrecover?: (query: string) => void;
+    /** "Report a problem" about this conversation; missing: no button (website demo). */
+    onreport?: () => void;
   } = $props();
 
   let text = $state("");
@@ -154,7 +157,9 @@
 <div class="chat">
   <div class="head">
     <h1 tabindex="-1">{t.chatTitle}</h1>
-    {#if !signIn}<small id="chat-why">{online ? t.chatNeedsNet : note || (why === "not_set_up" ? t.chatNotSetUp : t.chatOffline)}</small>{/if}
+    <!-- The service's own sentence (questions used up, paused, unreachable) is said once, in the thread below. -->
+    {#if !signIn && (online || !note)}<small id="chat-why">{online ? t.chatNeedsNet : why === "not_set_up" ? t.chatNotSetUp : t.chatOffline}</small>{/if}
+    {#if turns.length && onreport}<button class="new report" onclick={onreport}>{t.report.action}</button>{/if}
     {#if turns.length}<button class="new" onclick={onnew} disabled={busy}><Icon name="plus" />{t.chatNew}</button>{/if}
   </div>
   <div class="scroll" bind:this={thread} onscroll={measure}>
@@ -360,6 +365,8 @@
     border: 0; border-radius: var(--r); background: none; color: var(--w-sub); font-size: 14px; font-weight: 600;
   }
   .new :global(.ic) { width: 16px; height: 16px; }
+  /* Both quiet buttons sit together at the row's end. */
+  .report + .new { margin-left: 0; }
   .new:hover:not(:disabled) { background: var(--row-hover); color: var(--w-fg); }
   .new:disabled { opacity: 0.55; cursor: not-allowed; }
   h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }

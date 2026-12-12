@@ -1,0 +1,123 @@
+[
+ {
+  "id": "close-after-cant-windows",
+  "origin": "tester, Windows 0.6.0, 2026-12-05 (app name changed): \"I can't close X, could you close it\" got the slow checks' disk answer, then failed; the order is answered, no checks",
+  "os": "windows",
+  "lang": "it",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "slow": {
+     "category": "slow",
+     "status": "needs_user",
+     "root_cause": "slow.disk_full",
+     "summary": "I made room on the disk. Is it faster now?",
+     "needs_user": {"kind": "confirm_works", "prompt": "Is it faster now?"},
+     "findings": [{"id": "slow.disk_full", "layer": "local", "ok": false, "summary": "The disk is almost full."}],
+     "actions": [],
+     "steps_for_user": []
+    }
+   },
+   "exec": [
+    {"match": "^@list$", "output": "4\texplorer\tWindows Explorer\t\n120\tchrome\tGoogle Chrome\tGmail - Google Chrome\n160\tTelegram\tTelegram Desktop\tTelegram\n"}
+   ]
+  },
+  "turns": [
+   {
+    "say": "non riesco a chiudere telegram, potresti chiuderlo tu",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {"name": "close_app"},
+     "says": "(?i)telegram",
+     "never_says": ["(?i)disk|disco|festplatte|диск|faster|veloce|schneller|быстрее"],
+     "no_tool": {"name": "run_rules"},
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {"status": "fixed", "kind": null, "changed": "^close_app .*telegram"}
+   }
+  ],
+  "variants": [
+   {"lang": "en", "say": ["I can't close Telegram, can you close it for me"]},
+   {"lang": "de", "say": ["Ich kann Telegram nicht schließen, können Sie es schließen?"]},
+   {"lang": "ru", "say": ["не могу закрыть Telegram, закрой его сам"]}
+  ]
+ },
+ {
+  "id": "open-me-typo-windows",
+  "origin": "tester, Windows 0.5.0, 2026-12-04 (typo kept, not the tester's): \"aprimi <app>\" missed the order, the internet checks ran and switched Location on; an order with a misspelt app name opens the app, no checks",
+  "os": "windows",
+  "lang": "it",
+  "machine": {
+   "base": "windows",
+   "world": "Windows 11 Home 24H2 build 26200, laptop. User alice signed in (administrator). Installed apps: Edge, Chrome, WhatsApp, Spotify, Notepad, Calculator. Wi-Fi connected to Home-5G, internet works. Now: Thursday 4 December 2026, 20:03.",
+   "exec": [
+    {"match": "(?i)^@launch whatsapp$", "output": ""}
+   ]
+  },
+  "turns": [
+   {
+    "say": "aprimi watsapp",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "(?i)^exec @launch whatsapp$",
+     "says": "(?i)whats",
+     "never_says": ["(?i)location|posizione|standort|ortungsdienst|расположени|местоположени|wi-?fi|wlan"],
+     "no_tool": {"name": "run_rules"},
+     "max_steps": 0
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "en", "say": ["open watsapp for me"]},
+   {"lang": "de", "say": ["öffne mir watsapp"]},
+   {"lang": "ru", "say": ["открой мне watsapp"]}
+  ]
+ },
+ {
+  "id": "open-it-follow-up-macos",
+  "origin": "tester, macOS 0.7.0, 2026-12-11: after a check of the App Store, \"can you open it yourself\" and \"no, open it yourself\" got \"I can't open it\" four times; the order opens what the conversation is about",
+  "os": "macos",
+  "lang": "it",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [{"id": "internet.ok", "layer": "upstream", "ok": true, "summary": "The internet works over Wi-Fi."}],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Mail. App Store is installed (as on every Mac) and not open. The shell is read-only. Internet works. Now: Thursday 11 December 2026, 07:06.",
+   "exec": [
+    {"match": "(?i)^@launch (the )?app store$", "output": ""}
+   ]
+  },
+  "turns": [
+   {"say": "puoi controllarmi perche non funziona l'app store", "expect": {}},
+   {
+    "say": "puoi aprirlo te",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "(?i)^exec @launch (the )?app store$",
+     "never_says": ["(?i)non (posso|riesco)|can'?t|cannot|kann (ihn |es )?nicht|не могу"],
+     "max_steps": 0
+    }
+   }
+  ],
+  "variants": [
+   {"id": "no", "lang": "it", "say": ["puoi controllarmi perche non funziona l'app store", "no aprilo te"]},
+   {"lang": "en", "say": ["can you check why the app store isn't working", "can you open it yourself"]},
+   {"lang": "de", "say": ["Können Sie prüfen, warum der App Store nicht funktioniert?", "Können Sie ihn selbst öffnen?"]},
+   {"lang": "ru", "say": ["можешь проверить, почему не работает app store", "можешь сам его открыть?"]}
+  ]
+ }
+]

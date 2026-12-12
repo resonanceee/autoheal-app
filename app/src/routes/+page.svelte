@@ -30,6 +30,8 @@
   import HelperSetup from "$lib/HelperSetup.svelte";
   import SignIn from "$lib/SignIn.svelte";
   import SignInDialog from "$lib/SignInDialog.svelte";
+  import ReportDialog from "$lib/ReportDialog.svelte";
+  import { chatReport } from "$lib/reportabout";
   import Recover from "$lib/Recover.svelte";
   import { SPEED, measured, speedOf, speedRows } from "$lib/speed";
   import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
@@ -168,6 +170,9 @@
   // The Ask Autoheal conversation follow-ups continue (the service remembers it, in memory, for a while).
   const newConvo = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   let convo = newConvo();
+  // "Report a problem": what the open dialog is about (null: closed).
+  let reportAbout = $state<api.ReportAbout | null>(null);
+  const reportChat = () => (reportAbout = chatReport(turns, convo));
   const TOUR_KEY = "autoheal.tourSeen";
   // "Not what you needed? Tell Autoheal" carries a one-line hint until the user has used it once.
   const TELL_KEY = "autoheal.tellUsed";
@@ -345,6 +350,8 @@
     } finally {
       clearTimeout(timer);
       if (active === run) active = null;
+      // A chat question that failed may have met Ask Autoheal paused for everyone: the status then hides the box and says until when.
+      if (inChat && run.result?.status === "failed") recheck();
       sendQueued();
     }
     return run;
@@ -1126,11 +1133,12 @@
         onlist={() => go("fix")}
         ondetails={demo ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
         onrecover={openRecover}
+        onreport={demo ? undefined : reportChat}
       />
     {:else if nav === "past"}
       <div class="scroll">
         <h1 tabindex="-1">{t.historyTitle}</h1>
-        <History focus={pastFocus} />
+        <History focus={pastFocus} onreport={demo ? undefined : (r) => (reportAbout = { runIds: [r.run_id] })} />
       </div>
     {:else}
       <div class="scroll">
@@ -1272,6 +1280,7 @@
 <HelperSetup bind:this={setup} onchange={refreshStatus} />
 {#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
 {#if fdaFor}<FdaGuide check={fdaCheck} onlater={fdaLater} />{/if}
+{#if reportAbout}<ReportDialog about={reportAbout} onclose={() => (reportAbout = null)} />{/if}
 {#if signInAsk}<SignInDialog other={!!account && why === "code_disabled"} onsignedin={refreshStatus} ondone={signInDone} />{/if}
 {#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
 

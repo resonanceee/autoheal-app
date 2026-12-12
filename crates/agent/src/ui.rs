@@ -55,7 +55,7 @@ pub fn spec(os: Os) -> Value {
     json!({"type": "function", "function": {"name": "ui", "description": format!(
         "Operate {} for the user, the way they would by hand, when no typed tool does the change: open a page, read it, act on one element. \
 The first call asks the user for a yes itself (the run ends with that question; never answer it yourself). After their yes: op open with the app and page, then act on refs from the outline (b button, c toggle, r radio, t text field, l link, i list item, x list box, s slider, a tab, e tree item, m menu item), one change at a time, and read the result each act returns: it is the real state, say only what it shows. \
-Passwords, accounts, privacy and security pages are the user's: refused. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest. \
+Passwords, accounts, privacy and security pages are the user's: refused, except macOS Internet Accounts (page com.apple.Internet-Accounts-Settings.extension) to switch off what one account brings to this Mac (its Calendars, Contacts, Mail...) or, when the user asks to remove the account, its Delete Account button: there every change asks the user itself and nothing is typed. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest. \
 A browser (safari, chrome, edge, firefox) only after the typed checks found nothing or the user says the fix didn't help: open its settings (page: {browsers}, or none) to check a website's permission, or site: the website the user named (e.g. discord.com/app) to check that web app's own settings (e.g. User Settings > Voice & Video: which camera and microphone it uses). Explore by meaning: open what leads to the setting, read, act. Every change asks the user itself (the run ends with that question). Nothing is typed into web pages, and sending, buying, deleting or signing in or out is refused.",
         apps.iter().map(|a| a.replace('_', " ")).collect::<Vec<_>>().join(", ")),
         "parameters": {"type": "object", "properties": {
@@ -145,6 +145,12 @@ impl Session {
     /// Whether the last browser the session read is one (its outlines stay out of the trace kept for telemetry).
     pub fn browser(&self) -> Option<&str> {
         self.browser.as_deref()
+    }
+
+    /// The page read last is kept out of the trace that goes to telemetry: a browser's, or Internet Accounts' (the
+    /// user's account names and addresses).
+    pub fn private(&self) -> bool {
+        self.browser.is_some() || self.at.as_ref().is_some_and(|(_, p)| autoheal_a11y::allow::internet_accounts_pane(p))
     }
 
     fn refuse(&mut self, why: &str) -> Value {
@@ -276,6 +282,12 @@ impl Session {
         };
         self.steps += 1;
         let mut r = bridge(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": format!("Autoheal's window could not operate Settings ({e}).")}));
+        if r["error"] == "needs_confirm" && !named_service(&r["confirm"], &self.said) {
+            // Gate calendar-of-deleted-account-macos-ui@en: "remove the calendar" had Mail switched off.
+            let label = r["confirm"]["label"].as_str().unwrap_or("").to_string();
+            self.log.push(json!({"op": op, "ok": false, "error": "not_named"}));
+            return json!({"ok": false, "error": "not_named", "message": format!("The user did not ask about \"{label}\": switch off only what they named (its Calendars for a calendar), nothing else of the account.")});
+        }
         if r["error"] == "needs_confirm" {
             let c = r["confirm"].clone();
             let same = |a: &Value| ["kind", "word", "label", "action", "value", "combo"].iter().all(|k| a[k] == c[k]);
@@ -408,6 +420,29 @@ impl Session {
     }
 }
 
+/// An Internet Accounts switch the user's words (`said`) name: Calendars for a calendar, Mail for mail... (any language
+/// Autoheal speaks). Anything else there (a button, a switch of no known kind) is not judged here: its question is.
+// shortcut: the services macOS lists for most accounts; add a row when an account shows another one.
+fn named_service(c: &Value, said: &str) -> bool {
+    static SERVICES: LazyLock<Vec<(regex::Regex, regex::Regex)>> = LazyLock::new(|| {
+        [
+            (r"calend|kalender|календар", r"calend|kalender|календар|agenda|\bevent|eventi|termin|событи"),
+            (r"\bmail\b|posta|e-mail|почт", r"mail|posta|почт|messag|nachricht"),
+            (r"contact|contatt|kontakt|контакт", r"contact|contatt|kontakt|контакт|rubrica|adressbuch"),
+            (r"reminder|promemoria|erinnerung|напомин", r"reminder|promemoria|erinnerung|напомин"),
+            (r"\bnot(es|e)\b|notizen|заметк", r"\bnot(es|e)\b|notizen|заметк"),
+        ]
+        .iter()
+        .map(|(l, w)| (regex::Regex::new(&format!("(?i){l}")).expect("valid"), regex::Regex::new(&format!("(?i){w}")).expect("valid")))
+        .collect()
+    });
+    if c["where"] != "internet_accounts" || c["kind"] != "toggle" {
+        return true;
+    }
+    let label = c["label"].as_str().unwrap_or("");
+    SERVICES.iter().find(|(l, _)| l.is_match(label)).is_none_or(|(_, w)| w.is_match(said))
+}
+
 /// The browser label of an open request's app ("Safari"), None for a settings app.
 fn target_browser(req: &Value) -> Option<String> {
     let a = req["app"].as_str()?;
@@ -440,6 +475,17 @@ fn short_label(s: &str) -> String {
 /// The one-line question before a browser change (`needs_confirm`'s `confirm`), in `app` ("Safari").
 pub fn change_prompt(c: &Value, app: &str) -> String {
     let label = short_label(c["label"].as_str().unwrap_or(""));
+    // Internet Accounts (`accounts_check`): the account it is about, and that its data leaves this Mac.
+    if c["where"] == "internet_accounts" {
+        let account = c["account"].as_str().map(short_label);
+        match (c["kind"].as_str(), account) {
+            (Some("toggle"), Some(a)) if c["on"] == true => return format!("Switch off \"{label}\" for {a}? Its items leave this Mac."),
+            (Some("toggle"), None) if c["on"] == true => return format!("Switch off \"{label}\" for this account? Its items leave this Mac."),
+            (Some("click"), Some(a)) if autoheal_a11y::allow::deletes(&label) => return format!("Delete the account {a} from this Mac? Its mail, contacts and calendars leave this Mac."),
+            (Some("click"), None) if autoheal_a11y::allow::deletes(&label) => return "Delete this account from this Mac? Its mail, contacts and calendars leave this Mac.".into(),
+            _ => {}
+        }
+    }
     match c["kind"].as_str() {
         Some("toggle") if c["on"] == true => format!("Switch off \"{label}\" in {app}?"),
         Some("toggle") => format!("Switch on \"{label}\" in {app}?"),

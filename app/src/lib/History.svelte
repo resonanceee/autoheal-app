@@ -10,7 +10,8 @@
   import { tick } from "svelte";
 
   /** `focus`: a run_id whose entry opens and takes focus (a result's "Details" link). */
-  let { focus = null }: { focus?: string | null } = $props();
+  // `onreport`: "Report a problem" about that run; missing: no button.
+  let { focus = null, onreport }: { focus?: string | null; onreport?: (r: api.Result) => void } = $props();
 
   let runs = $state<api.Result[] | null>(null);
   let notes = $state<Record<string, string>>({});
@@ -93,6 +94,7 @@
                 <button class="btn" onclick={() => undoOne(r)} disabled={busy === r.run_id}>{busy === r.run_id ? t.undoing : t.undo}</button>
               {/if}
               <button class="btn" onclick={() => saveOne(r)}>{t.saveReport}</button>
+              {#if onreport}<button class="btn" onclick={() => onreport(r)}>{t.report.action}</button>{/if}
             </div>
             {#if notes[r.run_id]}
               <p role="status" class="note">

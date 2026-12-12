@@ -106,6 +106,13 @@ async fn chat_event(conversation_id: String, action: String, label: Option<Strin
     pipe::request("telemetry", json!({ "conversation_id": conversation_id, "action": action, "label": label }), |_| {}).await
 }
 
+/// "Report a problem": with `send` false the exact JSON it would send (shown to the user first); true sends it:
+/// `{"id"}` or `{"error": "rate_limited" | "unreachable"}`.
+#[tauri::command]
+async fn report_problem(run_ids: Vec<String>, conversation_id: Option<String>, messages: Vec<String>, comment: String, send: bool) -> Result<Value, String> {
+    pipe::request("report_problem", json!({ "run_ids": run_ids, "conversation_id": conversation_id, "messages": messages, "comment": comment, "send": send }), |_| {}).await
+}
+
 /// Accounts: `{flow, url}` (the page opens the url in the browser) or `{"error": "unreachable"}`.
 #[tauri::command]
 async fn sign_in(lang: String) -> Result<Value, String> {
@@ -533,7 +540,7 @@ pub fn run_app() {
         .plugin(tauri_plugin_opener::init())
         // Used from Rust only (update.rs): no updater permission for the page.
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, sign_in, sign_in_poll, sign_out, delete_account, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
+        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, report_problem, sign_in, sign_in_poll, sign_out, delete_account, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
             stt::stt_available, stt::stt_model, stt::stt_start, stt::stt_stop,
             recover_search, recover_restore, recover_preview, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,

@@ -261,7 +261,7 @@ The engine runs as SYSTEM. A `check` run as SYSTEM (scheduled task) at baseline 
   3. If rc is still 5 after about 20 s, restart WlanSvc.
   4. Reconnect.
 
-  A connected Wi-Fi with rc 5 is still a fault: the user can't see or pick networks. The lab's `check` therefore requires `scan_ok`.
+  Since 2026-12-11 a connected Wi-Fi with rc 5 is no fault for the engine: the PC is online, and Location is a privacy setting the user may keep off. It is flagged only while Wi-Fi is disconnected, and switching it on asks first (`fault-loop.ps1` then stops at that question). The lab's `check` still requires `scan_ok`.
 - `inject location_off` = master switch Off, then a WlanSvc restart and a disconnect. Together these simulate the state after a reboot or roam, where a plain WlanConnect is not enough to pass `check`.
 
 ### 2. Why Wi-Fi doesn't auto-connect to HomeWiFi

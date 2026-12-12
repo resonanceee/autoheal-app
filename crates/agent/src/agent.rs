@@ -282,14 +282,14 @@ static SMALL_TALK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
 // preference. Upgrade if evals show gaps.
 /// Greetings and polite words before an order: "hi, can you close microsoft teams" went to the checks (owner's Mac
 /// 0.7.0), whose Low Power Mode question took the answer's place.
-const LEAD: &str = r"((hi|hello|hey|hiya|yo|there|ciao|salve|hallo|servus|moin|autoheal|good (morning|afternoon|evening)|buon(giorno|asera|pomeriggio)|guten (morgen|tag|abend)|привет|здравствуй(те)?|please|pls|can you|could you|would you|puoi|potresti|per favore|kannst du|könntest du|können sie|könnten sie|bitte|можешь|можете|пожалуйста)\b[\s,.!:;]*)*";
+const LEAD: &str = r"((no|but|ma|nein|aber|нет|но|ah|ok|okay|riesci (a|ad)|hi|hello|hey|hiya|yo|there|ciao|salve|hallo|servus|moin|autoheal|good (morning|afternoon|evening)|buon(giorno|asera|pomeriggio)|guten (morgen|tag|abend)|привет|здравствуй(те)?|please|pls|can you|could you|would you|puoi|potresti|per favore|kannst du|könntest du|können sie|könnten sie|bitte|можешь|можете|пожалуйста)\b[\s,.!:;]*)*";
 
 static ACTION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(&format!(
         // German formal orders put "Sie" after the verb: "Öffnen Sie bitte Spotify" (owner, 2026-12-11).
-        r"(?i)^\W*{LEAD}(also |just |anche |auch |ещё |еще )?((öffnen|oeffnen|schlie(ß|ss)en|beenden|starten|schalten) sie|close|quit|exit|kill|open|launch|turn (on|off)|switch (on|off)|shut down|restart|mute|unmute|enable|disable|chiudi|apri|avvia|spegni|accendi|attiva|disattiva|riavvia|schlie(ß|ss)(e|en)?|öffne|oeffne|beende|schalte|(закрой|открой|запусти|выключи|включи|перезапусти)(те)?|chiudere|aprire|avviare|spegnere|accendere|riavviare|закрыть|открыть|запустить|выключить|включить|перезапустить)\b{}",
+        r"(?i)^\W*{LEAD}(also |just |anche |auch |ещё |еще |сам |сама |сами |его |её |ее |их )*((öffnen|oeffnen|schlie(ß|ss)en|beenden|starten|schalten) sie|close|quit|exit|kill|open|launch|turn (on|off)|switch (on|off)|shut down|restart|mute|unmute|enable|disable|remove|delete|(rimuovi|elimina|cancella|togli|chiudi|avvia|spegni|accendi|attiva|disattiva|riavvia)(mi|lo|la|li|le|melo|mela)?|apri(mi|lo|la|li|melo|mela)?|entferne|lösche|loesche|(entfernen|löschen|loeschen) sie|(удали|убери)(те)?|удалить|убрать|schlie(ß|ss)(e|en)?|öffne|oeffne|beende|schalte|(закрой|открой|запусти|выключи|включи|перезапусти)(те)?|(chiuder|aprir|avviar|spegner|accender|attivar|disattivar|riavviar)(e|mi|lo|la|li|le|melo|mela)|закрыть|открыть|запустить|выключить|включить|перезапустить)\b{}",
         // German puts the verb last: "kannst du Notizen und Passwörter schließen".
-        format!(r"|^\W*{LEAD}(kannst du|könntest du|können sie|könnten sie|bitte)\b.{{0,80}}\b(schlie(ß|ss)en|beenden|öffnen|starten|ausschalten|einschalten|neu starten)\W*$"),
+        format!(r"|^\W*{LEAD}(kannst du|könntest du|können sie|könnten sie|bitte)\b.{{0,80}}\b(schlie(ß|ss)en|beenden|öffnen|starten|ausschalten|einschalten|neu starten|aufmachen|zumachen|ausmachen|anmachen)\W*$|^\W*{LEAD}(mach|mache|machen sie)\b.{{1,60}}\b(auf|zu|aus|an)\W*$"),
     ))
     .expect("ACTION is valid")
 });
@@ -300,17 +300,17 @@ static ACTION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
 // the fix model, which has open_app too.
 pub fn open_request(text: &str) -> Option<String> {
     static OPEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        const THE: &str = r"((the|my|app|application|program|l'app|l'applicazione|il programma|la|il|lo|die app|das programm|die|das|den|приложение|программу)\s+)?";
+        const THE: &str = r"((the|my|me|mir|мне|app|application|program|l'app|l'applicazione|il programma|la|il|lo|die app|das programm|die|das|den|приложение|программу)\s+)?";
         const APP: &str = r"(\s+(app|application|program|programma|programm|приложение))?";
         const TAIL: &str = r"([\s,]+(for me|please|now|per favore|per me|adesso|ora|bitte|für mich|jetzt|пожалуйста|мне|сейчас))*\W*$";
         regex::Regex::new(&format!(
-            r"(?i)^\W*{LEAD}(also |just |anche |auch |ещё |еще )?(open|launch|apri|avvia|aprire|avviare|öffne|oeffne|starte|(öffnen|oeffnen|starten) sie|открой(те)?|запусти(те)?|открыть|запустить)\s+(bitte\s+)?{THE}(?P<a>[^,.!?;\n]{{1,40}}?){APP}{TAIL}|^\W*{LEAD}{THE}(?P<b>[^,.!?;\n]{{1,40}}?){APP}\s+(öffnen|starten){TAIL}"
+            r"(?i)^\W*{LEAD}(also |just |anche |auch |ещё |еще )?(open|launch|apri(mi)?|avvia(mi)?|aprir(e|mi)|avviar(e|mi)|öffne|oeffne|starte|(öffnen|oeffnen|starten) sie|открой(те)?|запусти(те)?|открыть|запустить)\s+(bitte\s+)?{THE}(?P<a>[^,.!?;\n]{{1,40}}?){APP}{TAIL}|^\W*{LEAD}{THE}(?P<b>[^,.!?;\n]{{1,40}}?){APP}\s+(öffnen|starten){TAIL}"
         ))
         .expect("OPEN is valid")
     });
     // Words that name no app: a file, a folder, a website, the updates, the computer itself.
     static NOT_APP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"(?i)\b(files?|folders?|downloads?|documents?|desktop|website|web ?page|page|link|tab|window|updates?|computer|pc|mac|laptop|file|cartella|documento|sito|pagina|finestra|aggiornament\w*|computer|datei|ordner|dokument|webseite|seite|fenster|updates?|файл|папк\w*|сайт|страниц\w*|окно|обновлени\w*|компьютер)\b").expect("NOT_APP is valid")
+        regex::Regex::new(r"(?i)\b(it|yourself|ihn|es|selbst|te|tu|его|её|сам|files?|folders?|downloads?|documents?|desktop|website|web ?page|page|link|tab|window|updates?|computer|pc|mac|laptop|file|cartella|documento|sito|pagina|finestra|aggiornament\w*|computer|datei|ordner|dokument|webseite|seite|fenster|updates?|файл|папк\w*|сайт|страниц\w*|окно|обновлени\w*|компьютер)\b").expect("NOT_APP is valid")
     });
     if FAULT.is_match(text) {
         return None;
@@ -325,15 +325,31 @@ fn asks_open(text: &str) -> bool {
     // The fix model's opening line carries it as "The user wrote: ...".
     let text = text.split_once(" wrote: ").map_or(text, |(_, t)| t);
     static VERB: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"(?i)\b(open|launch|start|apri\w*|avvi\w*|öffne\w*|oeffne\w*|starte\w*)\b|(открой|открыть|запуст)").expect("VERB is valid")
+        regex::Regex::new(r"(?i)\b(open|launch|start|apri\w*|avvi\w*|öffne\w*|oeffne\w*|starte\w*|aufmachen|mach\w*\b.{1,60}\bauf)\b|(открой|открыть|запуст)").expect("VERB is valid")
     });
     open_request(text).is_some() || (text.split([',', '.', ';', '!', '?', '\n']).any(action_request) && VERB.is_match(text))
 }
 
 /// An order in any clause of the text ("my Mac is so slow, can you close Teams"): a rules question about something
-/// else never replaces the answer to it (`rules_question`).
+/// else never replaces the answer to it (`rules_question`). A fault is judged in its own clause: "non riesco a chiudere
+/// Discord, potresti chiuderlo tu" orders (tester, Windows 0.6.0: the slow checks' question answered it instead).
 fn orders(text: &str) -> bool {
-    !FAULT.is_match(text) && text.split([',', '.', ';', '!', '?', '\n']).any(action_request)
+    text.split([',', '.', ';', '!', '?', '\n']).any(action_request)
+}
+
+/// "I can't close Discord": the user's own failure at an order, no fault of the computer.
+static CANT_DO: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)\b(non riesco|non posso|i can'?t|i cannot|i couldn'?t|i'?m unable)\s+(a |ad |to )?(chiuder|aprir|avviar|spegner|accender|riavviar|close|open|quit|launch|start|turn (on|off)|switch (on|off))\w*",
+        r"|\bich kann\b.{0,40}\bnicht\s+(schlie(ß|ss)en|öffnen|beenden|starten|ausschalten|einschalten)|не (могу|получается)\s+(закрыть|открыть|запустить|выключить|включить)",
+    ))
+    .expect("CANT_DO is valid")
+});
+
+/// An order to act on (`action_request`), or one after the user's own failure at it ("non riesco a chiudere Discord,
+/// potresti chiuderlo tu": tester, Windows 0.6.0, got the slow checks and their disk question).
+fn order(text: &str) -> bool {
+    action_request(text) || (CANT_DO.is_match(text) && orders(text) && !FAULT.is_match(&CANT_DO.replace_all(text, " ")))
 }
 
 /// "I deleted a folder", "ho cancellato una cartella", "ich habe den Ordner gelöscht", "я удалил папку", or a request to
@@ -429,6 +445,8 @@ const GREETING: &str = "Hi! What's wrong with your computer?";
 
 /// Fix-model instructions for an action request (`action_request`).
 const UI_RULES: &str = "\n- A setting the user would change by hand in Settings (Windows) or System Settings (Mac) that no typed tool changes: do it with ui instead of giving steps (it asks the user first). Typed tools come first. Never for passwords, accounts, privacy or security.\n- A website or web app in a browser (camera, microphone, notifications, pop-ups, location) still not working after the typed checks found nothing or their fix didn't help: look deeper with ui before giving steps. Open the browser they use (its settings: the site's permission there) or the website they named (site, e.g. discord.com/app: its own settings, such as which camera or microphone it uses), find the wrong setting by reading, and change it with ui yourself: open the list box and pick the right choice (Allow rather than Ask for a blocked permission; the real camera or microphone rather than a virtual one), never steps for a setting you can see. Each change asks the user first by itself. Say only what you read.";
+/// macOS: the one accounts page ui opens (`autoheal_a11y::allow::INTERNET_ACCOUNTS`), for an account's leftovers.
+const UI_MAC_ACCOUNTS: &str = "\n- A calendar, contacts or mail account left on this Mac (its account was deleted or closed on the server, an error naming an account, or a calendar the user wants gone that comes from an account): with ui open System Settings, page com.apple.Internet-Accounts-Settings.extension, open that account and switch off what the user wants gone (its Calendars for a calendar), never more; delete the account (Delete Account) only when the user asks to remove the account, or when its page has no switch for what they want gone (an account that needs attention or a new sign-in, as after its server deleted it); macOS then asks again: press its OK, part of the same yes. Each change there asks the user itself, so never ask them yourself in words. A calendar that no account there brings (On My Mac, a subscription) is removed in the Calendar app: steps.";
 const ACTION_RULES: &str = "\n- The user asks Autoheal to do something (close, open, turn on or off...), not to repair a fault. No checks ran: don't diagnose and don't report other problems. Do what they asked with a typed tool that fits (it asks the user first when it says so): open_app opens an app, close_app closes one. If none of your tools can do it, finish with status needs_user, a summary of ONE short line saying Autoheal can't do that yet, the 1-2 plain steps to do it themselves and steps_reason no_tool.";
 
 /// The user wants to change how something behaves, or asks how to do it, and reports nothing broken: Autoheal looks
@@ -1487,7 +1505,7 @@ fn calls(msg: &Value) -> Vec<(String, String, Value)> {
 /// Tool-call markup some models leak after the real text: a `<parameter name="x">value` (to `</parameter>` or the end)
 /// and stray closing tags. Removed, not cut at: text around a stray tag stays.
 static LEAK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r#"(?s)<(?:antml:)?parameter name="\w+">.*?(?:</(?:antml:)?parameter>|$)|</(?:antml:)?(?:parameter|invoke|function_calls|status|summary|details|root_cause|steps_for_user|steps_reason|os_limit)>"#).unwrap()
+    regex::Regex::new(r#"(?s)<(?:antml:)?parameter name="\w+">.*?(?:</(?:antml:)?parameter>|$)|</(?:antml:)?(?:parameter|invoke|function_calls|finish|status|summary|details|root_cause|steps_for_user|steps_reason|os_limit)>"#).unwrap()
 });
 
 fn unleak(s: &str) -> String {
@@ -1953,7 +1971,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 Ok(())
             }
             // An order typed in a conversation is a new request (below), never an answer to the offer still waiting.
-            Some(c) if convo::same_problem(text, c) && !action_request(text) => {
+            Some(c) if convo::same_problem(text, c) && !order(text) => {
                 if let Some(cat) = c.category() {
                     out.category = cat.into();
                 }
@@ -1977,7 +1995,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 Ok(())
             }
             // An order, not a fault: the checks' findings would answer a question nobody asked.
-            _ if action_request(text) => {
+            _ if order(text) => {
                 run.action = true;
                 out.escalated = true;
                 if let Some(c) = subjects(text).first() {
@@ -1985,7 +2003,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 }
                 // "Open X" that open_app found no app for: the model knows, so it doesn't hand out steps to open it.
                 let missing = run.trace.iter().find(|t| t["intent"] == "open app" && t["result"]["outcome"] == "not_found").and_then(|t| t["args"]["name"].as_str()).map_or(String::new(), |n| {
-                    format!(" open_app already looked for {n} and found no installed app by that name: unless the user means another name, say in one line that {n} isn't installed on this computer, and how to get it.")
+                    format!(" open_app already looked for {n} and found no installed app by that name. When {n} is a misspelt app name (\"watsapp\" for WhatsApp), call open_app once with the right name. Otherwise say in one line that {n} isn't installed on this computer, and how to get it.")
                 });
                 run.trace.push(json!({"intent": "action", "escalate": format!("action: the user asks Autoheal to do something, not to repair a fault.{missing}")}));
                 Ok(())
@@ -2285,8 +2303,10 @@ fn stop(out: &mut Outcome, why: &str, undone: bool) {
     if autoheal_core::cancelled() {
         return; // the service reports the stop itself
     }
-    // The hosted proxy's monthly limit: say so, and when it resets, in place of the generic line.
-    let limit = why.strip_prefix(crate::provider::LIMIT_REACHED).and_then(|r| r.trim().split_once(' ')).map(|(n, d)| limit_message(n.parse().unwrap_or(0), d));
+    // The hosted proxy's monthly limit, or Ask Autoheal paused for everyone: say so, and when it is back, in place of
+    // the generic line (paused: no steps either, the line already says the list still works).
+    let paused = paused_message(why);
+    let limit = why.strip_prefix(crate::provider::LIMIT_REACHED).and_then(|r| r.trim().split_once(' ')).map(|(n, d)| limit_message(n.parse().unwrap_or(0), d)).or(paused.clone());
     let changed = if undone { "Anything it changed while looking was put back." } else { "Nothing else was changed." };
     // Rules of another category than the user's problem (the guard re-routed it, or the intake looked at several) don't answer it.
     let fits = out.rules["category"].as_str() == Some(out.category.as_str());
@@ -2303,9 +2323,33 @@ fn stop(out: &mut Outcome, why: &str, undone: bool) {
         out.steps_for_user = steps;
         out.os_limit = out.rules["os_limit"] == true;
     }
-    if out.steps_for_user.is_empty() {
+    if out.steps_for_user.is_empty() && paused.is_none() {
         out.steps_for_user = fallback_steps(&out.category).iter().map(|s| s.to_string()).collect();
     }
+}
+
+const LIST_WORKS: &str = "The checks and fixes in the list still work.";
+
+/// The line for a question Ask Autoheal can't answer for anyone right now (`why`: the provider's error, maybe inside
+/// another message): the proxy's daily cap (back at 00:00 UTC, said in hours), a refused key or credits (back after a
+/// while), the model API failing through every retry; and that the checks need no AI. None for anything else.
+pub fn paused_message(why: &str) -> Option<String> {
+    use crate::provider::{DAILY_CAP, PAUSED, UPSTREAM};
+    let has = |code: &str| why.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == code);
+    let when = if has(DAILY_CAP) {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        match (86_400 - secs % 86_400).div_ceil(3600) {
+            0 | 1 => "Ask Autoheal is paused for about an hour.".to_string(),
+            hours => format!("Ask Autoheal is paused for about {hours} hours."),
+        }
+    } else if has(PAUSED) {
+        "Ask Autoheal is paused for a while.".into()
+    } else if has(UPSTREAM) {
+        "Ask Autoheal isn't answering right now. Try again in a few minutes.".into()
+    } else {
+        return None;
+    };
+    Some(format!("{when} {LIST_WORKS}"))
 }
 
 /// This device used up its questions on Autoheal's hosted proxy this month (`provider::Hosted`); `resets`: YYYY-MM-DD.
@@ -2496,6 +2540,9 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     }
     if can.iter().any(|n| n == "ui") {
         system.push_str(UI_RULES);
+        if m.os() == Os::MacOs {
+            system.push_str(UI_MAC_ACCOUNTS);
+        }
     }
     // The deeper look: the user says what the checks offered didn't help (or answers a ui question of it).
     let deeper = cfg.still_broken || cfg.ui_granted.is_some() || (cfg.earlier.is_some() && convo::reply(user) == Some(convo::Reply::Fails));
@@ -2662,6 +2709,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
             let res = match name.as_str() {
                 "finish" => match final_answer(&args, rejects < 2, out, &can, Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace) }) {
                     Ok(cap) => {
+                        order_done(run, out);
                         if let Some(t) = cap.and_then(|c| offer_instead(m, c, out, &format!("{opening} {args}"), run.device)) {
                             run.trace.push(t);
                         }
@@ -2717,6 +2765,10 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                         json!({"error": "ask_user needs one short plain sentence with no code."})
                     } else if cfg.confirmed.as_deref() == Some(s) {
                         json!({"answer": "The user already said yes. Go ahead, then verify and finish."})
+                    } else if run.action && opened_app(&run.trace) {
+                        // Gate open-it-follow-up-macos@en: "The App Store is open now. Tell me what you see?" asked as a
+                        // data-loss yes/no after the order was done.
+                        json!({"error": "ask_user is only for a yes before something that loses data. The order is done: finish with status fixed in one short line."})
                     } else {
                         out.status = "needs_user".into();
                         out.summary = s.into();
@@ -2812,7 +2864,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 }
             };
             // A web page's text goes to the model only: the trace (shared chats' telemetry) keeps what was done.
-            let kept = if name == "ui" && run.ui.browser().is_some() { crate::ui::without_page(&res) } else { short(&res) };
+            let kept = if name == "ui" && run.ui.private() { crate::ui::without_page(&res) } else { short(&res) };
             run.trace.push(json!({"tool": name, "args": args, "result": kept}));
             reply(&mut msgs, &id, &res);
         }
@@ -2827,6 +2879,7 @@ fn answer_now(run: &mut Run, m: &mut dyn Machine, msgs: &mut Vec<Value>, model: 
     let cx = Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace) };
     match calls(&msg).into_iter().find(|(_, n, _)| n == "finish").map(|(_, _, a)| (final_answer(&a, false, out, can, cx), a)) {
         Some((Ok(cap), a)) => {
+            order_done(run, out);
             if let Some(c) = cap {
                 let said = format!("{} {} {}", msgs.get(1).and_then(|u| u["content"].as_str()).unwrap_or(""), a["summary"].as_str().unwrap_or(""), a["steps_for_user"]);
                 if let Some(t) = offer_instead(m, c, out, &said, run.device) {
@@ -2948,6 +3001,23 @@ fn final_answer(args: &Value, strict: bool, out: &mut Outcome, can: &[String], c
         out.summary = format!("{} {}", out.summary, tr(FOLLOW_Q));
     }
     Ok(offer)
+}
+
+/// An order done in this run ("I opened the App Store") is fixed, whatever status the model gave it, and its answer is
+/// that line (gate open-it-follow-up-macos: healthy, or an earlier turn's steps kept under it).
+fn order_done(run: &Run, out: &mut Outcome) {
+    if run.action && matches!(out.status.as_str(), "healthy" | "needs_user") && out.needs_user.is_none() && opened_app(&run.trace) {
+        out.status = "fixed".into();
+        out.summary = out.summary.trim_end_matches(autoheal_core::i18n::tr(FOLLOW_Q, &out.language).as_str()).trim().into();
+        out.steps_for_user.clear();
+        out.steps_reason = None;
+        out.os_limit = false;
+    }
+}
+
+/// open_app opened an app in this run.
+fn opened_app(trace: &[Value]) -> bool {
+    trace.iter().any(|t| t["tool"] == "open_app" && t["result"]["outcome"] == "applied")
 }
 
 /// The machine offers `tool`.
@@ -4170,7 +4240,11 @@ mod tests {
         for text in ["please turn off bluetooth", "chiudi Chrome", "закрой Zoom", "can you also close notes and passwords", "kannst du auch Notizen und Passwörter schließen", "puoi chiudere anche note e password", "можешь закрыть Zoom"] {
             assert!(action_request(text), "{text}");
         }
-        for text in ["Zoom won't open", "my wifi keeps dropping", "I want to close the app at startup"] {
+        // Owner's beta Mac 0.8.2: "remove the calendar X" went to the internet checks.
+        for text in ["rimuovimi il calendario example", "elimina il calendario Lavoro", "delete the calendar Work", "remove the Work calendar", "lösche den Kalender Arbeit", "Entfernen Sie bitte den Kalender Arbeit", "удали календарь Работа"] {
+            assert!(action_request(text), "{text}");
+        }
+        for text in ["Zoom won't open", "my wifi keeps dropping", "I want to close the app at startup", "I deleted a folder called Taxes", "deleted files are gone", "il calendario non si aggiorna"] {
             assert!(!action_request(text), "{text}");
         }
         // Owner's Mac 0.7.0: a greeting before the order sent it to the checks.
@@ -4185,8 +4259,37 @@ mod tests {
         for text in ["hi, teams won't open", "hello", "hi, my mac is slow", "there is no sound"] {
             assert!(!action_request(text), "{text}");
         }
-        assert!(orders("my Mac is slow, can you close Teams"));
-        assert!(!orders("my Mac is slow, can you speed it up?") && !orders("Teams is stuck, close it"));
+        assert!(orders("my Mac is slow, can you close Teams") && orders("Teams is stuck, close it"));
+        assert!(!orders("my Mac is slow, can you speed it up?") && !orders("Teams is stuck") && !orders("non riesco a chiudere Telegram"));
+        // Testers, Windows 0.5.0/0.6.0 and macOS 0.7.0: clitic orders ("open it for me") and "I can't close X, close it"
+        // got the checks' answer.
+        for text in [
+            "non riesco a chiudere telegram, potresti chiuderlo tu", "aprimi watsapp", "puoi aprirlo te", "no aprilo te", "chiudilo", "spegnilo per favore",
+            "puoi accendermelo?", "riavvialo", "I can't open Telegram, can you open it", "can you open it yourself", "ich kann Telegram nicht schließen, kannst du es schließen?",
+            "kannst du es selbst öffnen?", "mach Telegram zu", "machen Sie es bitte auf", "не могу закрыть Telegram, закрой его сам", "можешь сам его открыть?", "нет, открой его сам",
+            "ah ok ma riesci ad aprirmi WhatsApp che devo scrivere un messaggio",
+        ] {
+            assert!(orders(text), "{text}");
+        }
+        for text in ["aprimi watsapp", "puoi aprirlo te", "no aprilo te", "can you open it yourself", "kannst du es selbst öffnen?", "machen Sie es bitte auf", "можешь сам его открыть?"] {
+            assert!(action_request(text) && asks_open(text), "{text}");
+        }
+        for text in ["non riesco a chiudere telegram, potresti chiuderlo tu", "I can't open Telegram, can you open it", "ich kann Telegram nicht schließen, kannst du es schließen?", "не могу закрыть Telegram, закрой его сам"] {
+            assert!(order(text) && !action_request(text), "{text}");
+        }
+        for text in ["my Mac is slow, can you close Teams", "non riesco a sentire niente, riavvialo", "non riesco a chiudere telegram", "Teams is stuck, close it"] {
+            assert!(!order(text), "{text}: the checks look first");
+        }
+        assert_eq!(open_request("aprimi watsapp").as_deref(), Some("watsapp"));
+        assert_eq!(open_request("puoi aprirlo te"), None, "no app named: the fix model has the conversation");
+        for text in ["can you open it yourself", "Können Sie ihn selbst öffnen?", "открой его сам"] {
+            assert_eq!(open_request(text), None, "{text}");
+        }
+        assert_eq!((open_request("öffne mir watsapp").as_deref(), open_request("открой мне watsapp").as_deref()), (Some("watsapp"), Some("watsapp")));
+        // The month, not an order; a fault alone stays a fault.
+        for text in ["aprile scorso il pc andava bene", "non riesco a chiudere telegram", "Teams non si apre, aprilo", "mach dir keine Sorgen"] {
+            assert!(!action_request(text), "{text}");
+        }
         // Only action verbs after the polite words make an order; asking to look, check, explain or help is a request
         // for diagnosis (gate 8ba5ea4 slow-network-en-in-de-app-macos).
         for text in [
@@ -4233,6 +4336,13 @@ mod tests {
         assert!(o.summary.starts_with("Zoom isn't installed on this Mac."), "{o:?}");
         let bodies = p.1.borrow();
         assert!(bodies[0]["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "open_app"));
+        // An order done by the model ("can you open it yourself") is fixed, without steps of its own (gate
+        // open-it-follow-up-macos@en: needs_user with the earlier turn's steps).
+        let s: crate::sim::Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "exec": [{"match": "^@launch App Store$", "output": ""}]})).unwrap();
+        let mut m = crate::sim::Sim::new(s, None);
+        let p = Script(RefCell::new(vec![call("open_app", json!({"name": "App Store"})), call("finish", json!({"status": "needs_user", "summary": "I opened the App Store.", "steps_for_user": ["Set the clock automatically."], "steps_reason": "user_choice"}))]), RefCell::new(vec![]));
+        let o = run(&p, &mut m, &Config::default(), "can you open it yourself", None);
+        assert_eq!((o.status.as_str(), o.summary.as_str(), o.steps_for_user.len()), ("fixed", "I opened the App Store.", 0), "{o:?}");
         assert!(asks_open("open Spotify and Teams") && asks_open("hi, can you launch Zoom and Slack for me, and then check my sound") && !asks_open("I have a problem with Zoom") && asks_open("The user wrote: apri Spotify"));
     }
 
@@ -4793,6 +4903,45 @@ mod tests {
         }
         let o = run(&Spent, &mut Fake::default(), &Config::default(), "my battery does not charge", None);
         assert_eq!(o.summary, "You've used this month's 50 questions. They reset on 2026-12-01. Nothing else was changed.");
+    }
+
+    /// Ask Autoheal paused for everyone (the proxy's 503 daily_cap or paused, never retried) or the model API down
+    /// through every retry: the one line says when it is back and that the list still works, in the user's language,
+    /// with no generic steps; the model is called once.
+    #[test]
+    fn paused_for_everyone_says_when_it_is_back() {
+        struct Off(&'static str, RefCell<u32>);
+        impl Provider for Off {
+            fn chat(&self, _: &Value) -> Result<Value, String> {
+                *self.1.borrow_mut() += 1;
+                Err(self.0.into())
+            }
+            fn decide(&self, _: &Value) -> Result<Value, String> {
+                unreachable!()
+            }
+        }
+        for (code, line) in [
+            ("paused", "Ask Autoheal is paused for a while. The checks and fixes in the list still work. Nothing else was changed."),
+            ("upstream", "Ask Autoheal isn't answering right now. Try again in a few minutes. The checks and fixes in the list still work. Nothing else was changed."),
+        ] {
+            let p = Off(code, RefCell::new(0));
+            let o = run(&p, &mut Fake::default(), &Config::default(), "my battery does not charge", None);
+            assert_eq!((o.status.as_str(), o.summary.as_str()), ("failed", line), "{code}");
+            assert!(o.steps_for_user.is_empty(), "{code}: {:?}", o.steps_for_user);
+            assert_eq!(*p.1.borrow(), 1, "{code}: one call, no retry loop");
+        }
+        let o = run(&Off("daily_cap", RefCell::new(0)), &mut Fake::default(), &Config::default(), "my battery does not charge", None);
+        assert!(regex::Regex::new(r"^Ask Autoheal is paused for about (an hour|([2-9]|1\d|2[0-4]) hours)\. The checks and fixes in the list still work\.").unwrap().is_match(&o.summary), "{}", o.summary);
+        // Inside another message (the last turn's "time limit (daily_cap)"), and nothing for other errors.
+        assert!(paused_message("time limit 300s reached (daily_cap)").is_some());
+        assert_eq!(paused_message("HTTP 500 from the Autoheal proxy"), None);
+        // Every language, no English left.
+        for (l, word) in [("it", "Chiedi ad Autoheal"), ("de", "Autoheal fragen"), ("ru", "Спросить Autoheal")] {
+            for code in ["daily_cap", "paused", "upstream"] {
+                let t = autoheal_core::i18n::tr(&paused_message(code).unwrap(), l);
+                assert!(t.contains(word) && !t.contains("list still work") && !t.contains("Ask Autoheal"), "{l} {code}: {t}");
+            }
+        }
     }
 
     // ---- Offer to allow the call site when nothing blocks it ----
@@ -5978,6 +6127,21 @@ mod tests {
         let mut out = Outcome::default();
         final_answer(&args, true, &mut out, &[], Judging::default()).unwrap();
         assert_eq!(out.steps_for_user, ["Apri l'email e clicca Segnala spam.", "In fondo al messaggio clicca Annulla iscrizione."]);
+    }
+
+    /// Release gate a053465, calendar-account-error-macos-ui: the steps list as a string closed by the call's own
+    /// `</finish>` tag, then the next field as markup; the list reached the user as text.
+    #[test]
+    fn leaked_list_closed_by_finish_tag_is_steps() {
+        let raw = "[\"Aprire Impostazioni di Sistema e selezionare l'account \\\"example\\\".\", \"Premere Dettagli, poi Fine.\"]</finish>\n<parameter name=\"steps_reason\">credentials";
+        let args = json!({"status": "needs_user", "summary": "Il calendario non si aggiorna.", "steps_for_user": raw});
+        let msg = json!({"tool_calls": [{"id": "1", "function": {"name": "finish", "arguments": args.to_string()}}]});
+        let (_, _, a) = calls(&msg).remove(0);
+        assert_eq!(a["steps_reason"], "credentials");
+        let mut out = Outcome::default();
+        final_answer(&a, false, &mut out, &[], Judging::default()).unwrap();
+        scrub(&mut out);
+        assert_eq!(out.steps_for_user, ["Aprire Impostazioni di Sistema e selezionare l'account \"example\".", "Premere Dettagli, poi Fine."]);
     }
 
     /// Release gate 8418191, signal-mic-macos@ru turn 4: Haiku's steps as one string with the call's next field

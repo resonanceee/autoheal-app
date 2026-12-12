@@ -83,7 +83,7 @@ export const isMock = () => useMock;
 /** The signed-in Ask Autoheal account; `resets`: the next reset of `used` (YYYY-MM-DD); `upgrade_url`: only when an
  *  upgrade can be bought. */
 export interface Account { email: string; plan: "free"; used: number; limit: number; resets: string; upgrade_url?: string }
-/** `assistant`: "ready", or why Ask Autoheal can't run: "not_set_up" | "offline" | "unreachable" | "limit_reached" |
+/** `assistant`: "ready", or why Ask Autoheal can't run: "not_set_up" | "offline" | "unreachable" | "limit_reached" | "paused" |
  *  "sign_in_required" (older services: "invite_required" | "code_disabled"). `account`: null or missing = not signed in. */
 export interface ServiceStatus { online: boolean; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string }; account?: Account | null }
 export async function status(): Promise<ServiceStatus> {
@@ -176,6 +176,13 @@ export const cancel = () => (useMock ? mock.cancel() : invoke("cancel").catch(co
 export const rollback =(runId: string): Promise<Result> =>
   useMock ? mock.rollback(runId) : invoke("rollback", { runId });
 
+/** What "Report a problem" is about: runs (their saved reports), and in Ask Autoheal its conversation and what the user wrote. */
+export interface ReportAbout { runIds: string[]; conversationId?: string; messages?: string[] }
+/** `send` false: the exact JSON the service would send (shown to the user first); true: sent, `{id}` or `{error}`. */
+export const reportProblem = (about: ReportAbout, comment: string, send: boolean): Promise<Record<string, unknown>> =>
+  useMock
+    ? mock.reportProblem(about, comment, send)
+    : invoke("report_problem", { runIds: about.runIds, conversationId: about.conversationId ?? null, messages: about.messages ?? [], comment, send });
 export const history = (): Promise<Result[]> => (useMock ? mock.history() : invoke("history"));
 
 /** Once per machine, read-only (service `first_scan`): the result of the first look at every category, or null when

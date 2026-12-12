@@ -132,6 +132,10 @@ pub(crate) fn signed_in() -> bool {
 const RESTART_WLANSVC: &str = "\nRestart-Service lfsvc -Force -EA SilentlyContinue; Restart-Service WlanSvc -Force";
 
 fn enable_location(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
+    // Connected: WiFi needs nothing, and the WlanSvc restart below would drop the connection.
+    if c.wlan_guid().is_some_and(|g| Wlan::open().is_ok_and(|w| w.is_connected(&g))) {
+        return Skipped("WiFi is connected, so Location stays as it is.".into());
+    }
     if !signed_in() {
         return Skipped("Nobody is signed in to Windows, so Location can't be switched on for you.".into());
     }

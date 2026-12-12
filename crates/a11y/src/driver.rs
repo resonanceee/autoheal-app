@@ -47,6 +47,9 @@ pub struct Driver<P: Platform + ?Sized> {
     tree: Option<Node>,
     /// A browser: the steps between pages since it was opened (`{"word","label","action"}`), for undo.
     path: Vec<Value>,
+    /// Internet Accounts: the user said yes to Delete Account and it was pressed, so the button of macOS's own "are
+    /// you sure" after it is that same change, not asked again.
+    deleting: bool,
     /// Set when the user takes back control (mouse moved, Esc): every later request is refused.
     pub stop: Arc<AtomicBool>,
     /// Between two looks while waiting for a window or for it to settle.
@@ -107,6 +110,7 @@ impl<P: Platform + ?Sized> Driver<P> {
             last: None,
             tree: None,
             path: vec![],
+            deleting: false,
             stop: Arc::new(AtomicBool::new(false)),
             poll: Duration::from_millis(200),
             open_timeout: Duration::from_secs(10),
@@ -201,7 +205,7 @@ impl<P: Platform + ?Sized> Driver<P> {
                 }
                 allow::browser_page_allowed(tree.url.as_deref(), &tree.name, &sel)
             }
-            None => allow::page_allowed(&tree.name, &sel),
+            None => allow::page_allowed_on(t, &tree.name, &sel),
         };
         if ok {
             Ok(())
@@ -324,8 +328,8 @@ impl<P: Platform + ?Sized> Driver<P> {
                 "The user took back control. Don't operate apps again in this task.",
             ));
         }
-        let choice = if app.browser() {
-            let c = self.browser_check(&key, act, value, &shown)?;
+        let choice = if self.confirms() {
+            let c = self.check(&key, act, value, &shown)?;
             // A choice or value the setting already shows is no change: never asked (gate 6e4d620
             // chrome-meet-camera-windows asked to choose "Permission needed", the list box's only and current value).
             if let Some(c) = c.as_ref().filter(|c| already_set(c, &shown)) {
@@ -348,17 +352,20 @@ impl<P: Platform + ?Sized> Driver<P> {
                 None => ("irreversible", Value::Null),
             };
         }
-        if app.browser() && choice.is_none() {
+        if self.confirms() && choice.is_none() {
             (change, undo) = ("none", Value::Null);
         }
         if let (Some(t), Some(u)) = (&self.target, undo.as_object_mut()) {
             u.insert("app".into(), json!(t.app.name()));
             u.insert("page".into(), json!(t.page));
-            if app.browser() {
+            if t.confirms() {
                 u.insert("path".into(), json!(self.path));
             }
         }
         self.p.act(&key, act, value)?;
+        if !app.browser() && confirmed && choice.as_ref().is_some_and(|c| c["kind"] == "click") {
+            self.deleting = true;
+        }
         let (tree, o) = self.look(app, self.settle_timeout)?;
         Self::allowed(self.target.as_ref(), &tree)?;
         let prev = self
@@ -375,7 +382,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         let changes = outline::diff(&prev, &o.text);
         // A browser: a step between pages is kept for undo (a switch or a choice is not a step).
         // Opening a list box or a menu is no step: the undo opens it itself.
-        if app.browser() && choice.is_none() && matches!(act, Act::Invoke | Act::Select) && !matches!(shown.role, Role::ComboBox | Role::MenuItem) && self.path.len() < 12 {
+        if self.confirms() && choice.is_none() && matches!(act, Act::Invoke | Act::Select) && !matches!(shown.role, Role::ComboBox | Role::MenuItem) && self.path.len() < 12 {
             if let Some(l) = outline::parse(&shown.line).filter(|l| l.label != "[account]") {
                 self.path.push(json!({"word": l.word, "label": l.label, "action": act.name()}));
             }
@@ -383,11 +390,65 @@ impl<P: Platform + ?Sized> Driver<P> {
         self.last = Some(o);
         self.tree = Some(tree);
         let mut out = json!({"ok": true, "changes": changes, "now": now, "change": change, "undo": undo});
-        if app.browser() {
-            out["app"] = json!(app.label());
+        if self.confirms() {
             out["path"] = json!(self.path);
         }
+        // A browser's name goes in its report line ("Switched off in Safari"); a settings app's is "Settings".
+        if app.browser() {
+            out["app"] = json!(app.label());
+        }
         Ok(out)
+    }
+
+    /// Every change asks the user first here (`Target::confirms`): a browser, Internet Accounts.
+    fn confirms(&self) -> bool {
+        self.target.as_ref().is_some_and(Target::confirms)
+    }
+
+    /// What one act on a page that `confirms` would change (`browser_check`, `accounts_check`), or why it is refused.
+    fn check(&self, key: &str, act: Act, value: Option<&str>, shown: &Shown) -> Result<Option<Value>, Fail> {
+        if self.app.is_some_and(App::browser) { self.browser_check(key, act, value, shown) } else { self.accounts_check(act, shown) }
+    }
+
+    /// Internet Accounts' rules for one act: nothing is typed (passwords, sign-in), adding an account, signing in or
+    /// out and passwords are refused; a switch (Calendars, Mail...), a choice and a button that commits or deletes
+    /// (Delete Account…) is a change, asked first with the account it is about (`account`: the window's title when it
+    /// names one). Opening an account's page is no change.
+    fn accounts_check(&self, act: Act, shown: &Shown) -> Result<Option<Value>, Fail> {
+        let l = outline::parse(&shown.line);
+        let (word, label) = l.as_ref().map_or(("", String::new()), |l| (l.word.as_str(), l.label.clone()));
+        if act == Act::SetValue {
+            return Err(Fail::new("no_typing", "Autoheal types nothing in Internet Accounts: names, addresses and passwords are the user's."));
+        }
+        if matches!(act, Act::Invoke | Act::Select | Act::Toggle) && allow::account_denied(&label) {
+            return Err(Fail::new("denied", format!("Autoheal never presses \"{label}\" in Internet Accounts: adding accounts, signing in or out and passwords are the user's.")));
+        }
+        // A switch applies at once, so Done, OK and Cancel change nothing (Sequoia's account sheet closes with Done;
+        // its "are you sure" after Delete Account is OK, Apple's Mac User Guide mh35565).
+        let kind = match (shown.role, act) {
+            (_, Act::Expand | Act::Collapse | Act::Focus | Act::Scroll) => None,
+            (Role::Toggle, _) => Some("toggle"),
+            (Role::Radio | Role::MenuItem, _) => Some("choose"),
+            (Role::Button, Act::Invoke) if allow::deletes(&label) && !self.deleting => Some("click"),
+            _ => None,
+        };
+        let Some(kind) = kind else { return Ok(None) };
+        let mut c = json!({"kind": kind, "word": word, "label": label, "action": act.name(), "value": null, "on": l.as_ref().and_then(|l| l.on), "where": "internet_accounts"});
+        if let Some(a) = self.account() {
+            c["account"] = json!(a);
+        }
+        Ok(Some(c))
+    }
+
+    /// The account an Internet Accounts change is about: the row opened to get there (Sequoia shows the account in a
+    /// sheet over the "Internet Accounts" window; macOS 26 on its own page), else a window title that names it.
+    fn account(&self) -> Option<String> {
+        static NAV: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"(?i)^\W*(details|dettagli|informazioni|einzelheiten|details anzeigen|подробн\w*|info|back|indietro|zurück|назад|done|fine|fatto|fertig|готово|ok)\W*$").expect("valid")
+        });
+        let usable = |n: &str| !n.trim().is_empty() && !NAV.is_match(n) && !allow::internet_accounts_name(n) && !n.contains("[account]");
+        let from_path = self.path.iter().rev().filter_map(|s| s["label"].as_str()).find(|l| usable(l));
+        from_path.map(|l| l.trim().to_string()).or_else(|| self.tree.as_ref().map(|t| t.name.trim().to_string()).filter(|n| usable(n)))
     }
 
     /// A browser's rules for one act on `key` (shown as `shown`): refused when it presses a control that sends, buys,
@@ -621,8 +682,8 @@ impl<P: Platform + ?Sized> Driver<P> {
     fn apply(&mut self, app: &str, page: Option<&str>, path: &Value, c: &Value) -> Result<Value, Fail> {
         let t = allow::target(self.os, app, page).map_err(|e| Fail::new("not_allowed", e))?;
         let kind = c["kind"].as_str().unwrap_or("");
-        if !t.app.browser() || !["toggle", "choose", "value"].contains(&kind) {
-            return Err(Fail::new("not_supported", "Only a browser's switch, choice or value is redone this way."));
+        if !t.confirms() || !["toggle", "choose", "value"].contains(&kind) {
+            return Err(Fail::new("not_supported", "Only a switch, choice or value on a page that asks first is redone this way."));
         }
         let (word, label) = match c["combo"].as_str() {
             Some(combo) if kind == "choose" => ("list box", combo),
@@ -671,7 +732,7 @@ impl<P: Platform + ?Sized> Driver<P> {
         let asks = |d: &Self, r: &str| -> Option<Value> {
             let shown = d.last.as_ref()?.shown.get(r)?.clone();
             let key = d.refs.key(r)?.to_string();
-            d.browser_check(&key, act, value.filter(|_| act == Act::SetValue), &shown).ok().flatten()
+            d.check(&key, act, value.filter(|_| act == Act::SetValue), &shown).ok().flatten()
         };
         let r = at.into_iter().find(|r| asks(self, r).is_some_and(|a| same(&a))).ok_or_else(gone)?;
         let mut done = self.act(&r, action, value, true)?;

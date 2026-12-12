@@ -53,10 +53,16 @@ fn location(c: &mut Ctx) -> Vec<Finding> {
     // Only the API answer counts: consent lives in camsvc's database (registry may disagree), and WlanSvc
     // keeps the consent it saw at its start, so even "Location on" can still deny until WlanSvc restarts;
     // enable_location handles both. No API answer = service/adapter down: those probes flag it.
-    let api = c.wlan_guid().and_then(|g| Some(Wlan::open().ok()?.networks(&g).err()));
-    let ev = json!({"machine_consent_registry": machine, "wlan_api_checked": api.is_some(), "wlan_api_error": api.flatten()});
-    if api == Some(Some(wlan::ACCESS_DENIED)) {
+    let w = Wlan::open().ok();
+    let api = c.wlan_guid().and_then(|g| Some(w.as_ref()?.networks(&g).err()));
+    // With Location off only scanning and listing are blocked; a connected PC is online, and Location may be off on
+    // purpose (a privacy setting): no fault (tester, Windows 0.5.0: switched on, WlanSvc restarted, for "open WhatsApp").
+    let connected = c.wlan_guid().is_some_and(|g| w.as_ref().is_some_and(|w| w.is_connected(&g)));
+    let ev = json!({"machine_consent_registry": machine, "wlan_api_checked": api.is_some(), "wlan_api_error": api.flatten(), "connected": connected});
+    if api == Some(Some(wlan::ACCESS_DENIED)) && !connected {
         vec![Finding::bad("wlan.location_off", Layer::Local, "Location is off, so Windows blocks WiFi.", ev)]
+    } else if api == Some(Some(wlan::ACCESS_DENIED)) {
+        vec![Finding::ok("wlan.location", Layer::Local, "WiFi works with Location off.", ev)]
     } else {
         vec![Finding::ok("wlan.location", Layer::Local, "Location is allowed.", ev)]
     }

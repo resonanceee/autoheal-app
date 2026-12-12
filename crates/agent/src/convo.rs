@@ -133,8 +133,9 @@ pub fn typed_yes<'a>(c: Option<&'a Convo>, text: &str) -> Option<&'a str> {
     if kind == crate::agent::WORKS_OFFER {
         return (reply(text) == Some(Reply::Works) || autoheal_core::is_yes(text.trim_end_matches(['.', '!']))).then_some(kind);
     }
-    // Switching Bluetooth on is one fixed change too (`ui::bluetooth_answer`); the model's open-ended ui question is not.
-    let fixed = [crate::agent::ACTION_OFFER, crate::agent::ALLOW_OFFER].contains(&kind) || (kind == crate::ui::UI_OFFER && offer["offer"]["bluetooth"].is_string());
+    // "May Autoheal take control…?" and a ui change it asks about are answered the same way: "fallo te" typed instead
+    // of Yes got the same question again (owner's beta Mac 0.8.2, 2026-12-11).
+    let fixed = [crate::agent::ACTION_OFFER, crate::agent::ALLOW_OFFER, crate::ui::UI_OFFER].contains(&kind);
     YOURSELF.is_match(text).then_some(kind).filter(|_| fixed)
 }
 
@@ -438,6 +439,12 @@ mod tests {
         for not in ["do it yourself?", "ok wait", "don't do it", "non farlo", "why do it yourself", "the mic still doesn't work", "how do I do it myself"] {
             assert_eq!(typed_yes(Some(&c), not), None, "{not}");
         }
+        // "May Autoheal take control…?" (owner's beta Mac 0.8.2: "fallo te" got the same question again).
+        c.turns[0].offer = Some(serde_json::json!({"kind": crate::ui::UI_OFFER, "prompt": crate::ui::QUESTION, "offer": {"app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension"}}));
+        for yes in ["fallo te", "fallo tu", "do it yourself", "sì"] {
+            assert_eq!(typed_yes(Some(&c), yes), Some(crate::ui::UI_OFFER), "{yes}");
+        }
+        assert_eq!(typed_yes(Some(&c), "non trovo l'opzione"), None);
         c.turns[0].offer.as_mut().unwrap()["kind"] = serde_json::json!(crate::agent::WORKS_OFFER);
         assert_eq!(typed_yes(Some(&c), "do it yourself"), None, "not an offer to do something");
         for yes in ["now it works", "yes", "funziona", "es geht wieder", "работает"] {

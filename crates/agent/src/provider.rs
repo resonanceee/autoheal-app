@@ -152,6 +152,12 @@ pub const CODE_DISABLED: &str = "code_disabled";
 pub const SIGN_IN_REQUIRED: &str = "sign_in_required";
 /// The proxy no longer knows this session (signed out elsewhere, expired, account deleted): the app forgets it.
 pub const SIGNED_OUT: &str = "signed_out";
+/// Ask Autoheal is paused for everyone (`paused` in `/v1/usage`, 503 on asking): the proxy's daily budget is spent
+/// (back at 00:00 UTC), or the model API refused its key or credits (back after a while). 503 is never retried.
+pub const DAILY_CAP: &str = "daily_cap";
+pub const PAUSED: &str = "paused";
+/// The model API failed through every retry (the proxy's 502: a rate limit or a provider down).
+pub const UPSTREAM: &str = "upstream";
 
 /// The signed-in account's session token, next to the device pass (same folder, same protection). Sent in place of the
 /// pass when there; the proxy may hand out a rotated one in `/v1/usage`.
@@ -244,6 +250,11 @@ impl Hosted {
         a
     }
 
+    /// `DAILY_CAP` or `PAUSED` while Ask Autoheal is paused for everyone, else None.
+    pub fn paused(&self) -> Option<&'static str> {
+        [DAILY_CAP, PAUSED].into_iter().find(|c| self.usage["paused"] == *c)
+    }
+
     /// The proxy serves no questions to this version (the proxy's `MIN_VERSION`).
     pub fn update_required(&self) -> bool {
         self.usage[UPDATE_REQUIRED] == true
@@ -321,6 +332,12 @@ impl Provider for Hosted {
     fn ui_tool(&self) -> bool {
         self.usage["ui_tool"] == true
     }
+}
+
+/// POSTs `body` to the proxy's `path` like `post_with_pass`, registering a device pass first when there is none (a
+/// problem report from a computer that never asked the assistant).
+pub fn post_registered(base: &str, path: &str, body: &Value) -> Result<Value, String> {
+    Hosted::connect(base)?.call("POST", path, Some(body))
 }
 
 /// Sign-in: `{flow, url}` to open in the browser (registers a device pass first when there is none).
@@ -478,6 +495,31 @@ mod tests {
         assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), UPDATE_REQUIRED, "426 is final: no retry");
         let version = format!("x-autoheal-version: {}", env!("CARGO_PKG_VERSION"));
         assert!(rx.try_iter().all(|head| head.to_ascii_lowercase().contains(&version)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Paused for everyone: read from /v1/usage before asking; a 503 (daily cap, refused credits) is never retried,
+    /// while a 502 (the model API down) gets its retries.
+    #[test]
+    fn hosted_reads_paused_and_never_retries_a_503() {
+        let dir = std::env::temp_dir().join(format!("autoheal-hosted-p-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("device-pass.env"), "AUTOHEAL_DEVICE_PASS=p1\n").unwrap();
+        let (url, rx) = mock(vec![
+            (200, r#"{"used":0,"limit":50,"resets":"2026-12-01","paused":"daily_cap"}"#),
+            (503, r#"{"error":"daily_cap","resets":"2026-12-12"}"#),
+            (503, r#"{"error":"paused"}"#),
+            (502, r#"{"error":"upstream","status":429}"#),
+            (502, r#"{"error":"upstream","status":429}"#),
+            (502, r#"{"error":"upstream","status":429}"#),
+        ]);
+        let h = Hosted::open(&url, &dir.join("device-pass.env"), &dir.join("account-session.env")).unwrap();
+        assert_eq!(h.paused(), Some(DAILY_CAP));
+        assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), DAILY_CAP);
+        assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), PAUSED);
+        assert_eq!(rx.try_iter().count(), 3, "one call each for the 503s");
+        assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), UPSTREAM);
+        assert_eq!(rx.try_iter().count(), 3, "three tries for the 502");
         let _ = std::fs::remove_dir_all(dir);
     }
 

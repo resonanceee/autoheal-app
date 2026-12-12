@@ -3,7 +3,8 @@
 //! the browsers Safari, Chrome, Edge and Firefox: their own settings pages (site permissions) and the one website the
 //! user named (`site:discord.com/app`), for that web app's own settings. Anything else is refused. Pages about
 //! passwords, accounts, privacy and security are refused too, and a window showing one is never read
-//! (`page_allowed`, `browser_page_allowed`): those are the user's.
+//! (`page_allowed`, `browser_page_allowed`): those are the user's. One exception: macOS Internet Accounts
+//! (`INTERNET_ACCOUNTS`), where every change asks the user first and nothing is typed.
 //!
 //! In a browser, controls that send, post, buy, delete or sign in or out are never operated (`denied_control`), and
 //! nothing is typed into a web page (only the browser's own settings search box takes words: `search_field`).
@@ -115,6 +116,22 @@ static DENIED_PAGE: LazyLock<regex::Regex> = LazyLock::new(|| {
         .expect("valid")
 });
 
+/// macOS Internet Accounts: the one accounts page Autoheal opens, to switch off what an account brings to this Mac
+/// (an account deleted on its server leaves its calendar behind: owner's beta Mac 0.8.2, 2026-12-11) or delete the
+/// account. There every change asks the user first and nothing is typed (`Target::confirms`, `driver::accounts_check`).
+pub const INTERNET_ACCOUNTS: &str = "com.apple.Internet-Accounts-Settings.extension";
+
+/// Internet Accounts' pane ids: macOS 13 to 26 (Sequoia 15 included), and the id of macOS 12 and before, which later
+/// System Settings still open.
+pub fn internet_accounts_pane(page: &str) -> bool {
+    [INTERNET_ACCOUNTS, "com.apple.preferences.internetaccounts"].contains(&page)
+}
+
+/// Internet Accounts' own name (its window title and sidebar item) in every language Autoheal speaks.
+static INTERNET_ACCOUNTS_NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)internet ?accounts|internet-accounts|account internet|internetaccounts|уч[её]тные записи интернета").expect("valid")
+});
+
 /// Checks the app and page the model names (`os`: "windows", "macos", "linux").
 pub fn target(os: &str, app: &str, page: Option<&str>) -> Result<Target, String> {
     let page = page.map(str::trim).unwrap_or("");
@@ -147,7 +164,7 @@ pub fn target(os: &str, app: &str, page: Option<&str>) -> Result<Target, String>
             app.label()
         ));
     }
-    if DENIED_PAGE.is_match(&page) {
+    if DENIED_PAGE.is_match(&page) && !(app == App::MacSystemSettings && internet_accounts_pane(&page)) {
         return Err(format!(
             "Autoheal does not operate {page}: passwords, accounts, privacy and security are the user's."
         ));
@@ -309,6 +326,11 @@ pub fn privacy_pane(device: &str) -> Option<Target> {
 pub const BLUETOOTH_PANES: &[&str] = &["com.apple.BluetoothSettings", "com.apple.preferences.Bluetooth"];
 
 impl Target {
+    /// Every change on it asks the user first (`needs_confirm`): a browser, and macOS Internet Accounts.
+    pub fn confirms(&self) -> bool {
+        self.app.browser() || (self.app == App::MacSystemSettings && internet_accounts_pane(&self.page))
+    }
+
     pub fn launch(&self) -> Launch {
         match self.app {
             App::WinSettings => Launch::Uri(format!("ms-settings:{}", self.page)),
@@ -358,6 +380,46 @@ static DENIED_SCREEN: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// passwords, accounts, privacy or security.
 pub fn page_allowed(title: &str, selected: &[&str]) -> bool {
     !DENIED_SCREEN.is_match(title) && !selected.iter().any(|s| DENIED_SCREEN.is_match(s))
+}
+
+/// `page_allowed` for a window opened as `t`: on Internet Accounts its own name doesn't count (an account's page about
+/// passwords, iCloud or the Apple Account still does).
+pub fn page_allowed_on(t: Option<&Target>, title: &str, selected: &[&str]) -> bool {
+    if !t.is_some_and(Target::confirms) || t.is_some_and(|t| t.app.browser()) {
+        return page_allowed(title, selected);
+    }
+    let bare = |s: &str| INTERNET_ACCOUNTS_NAME.replace_all(s, "").into_owned();
+    let sel: Vec<String> = selected.iter().map(|s| bare(s)).collect();
+    page_allowed(&bare(title), &sel.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// Internet Accounts' own name ("Internet Accounts", "Account Internet"): a window title that names no account.
+pub fn internet_accounts_name(s: &str) -> bool {
+    INTERNET_ACCOUNTS_NAME.is_match(s)
+}
+
+/// Controls of Internet Accounts never pressed: adding an account, signing in or out, passwords.
+static ACCOUNT_DENIED: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)\b(add (other )?account|sign ?in|log ?in|sign ?out|log ?out|password|passkey|reset)\b",
+        r"|\b(aggiungi (altro )?account|accedi|esci|password|reimposta)\b",
+        r"|\b(account hinzufügen|accounts? hinzufügen|anmelden|abmelden|passwort|zurücksetzen)\b",
+        r"|добавить уч|войти|выйти|пароль|сбросить",
+    ))
+    .expect("valid")
+});
+
+/// A control Internet Accounts may not have pressed (`ACCOUNT_DENIED`).
+pub fn account_denied(label: &str) -> bool {
+    ACCOUNT_DENIED.is_match(label)
+}
+
+/// A button that deletes or removes (Delete Account…): a change, asked first.
+pub fn deletes(label: &str) -> bool {
+    static DELETE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(delete|remove|elimina|rimuovi|löschen|entfernen)\b|удалить").expect("valid")
+    });
+    DELETE.is_match(label)
 }
 
 #[cfg(test)]
@@ -555,6 +617,29 @@ mod tests {
         }
         assert!(search_field("Search settings") && search_field("Einstellungen durchsuchen") && search_field("Поиск настроек"));
         assert!(!search_field("Message #general"));
+    }
+
+    /// macOS Internet Accounts (owner's beta Mac 0.8.2): the one accounts page opened, every change on it asked first;
+    /// its own name doesn't deny its window, an account's password, iCloud or Apple Account page still does; adding an
+    /// account, signing in or out and passwords are never pressed there, Delete Account is a change.
+    #[test]
+    fn internet_accounts() {
+        let t = target("macos", "system_settings", Some(INTERNET_ACCOUNTS)).unwrap();
+        assert!(t.confirms() && !target("macos", "system_settings", Some("com.apple.Appearance-Settings.extension")).unwrap().confirms());
+        assert!(target("macos", "system_settings", Some("com.apple.Users-Groups-Settings.extension")).is_err());
+        for (title, sel) in [("Internet Accounts", "Internet Accounts"), ("Account Internet", "Account Internet"), ("Internetaccounts", ""), ("Учётные записи интернета", ""), ("example", "Internet Accounts"), ("Google", "")] {
+            assert!(page_allowed_on(Some(&t), title, &[sel]), "{title} {sel}");
+        }
+        for title in ["iCloud", "Apple Account", "Password", "Passwörter"] {
+            assert!(!page_allowed_on(Some(&t), title, &["Internet Accounts"]), "{title}");
+        }
+        for l in ["Add Account…", "Add Other Account…", "Sign In…", "Sign Out", "Password", "Aggiungi account…", "Accedi", "Account hinzufügen…", "Anmelden", "Добавить учётную запись", "Войти"] {
+            assert!(account_denied(l), "{l}");
+        }
+        for l in ["Calendars", "Calendari", "Mail", "Delete Account…", "Elimina account…", "Account löschen…", "Удалить учётную запись…", "example"] {
+            assert!(!account_denied(l), "{l}");
+        }
+        assert!(deletes("Delete Account…") && deletes("Elimina account…") && deletes("Account löschen…") && deletes("Удалить учётную запись…") && !deletes("Calendars"));
     }
 
     #[test]

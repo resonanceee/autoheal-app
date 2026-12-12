@@ -64,7 +64,7 @@ export const settings = {
   /** `?assistant=…` other than "ready" also means it can't run. */
   online: !(q.has("offline") || import.meta.env.VITE_AUTOHEAL_OFFLINE === "1" || (q.has("assistant") && q.get("assistant") !== "ready")),
   stepMs: Number(q.get("stepMs") ?? 900),
-  /** `?assistant=not_set_up|offline|limit_reached|sign_in_required|code_disabled`: why the assistant can't run, as the
+  /** `?assistant=not_set_up|offline|limit_reached|paused|sign_in_required|code_disabled`: why the assistant can't run, as the
    *  service says it. */
   assistant: q.get("assistant") ?? undefined,
   /** `?account`: signed in as Ada (Settings shows the account); with `?assistant=code_disabled`, her invite code no
@@ -628,7 +628,8 @@ export async function status(): Promise<ServiceStatus> {
   // The website demo shows only the rows it has a scripted fix for (lib/Demo.svelte fills them before the first call).
   const cats = demo ? [...scripted.keys()] : categories;
   const assistant = settings.assistant;
-  return { online: settings.online, flagged: flags.filter(shown), ...(cats && { categories: cats }), ...(assistant && { assistant }), account: settings.account };
+  const limit = assistant === "paused" && { summary: "Ask Autoheal is paused for about 7 hours. The checks and fixes in the list still work." };
+  return { online: settings.online, flagged: flags.filter(shown), ...(cats && { categories: cats }), ...(assistant && { assistant }), ...(limit && { limit }), account: settings.account };
 }
 
 let polls = 0;
@@ -748,6 +749,12 @@ export async function rollback(id: string): Promise<Result> {
 }
 
 export const history = async () => past;
+export async function reportProblem(about: import("./api").ReportAbout, comment: string, send: boolean): Promise<Record<string, unknown>> {
+  await wait(300);
+  if (send) return { id: 1 };
+  const runs = past.filter((r) => about.runIds.includes(r.run_id));
+  return { conv: about.conversationId ?? null, comment, meta: { os: "macos", lang: "en-US", version: "0.0.0", build: null }, messages: about.messages ?? [], runs };
+}
 
 /** `?firstscan`: the first scan (once per page load) finds the disk almost full and Bluetooth off (a possible
  *  problem); without it the scan already ran. */

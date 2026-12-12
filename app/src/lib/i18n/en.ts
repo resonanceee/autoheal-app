@@ -148,6 +148,16 @@ export const en = {
   chatAnswerPlaceholder: "Type your answer…",
   chatSend: "Send",
   chatNew: "New chat",
+  // "Report a problem" (chat heading, History): the comment box, the disclosure holding the exact JSON sent, results.
+  report: {
+    action: "Report a problem",
+    comment: "What went wrong?",
+    sent: "What is sent",
+    send: "Send",
+    done: "Sent. Thank you.",
+    rateLimited: "Too many reports today. Try again tomorrow.",
+    failed: "Could not send. Check the internet and try again.",
+  },
   // A message typed while Autoheal is busy waits its turn: the bubble's label, and its remove button (screen readers).
   chatQueued: "Queued",
   chatUnqueue: "Don't send",

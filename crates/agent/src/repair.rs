@@ -851,11 +851,15 @@ fn label(p: &Proc) -> String {
 }
 
 /// The apps a `close_app` call names: `names`, and `name` (older calls and `media`), each once, in the user's order.
+/// A name sent as a JSON list (`"name": "[\"Teams\"]"`, gate a053465) is that list.
 fn wanted(args: &Value) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for w in args["names"].as_array().into_iter().flatten().chain([&args["name"]]).filter_map(Value::as_str).map(str::trim) {
-        if !w.is_empty() && !out.iter().any(|o| norm(o) == norm(w)) {
-            out.push(w.to_string());
+        for w in serde_json::from_str::<Vec<String>>(w).unwrap_or_else(|_| vec![w.to_string()]) {
+            let w = w.trim();
+            if !w.is_empty() && !out.iter().any(|o| norm(o) == norm(w)) {
+                out.push(w.to_string());
+            }
         }
     }
     out
@@ -1318,6 +1322,14 @@ mod tests {
             }
             Err("not on a Mac".into())
         }
+    }
+
+    /// Gate a053465, close-teams-not-open-low-power-macos@hi-close: `"name": "[\"Teams\"]"` answered `["Teams"] is not open.`
+    #[test]
+    fn a_name_sent_as_a_json_list_is_that_list() {
+        assert_eq!(wanted(&json!({"name": "[\"Teams\"]"})), ["Teams"]);
+        assert_eq!(wanted(&json!({"names": ["[\"Microsoft Teams\", \"Teams\"]"], "name": "teams"})), ["Microsoft Teams", "Teams"]);
+        assert_eq!(wanted(&json!({"name": "[Teams]"})), ["[Teams]"]);
     }
 
     /// Issue #10: several apps in one call, one question, each closed and checked, every name in the result.

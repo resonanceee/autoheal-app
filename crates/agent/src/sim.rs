@@ -208,8 +208,26 @@ impl autoheal_a11y::Platform for SimUi {
     }
     fn act(&mut self, key: &str, act: autoheal_a11y::Act, value: Option<&str>) -> Result<(), autoheal_a11y::Fail> {
         use autoheal_a11y::Act;
+        // A sheet's switch flips in it (Sequoia's account sheet in Internet Accounts); its buttons close it, or open
+        // the sheet they carry (macOS's "are you sure").
         if key.starts_with("sheet") {
-            self.sheet = None;
+            let n = self.node_mut(key).ok_or_else(|| autoheal_a11y::Fail::new("stale_ref", "gone"))?;
+            if n["role"] == "toggle" && act == Act::Toggle {
+                n["on"] = json!(n["on"] != true);
+                return Ok(());
+            }
+            let (next, removes) = (n.get("sheet").cloned(), n["removes"].as_str().map(String::from));
+            self.sheet = next;
+            // A button that deletes something (`"removes": name`): that element leaves the page.
+            if let (Some(name), Some(page)) = (removes, self.open.clone().and_then(|k| self.pages.get_mut(&k))) {
+                fn drop(v: &mut Value, name: &str) {
+                    if let Some(c) = v["children"].as_array_mut() {
+                        c.retain(|x| x["name"] != name);
+                        c.iter_mut().for_each(|x| drop(x, name));
+                    }
+                }
+                drop(page, &name);
+            }
             return Ok(());
         }
         let gone = || autoheal_a11y::Fail::new("stale_ref", "gone");
@@ -767,6 +785,167 @@ mod tests {
         // A no: the pane opened for the user, nothing switched.
         let no = crate::media::grant_answer(&mut m, false, &n["offer"]["grant"], "audio");
         assert_eq!((no.status.as_str(), no.summary.as_str()), ("needs_user", "Turn on Signal here."));
+    }
+
+    /// Owner's beta Mac 0.8.2 (2026-12-11): a calendar left by an account deleted on its server. Internet Accounts is
+    /// the one accounts page ui opens: going to the account is no change; switching its Calendars off or deleting it
+    /// asks first, naming the account; nothing is typed and adding an account is refused. The yes switches it off from
+    /// the recorded steps with no model call, read back, with its undo.
+    #[test]
+    fn internet_accounts_changes_ask_first() {
+        let ia = "system_settings com.apple.Internet-Accounts-Settings.extension";
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": {
+            ia: {"name": "Internet Accounts", "children": [
+                {"role": "group", "name": "Sidebar", "children": [{"role": "item", "name": "Internet Accounts", "selected": true}]},
+                {"role": "button", "name": "example", "goto": "system_settings account"},
+                {"role": "button", "name": "Add Account…"}]},
+            "system_settings account": {"name": "example", "children": [
+                {"role": "toggle", "name": "Mail", "on": true},
+                {"role": "toggle", "name": "Calendars", "on": true},
+                {"role": "text field", "name": "Description", "value": "example"},
+                {"role": "button", "name": "Delete Account…"}]}}})).unwrap();
+        let refof = |o: &Value, label: &str| -> String {
+            let l = o["outline"].as_str().unwrap().lines().find(|l| l.contains(&format!("\"{label}\""))).unwrap_or_else(|| panic!("{label} in {o}"));
+            l[l.find('[').unwrap() + 1..l.find(']').unwrap()].to_string()
+        };
+        let mut m = Sim::new(s.clone(), None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension"})).unwrap();
+        assert_eq!(o["ok"], true, "{o}");
+        assert_eq!(m.ui(&json!({"op": "act", "ref": refof(&o, "Add Account…"), "action": "invoke"})).unwrap()["error"], "denied");
+        let a = m.ui(&json!({"op": "act", "ref": refof(&o, "example"), "action": "invoke"})).unwrap();
+        assert_eq!((a["ok"].clone(), a["change"].as_str()), (json!(true), Some("none")), "{a}");
+        let page = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        // Through the agent's session: a switch the user's words don't name (Mail for "remove the calendar") is refused.
+        let mut ses = crate::ui::Session::new(Some(true));
+        ses.said = "rimuovimi il calendario example".into();
+        let mail = ses.call(Os::MacOs, &json!({"op": "act", "ref": refof(&page, "Mail"), "action": "toggle"}), &mut |r| Ok(m.ui.as_mut().unwrap().handle(r)));
+        assert_eq!(mail["error"], "not_named", "{mail}");
+        let cal = ses.call(Os::MacOs, &json!({"op": "act", "ref": refof(&page, "Calendars"), "action": "toggle"}), &mut |r| Ok(m.ui.as_mut().unwrap().handle(r)));
+        assert_eq!(cal["needs_user"]["prompt"], "Switch off \"Calendars\" for example? Its items leave this Mac.", "{cal}");
+        let ask = m.ui(&json!({"op": "act", "ref": refof(&page, "Calendars"), "action": "toggle"})).unwrap();
+        assert_eq!(ask["error"], "needs_confirm", "{ask}");
+        assert_eq!(crate::ui::change_prompt(&ask["confirm"], "System Settings"), "Switch off \"Calendars\" for example? Its items leave this Mac.");
+        assert_eq!(m.ui(&json!({"op": "act", "ref": refof(&page, "Description"), "action": "set_value", "value": "x"})).unwrap()["error"], "no_typing");
+        let del = m.ui(&json!({"op": "act", "ref": refof(&page, "Delete Account…"), "action": "invoke"})).unwrap();
+        assert_eq!(crate::ui::change_prompt(&del["confirm"], "System Settings"), "Delete the account example from this Mac? Its mail, contacts and calendars leave this Mac.");
+        assert!(m.ui_report.is_empty(), "nothing changed before a yes");
+        for q in [crate::ui::change_prompt(&ask["confirm"], "System Settings"), crate::ui::change_prompt(&del["confirm"], "System Settings")] {
+            for l in ["it", "de", "ru"] {
+                let t = autoheal_core::i18n::tr(&q, l);
+                assert!(t != q && t.contains("example"), "{l}: {t}");
+            }
+        }
+        // The yes to switching Calendars off: made from the recorded steps, no model call.
+        let mut pending = ask["confirm"].clone();
+        pending.as_object_mut().unwrap().remove("before");
+        let offer = json!({"app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension", "pending": pending, "path": ask["path"], "steps": 4, "secs": 10});
+        let cfg = crate::agent::Config { ui_tool: true, ui_granted: Some(true), ui_offer: Some(offer), ..crate::agent::Config::default() };
+        let p = Finish(Default::default());
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let o = crate::agent::run(&p, &mut m, &cfg, "Change the setting Autoheal offered to change.", None);
+        assert!(p.0.borrow().is_empty(), "no model call for the yes");
+        assert_eq!(o.status, "fixed", "{o:?}");
+        assert_eq!(m.ui_report.len(), 1, "{:?}", m.ui_report);
+        assert_eq!(m.ui_report[0]["undo"], true);
+        let now = m.ui.as_mut().unwrap().handle(&json!({"op": "read", "full": true}));
+        assert!(now["outline"].as_str().unwrap().contains("toggle \"Calendars\" off"), "{now}");
+        assert!(now["outline"].as_str().unwrap().contains("toggle \"Mail\" on"), "only Calendars: {now}");
+    }
+
+    /// The owner's beta Mac runs Sequoia 15: Internet Accounts lists the accounts as rows, and the account opens in a
+    /// sheet over the "Account Internet" window (title unchanged), with its switches, Details, Delete Account and Done;
+    /// Delete Account is followed by macOS's "are you sure" with OK (Apple's Mac User Guide mh35565, Sequoia). The
+    /// account in the question comes from the row opened; Done and OK are no change; the OK after the yes to Delete
+    /// Account is not asked again; an account that needs a new sign-in has no switches, and its Sign In is refused.
+    pub fn sequoia_accounts(switches: bool) -> Value {
+        let mut sheet = vec![json!({"role": "heading", "name": "example"}), json!({"role": "text", "name": "Exchange"}), json!({"role": "button", "name": "Dettagli…"})];
+        if switches {
+            sheet.extend([json!({"role": "toggle", "name": "Mail", "on": true}), json!({"role": "toggle", "name": "Contatti", "on": true}), json!({"role": "toggle", "name": "Calendari", "on": true})]);
+        } else {
+            sheet.extend([json!({"role": "text", "name": "Questo account richiede attenzione."}), json!({"role": "button", "name": "Accedi…"})]);
+        }
+        sheet.push(json!({"role": "button", "name": "Elimina account", "sheet": {"name": "Account Internet", "children": [
+            {"role": "text", "name": "Vuoi eliminare l'account \u{201c}example\u{201d} da questo Mac?"}, {"role": "button", "name": "Annulla"}, {"role": "button", "name": "OK", "removes": "example"}]}}));
+        sheet.push(json!({"role": "button", "name": "Fine"}));
+        json!({"system_settings com.apple.Internet-Accounts-Settings.extension": {"name": "Account Internet", "children": [
+            {"role": "group", "name": "Sidebar", "children": [{"role": "item", "name": "Wi-Fi", "selected": false}, {"role": "item", "name": "Account Internet", "selected": true}]},
+            {"role": "heading", "name": "Account Internet"},
+            {"role": "item", "name": "Account Apple", "goto": "system_settings icloud"},
+            {"role": "item", "name": "example", "sheet": {"name": "Account Internet", "children": sheet}},
+            {"role": "button", "name": "Aggiungi account…"}]},
+            "system_settings icloud": {"name": "Account Apple", "children": [{"role": "toggle", "name": "Calendari", "on": true}]}})
+    }
+
+    #[test]
+    fn internet_accounts_on_sequoia() {
+        let refof = |o: &Value, label: &str| -> String {
+            let l = o["outline"].as_str().unwrap().lines().find(|l| l.contains(&format!("\"{label}\""))).unwrap_or_else(|| panic!("{label} in {o}"));
+            l[l.find('[').unwrap() + 1..l.find(']').unwrap()].to_string()
+        };
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": sequoia_accounts(true)})).unwrap();
+        let mut m = Sim::new(s.clone(), None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension"})).unwrap();
+        assert_eq!(o["ok"], true, "{o}");
+        assert_eq!(m.ui(&json!({"op": "act", "ref": "i3", "action": "select"})).unwrap()["error"], "page_not_allowed", "the Apple Account row (its name masked) stays unread");
+        let o = m.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension"})).unwrap();
+        let a = m.ui(&json!({"op": "act", "ref": refof(&o, "example"), "action": "select"})).unwrap();
+        assert_eq!(a["change"], "none", "{a}");
+        let sheet = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let mut ses = crate::ui::Session::new(Some(true));
+        ses.said = "rimuovimi il calendario example".into();
+        let mut via = |ses: &mut crate::ui::Session, m: &mut Sim, req: Value| ses.call(Os::MacOs, &req, &mut |r| Ok(m.ui.as_mut().unwrap().handle(r)));
+        assert_eq!(via(&mut ses, &mut m, json!({"op": "act", "ref": refof(&sheet, "Mail"), "action": "toggle"}))["error"], "not_named");
+        let cal = via(&mut ses, &mut m, json!({"op": "act", "ref": refof(&sheet, "Calendari"), "action": "toggle"}));
+        assert_eq!(cal["needs_user"]["prompt"], "Switch off \"Calendari\" for example? Its items leave this Mac.", "{cal}");
+        assert_eq!(m.ui(&json!({"op": "act", "ref": refof(&sheet, "Dettagli…"), "action": "invoke"})).unwrap()["change"], "none");
+        // Delete Account: asked (naming the account), then macOS's OK goes through without a second question.
+        let s2: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {}, "ui": sequoia_accounts(false)})).unwrap();
+        let mut m2 = Sim::new(s2, None);
+        m2.ui_on = true;
+        let o = m2.ui(&json!({"op": "open", "app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension"})).unwrap();
+        m2.ui(&json!({"op": "act", "ref": refof(&o, "example"), "action": "select"})).unwrap();
+        let sheet = m2.ui(&json!({"op": "read", "full": true})).unwrap();
+        assert_eq!(m2.ui(&json!({"op": "act", "ref": refof(&sheet, "Accedi…"), "action": "invoke"})).unwrap()["error"], "denied");
+        let del = m2.ui(&json!({"op": "act", "ref": refof(&sheet, "Elimina account"), "action": "invoke"})).unwrap();
+        assert_eq!(crate::ui::change_prompt(&del["confirm"], "System Settings"), "Delete the account example from this Mac? Its mail, contacts and calendars leave this Mac.");
+        let done = m2.ui(&json!({"op": "act", "ref": refof(&sheet, "Elimina account"), "action": "invoke", "confirmed": true})).unwrap();
+        assert_eq!(done["ok"], true, "{done}");
+        let alert = m2.ui(&json!({"op": "read", "full": true})).unwrap();
+        let ok = m2.ui(&json!({"op": "act", "ref": refof(&alert, "OK"), "action": "invoke"})).unwrap();
+        assert_eq!(ok["ok"], true, "macOS's OK after the yes is not asked again: {ok}");
+        assert!(!m2.ui(&json!({"op": "read", "full": true})).unwrap().to_string().contains("example"), "the account is gone");
+        // The yes to switching Calendari off, the next run: the sheet is opened again from the recorded row.
+        let mut pending = cal["needs_user"]["offer"]["pending"].clone();
+        pending.as_object_mut().unwrap().remove("before");
+        let offer = json!({"app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension", "pending": pending, "path": cal["needs_user"]["offer"]["path"], "steps": 4, "secs": 10});
+        let cfg = crate::agent::Config { ui_tool: true, ui_granted: Some(true), ui_offer: Some(offer), ..crate::agent::Config::default() };
+        let p = Finish(Default::default());
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let o = crate::agent::run(&p, &mut m, &cfg, "Change the setting Autoheal offered to change.", None);
+        assert!(p.0.borrow().is_empty(), "no model call for the yes");
+        assert_eq!((o.status.as_str(), m.ui_report.len()), ("fixed", 1), "{o:?}");
+        let now = m.ui.as_mut().unwrap().handle(&json!({"op": "read", "full": true}));
+        assert!(now["outline"].as_str().unwrap().contains("toggle \"Calendari\" off") && now["outline"].as_str().unwrap().contains("toggle \"Mail\" on"), "{now}");
+    }
+
+    /// The same report's first turn: "remove the calendar X" is an order, so no internet checks run and the category
+    /// stays freeform; on a Mac in the ui group the fix model gets the Internet Accounts rule.
+    #[test]
+    fn remove_a_calendar_is_an_order_not_internet() {
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "os": "macos", "rules": {"category": "internet", "status": "healthy", "summary": "", "findings": [], "actions": []}})).unwrap();
+        let cfg = crate::agent::Config { ui_tool: true, ..crate::agent::Config::default() };
+        let p = Finish(Default::default());
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let o = crate::agent::run(&p, &mut m, &cfg, "rimuovimi il calendario example", None);
+        assert_eq!(o.category, "freeform");
+        assert!(o.rules.is_null() && !m.actions.iter().any(|a| a.starts_with("run_rules")), "no checks: {:?}", m.actions);
+        let sys = p.0.borrow()[0]["messages"][0]["content"].as_str().unwrap().to_string();
+        assert!(sys.contains("asks Autoheal to do something") && sys.contains("Internet-Accounts-Settings"), "{sys}");
     }
 
     /// The gate's Signal pane (eval/gate/cases/ui.json) behaves as the live one did: switched on, sheet answered.

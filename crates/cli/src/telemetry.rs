@@ -2,7 +2,8 @@
 //! returned, sent to the proxy (`POST /v1/telemetry`) to find bugs. Only Ask Autoheal conversations, only for a user
 //! who leaves sharing on (`Prefs::share_chats`, on by default in the beta; the tour says so). Best effort: a small
 //! bounded queue a background thread sends, dropped on any failure, never in a run's way. Secrets never leave: the
-//! answer to a password question and anything that reads like a password or key is replaced before it is queued.
+//! answer to a password question and anything that reads like a password or key is replaced before it is queued, and
+//! so are e-mail addresses, international phone numbers and the account name in a home folder path.
 
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -46,7 +47,33 @@ static SECRET_TEXT: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(?i)(?P<k>\b(?:password|passphrase|passwd|psk|wpa-psk)\b(?:\s*[=:]\s*|\s+)|\b(?:pwd|key ?content|keymaterial|key|bearer)\b\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)"#).expect("the secret text pattern is valid")
 });
 
-/// Replaces secrets in place: every value under a key that names one, and what follows such a word in text.
+/// An e-mail address: a dotted domain ending in letters, so "pi@raspberrypi" (ssh, a prompt) and "openssl@3",
+/// "python@3.12" (Homebrew) stay; "git@github.com" goes too, no loss.
+static EMAIL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[\w.%+\-]+@(?:[\w\-]+\.)+[A-Za-z]{2,}\b").expect("the e-mail pattern is valid"));
+/// A phone number only in its international form: "+" no word touches, then 8 to 15 digits with spaces, dashes or
+/// parentheses between them. No "." (IPs, versions) and no bare digit runs (ms timestamps, HRESULTs, KB numbers).
+static PHONE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\B\+\d(?:[ \-]?\(?\d\)?){7,14}\b").expect("the phone pattern is valid"));
+/// The account name in a home folder path (/Users/x, /home/x, C:\Users\x, C:\\Users\\x, file:///Users/x), at
+/// the start of a path only, so ".../users/123" in a URL stays.
+// shortcut: the name ends at a space, so "C:\Users\Mario Rossi" keeps "Rossi"; read the profile list if logs show it.
+static HOME: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)(?P<p>(?:^|[\s"'=(\[,:<]|\b[a-z]:)[\\/]+(?:users|home)[\\/]+)(?P<n>[^\\/\s"'<>:;,=+|*?\[\]]+)"#).expect("the home pattern is valid")
+});
+
+/// Text without secrets or the personal details above.
+fn scrub(s: &str) -> String {
+    let t = SECRET_TEXT.replace_all(s, "${k}[redacted]");
+    let t = EMAIL.replace_all(&t, "[email]");
+    let t = PHONE.replace_all(&t, "[phone]");
+    HOME.replace_all(&t, |c: &regex::Captures| {
+        let shared = ["shared", "public", "default", "all", "guest"].contains(&c["n"].to_lowercase().as_str());
+        format!("{}{}", &c["p"], if shared { &c["n"] } else { "[user]" })
+    })
+    .into_owned()
+}
+
+/// Replaces secrets and personal details in place: every value under a key that names a secret, what follows such a
+/// word in text, e-mail addresses, phone numbers, home folder account names.
 pub fn redact(v: &mut Value) {
     match v {
         Value::Object(o) => {
@@ -59,7 +86,7 @@ pub fn redact(v: &mut Value) {
             }
         }
         Value::Array(a) => a.iter_mut().for_each(redact),
-        Value::String(s) if SECRET_TEXT.is_match(s) => *s = SECRET_TEXT.replace_all(s, "${k}[redacted]").into_owned(),
+        Value::String(s) => *s = scrub(s),
         _ => {}
     }
 }
@@ -128,6 +155,62 @@ fn finds_counted(n: &Value) -> Value {
         *f = json!(f.as_array().map_or(0, Vec::len));
     }
     n
+}
+
+/// Runs and chat messages one problem report carries at most (the newest), and its size before the comment (the
+/// proxy takes 100 KB; the oldest runs are left out until it fits).
+const REPORT_RUNS: usize = 10;
+const REPORT_MESSAGES: usize = 30;
+const REPORT_MAX: usize = 95_000;
+/// The comment's length in characters (the proxy takes 2000 UTF-16 units).
+pub const REPORT_COMMENT: usize = 1000;
+
+/// "Report a problem" `{run_ids, conversation_id?, messages?, comment?, locale}`: the body for `/v1/report`, exactly
+/// as sent. The saved reports of `run_ids` that `only` may see, newest last, without the user's SID (a saved report
+/// keeps no recovery finds); the chat's messages; all redacted like telemetry, except the comment, which the user typed in
+/// plain view. Sent whether or not the user shares chats: the report is their own act, shown to them first.
+pub fn report_body(p: &Value, only: Option<&str>, dir: &std::path::Path) -> Value {
+    let ids: Vec<&str> = p["run_ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let runs: Vec<Value> = ids[ids.len().saturating_sub(REPORT_RUNS)..]
+        .iter()
+        .filter_map(|id| autoheal_core::load_report(dir, id).ok().filter(|r| r.visible_to(only)))
+        .filter_map(|r| serde_json::to_value(r).ok())
+        .map(|mut v| {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("user");
+            }
+            v
+        })
+        .collect();
+    let cut = |v: &Value, n: usize| v.as_str().map(|s| s.chars().take(n).collect::<String>());
+    let said: Vec<String> = p["messages"].as_array().map(|a| a.iter().filter_map(|m| cut(m, 2000)).collect()).unwrap_or_default();
+    let conv = p["conversation_id"].as_str().filter(|c| autoheal_agent::convo::valid_id(c));
+    let meta = json!({"os": std::env::consts::OS, "lang": cut(&p["locale"], 8).unwrap_or_default(), "version": env!("CARGO_PKG_VERSION"), "build": option_env!("AUTOHEAL_BUILD")});
+    let mut body = json!({"conv": conv, "comment": "", "meta": meta, "messages": said[said.len().saturating_sub(REPORT_MESSAGES)..], "runs": runs});
+    redact(&mut body);
+    let mut left_out = 0;
+    while body.to_string().len() > REPORT_MAX && body["runs"].as_array_mut().is_some_and(|r| !r.is_empty()) {
+        body["runs"].as_array_mut().map(|r| r.remove(0));
+        left_out += 1;
+    }
+    if left_out > 0 {
+        body["runs_left_out"] = json!(left_out);
+    }
+    body["comment"] = json!(cut(&p["comment"], REPORT_COMMENT).unwrap_or_default());
+    body
+}
+
+/// The `report_problem` pipe method: the body (the app shows it), or with `send: true` that body posted to the proxy:
+/// `{"id"}`, or `{"error": "rate_limited" | "unreachable"}`.
+pub fn report(p: &Value, only: Option<&str>) -> Result<Value, String> {
+    let body = report_body(p, only, &autoheal_core::reports_dir());
+    if p["send"] != true {
+        return Ok(body);
+    }
+    Ok(match autoheal_agent::provider::post_registered(&autoheal_agent::agent::Config::load().api_url, "/v1/report", &body) {
+        Ok(v) => json!({"id": v["id"]}),
+        Err(e) => json!({"error": if e == "rate_limited" { "rate_limited" } else { "unreachable" }}),
+    })
 }
 
 /// What the run did, for its answer event: the agent's trace, the models it could use, its cost.
@@ -239,6 +322,40 @@ mod tests {
         assert_eq!(v["trace"][2]["args"]["passphrase_saved"], true, "a flag is no secret");
     }
 
+    #[test]
+    fn personal_details_never_leave() {
+        let cases = [
+            ("Errore: impossibile accedere all'account mario.rossi@example.com, riprova.", "Errore: impossibile accedere all'account [email], riprova."),
+            ("Internet Account \"iCloud (mario.rossi+cal@mail.example.com)\" non risponde", "Internet Account \"iCloud ([email])\" non risponde"),
+            ("From: Mario <m_rossi@example.co.uk>; 'a.b@example.com'.", "From: Mario <[email]>; '[email]'."),
+            ("Chiamami al +39 333 123 4567 o +1 (555) 010-0199.", "Chiamami al [phone] o [phone]."),
+            ("/Users/mrossi/Library/Calendars and C:\\Users\\mrossi\\AppData, C:\\\\Users\\\\mrossi, file:///home/mrossi/x", "/Users/[user]/Library/Calendars and C:\\Users\\[user]\\AppData, C:\\\\Users\\\\[user], file:///home/[user]/x"),
+        ];
+        for (s, want) in cases {
+            let mut v = json!({"text": s, "trace": [{"result": s}]});
+            redact(&mut v);
+            assert_eq!(v["text"], want);
+            assert_eq!(v["trace"][0]["result"], want);
+        }
+        // What bug reading needs stays.
+        for s in [
+            "Run 2026-12-11T18:04:12Z-2741 on Autoheal 0.8.2: ping 192.168.1.10 and 2001:db8::1 at 2026-12-11T18:04:12+01:00",
+            "https://example.com/users/123?q=a and https://example.com/home/x",
+            "ssh pi@raspberrypi; brew install openssl@3 python@3.12; @types/node",
+            "KB5034441 failed 0x80070005 (-2147024891) at 1733945455000 ms, port 8080, +12 GB, +3.5%",
+            "/Users/Shared/x and C:\\Users\\Public\\Desktop",
+            "Press the WiFi key, then try again.",
+        ] {
+            let mut v = json!(s);
+            redact(&mut v);
+            assert_eq!(v, s);
+        }
+        let mut v = json!("C:\\Users\\[user]\\x [email] [phone]");
+        let once = v.clone();
+        redact(&mut v);
+        assert_eq!(v, once, "redacting twice changes nothing");
+    }
+
     /// Off: nothing is queued. On (the default): the user's words, the click and the answer, in order, per
     /// conversation; a password answer is redacted.
     #[test]
@@ -261,6 +378,35 @@ mod tests {
         assert!(q[0]["event"]["seq"].as_u64() < q[1]["event"]["seq"].as_u64());
         let b = batches((0..60).map(|i| Queued { owner: "o".into(), conv: if i % 2 == 0 { "a" } else { "b" }.into(), lang: "it".into(), event: json!(i) }).collect());
         assert_eq!(b.iter().map(|x| (x.0.as_str(), x.2.len())).collect::<Vec<_>>(), [("a", 30), ("b", 30)]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The report shows and sends only this user's runs, newest last, without their SID or secrets; the comment as typed.
+    #[test]
+    fn report_body_is_the_users_runs_redacted() {
+        let dir = std::env::temp_dir().join(format!("autoheal-report-test-{}", std::process::id()));
+        let save = |id: &str, user: &str, summary: &str| {
+            let mut r = autoheal_core::failed_report("internet", "");
+            (r.run_id, r.user, r.summary) = (id.into(), Some(user.into()), summary.into());
+            autoheal_core::save_report(&dir, &r).unwrap();
+        };
+        save("20261211T100000Z-a", "S-1-5-21-me", "WiFi key=hunter2 is set.");
+        save("20261211T100100Z-b", "S-1-5-21-other", "Someone else's run.");
+        let p = json!({"run_ids": ["20261211T100000Z-a", "20261211T100100Z-b", "missing"], "conversation_id": "c-1", "messages": ["the WiFi password: hunter2"],
+            "comment": "Still no WiFi, password: hunter2 is fine", "locale": "it-IT"});
+        let b = report_body(&p, Some("S-1-5-21-me"), &dir);
+        assert_eq!(b["runs"].as_array().unwrap().len(), 1, "{b}");
+        assert_eq!(b["conv"], "c-1");
+        assert_eq!(b["meta"]["lang"], "it-IT");
+        assert!(b["runs"][0].get("user").is_none(), "no SID");
+        assert!(!b["runs"].to_string().contains("hunter2") && !b["messages"].to_string().contains("hunter2"), "{b}");
+        assert_eq!(b["comment"], "Still no WiFi, password: hunter2 is fine", "typed in plain view: as is");
+        assert_eq!(report_body(&json!({"conversation_id": "../x"}), None, &dir)["conv"], Value::Null);
+        assert_eq!(report_body(&p, None, &dir)["runs"].as_array().unwrap().len(), 2, "the local CLI sees all");
+        let long = json!({"run_ids": ["20261211T100000Z-a"], "messages": vec!["x".repeat(2000); 60]});
+        let b = report_body(&long, None, &dir);
+        assert_eq!(b["messages"].as_array().unwrap().len(), REPORT_MESSAGES);
+        assert!(b.to_string().len() <= REPORT_MAX + 4 * REPORT_COMMENT);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

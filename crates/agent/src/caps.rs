@@ -141,7 +141,7 @@ pub static CAPS: &[Cap] = &[
     cap!("rollback_driver", &[Windows], &["driver"], "go back to a device's previous driver",
         r"roll ?back|previous driver|older driver|driver precedente|vorherige\w* treiber|treiber zurück|откат|предыдущ\w* драйвер", Args::Model, Offer::Direct),
     // Last: any typed tool above that covers the steps wins. Only in runs that offer it (`Config::ui_tool`).
-    cap!("ui", &[Windows, MacOs], &[], "change a setting in Settings, Control Panel or Device Manager (System Settings on a Mac) the way the user would, after their yes",
+    cap!("ui", &[Windows, MacOs], &[], "change a setting in Settings, Control Panel or Device Manager (System Settings on a Mac, Internet Accounts included) the way the user would, after their yes",
         crate::ui::INTENT, Args::Model, Offer::Direct),
 ];
 
@@ -261,6 +261,11 @@ static CREDENTIALS: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"(?i)password|passcode|\bpin\b|account|sign in|log ?in|apple id|passwort|kennwort|anmeld|konto|parola d'accesso|accedi|пароль|учётн|учетн|войдите|вход").expect("CREDENTIALS is valid")
 });
 
+/// What only the user knows, without the word "account": a password, a PIN, signing in.
+static SECRET: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)password|passcode|\bpin\b|sign in|log ?in|apple id|passwort|kennwort|anmeld|parola d'accesso|accedi|пароль|войдите").expect("SECRET is valid")
+});
+
 /// Tools that do what a real OS limit seems to forbid, by a way round it.
 const BEATS_OS_LIMIT: &[&str] = &["app_media_access"];
 
@@ -280,6 +285,8 @@ pub fn check_steps(os: Os, category: &str, reason: Option<&str>, os_limit: bool,
     // Each reason holds only with its own evidence; otherwise the steps are there for want of a tool.
     let holds = match said {
         "physical" => PHYSICAL.is_match(text),
+        // Steps in Internet Accounts name an account without needing its password (an account's calendar switched off).
+        "credentials" if autoheal_a11y::allow::internet_accounts_name(text) => SECRET.is_match(text),
         "credentials" => CREDENTIALS.is_match(text),
         "user_choice" => preference,
         // What the OS really forbids (granting a Mac app its microphone) a tool may still get round (asking again).
@@ -390,6 +397,11 @@ mod tests {
         let mut mac = names(MacOs);
         mac.push("ui".into());
         assert_eq!(check_steps(MacOs, "display", Some("no_tool"), false, false, "Apri Impostazioni di Sistema, Aspetto, e scegli Chiaro.", &mac).offer.map(|c| c.tool), Some("ui"));
+        // Owner's beta Mac 0.8.2: Internet Accounts steps said "credentials" for an account whose Calendars only need
+        // switching off; a password still is the user's.
+        let ia = check_steps(MacOs, "freeform", Some("credentials"), false, false, "Apri Impostazioni di Sistema, poi Account Internet. Seleziona l'account example e togli Calendari.", &mac);
+        assert_eq!((ia.reason, ia.offer.map(|c| c.tool)), ("no_tool", Some("ui")));
+        assert_eq!(check_steps(MacOs, "freeform", Some("credentials"), false, false, "Apri Impostazioni di Sistema, Account Internet, e inserisci di nuovo la password dell'account.", &mac).reason, "credentials");
         // Privacy pages are never ui's (a typed tool may still cover them: app_media_access).
         assert_ne!(check_steps(MacOs, "camera", Some("os_forbids"), false, false, "Open System Settings, Privacy & Security, Camera, and switch Zoom on.", &mac).offer.map(|c| c.tool), Some("ui"));
     }
