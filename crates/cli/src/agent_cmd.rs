@@ -347,6 +347,8 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             }
         }
         last_ui = if t["undo"] == true { 0..0 } else { ui_before..m.ui_report.len() };
+        // The run is over, as the GUI's `a11y::end`: a classic dialog it changed is closed with its OK.
+        let _ = m.ui(&json!({"op": "finish"}));
         autoheal_core::fit_json(&mut v);
         last = Some(v.clone());
         let o = o.ok();

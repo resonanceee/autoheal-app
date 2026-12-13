@@ -58,6 +58,11 @@ pub trait Machine {
     fn low_data(&mut self) -> Option<bool> {
         None
     }
+    /// Windows' colour mode for the signed-in user (read only): (apps use light colours, Windows itself does); None
+    /// when it can't tell.
+    fn light_theme(&mut self) -> Option<(bool, bool)> {
+        None
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1365,9 +1370,9 @@ fn language_of(v: &Value) -> Option<&'static str> {
 // shortcut: common short words only, misses one-word messages (then the UI language decides); the intake model's answer comes first.
 static CUES: std::sync::LazyLock<Vec<(&str, regex::Regex)>> = std::sync::LazyLock::new(|| {
     [
-        ("en", r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|anymore|again|people|stopped|nobody|anyone|anybody|can|could|use|using|see|hear|you|why|when|this|that|was|are|have|has|does"),
-        ("it", r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|devo|vorrei|ho|anche|pi[uù]|nessun[oa]?|niente|questa|questo|potrei|posso|cosa|ma|da|sento|vedo|stampante|ciao|grazie|salve|buongiorno|buonasera"),
-        ("de", r"nicht|ich|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|drucker|hallo|danke|moin|servus"),
+        ("en", r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|anymore|again|people|stopped|nobody|anyone|anybody|can|could|use|using|see|hear|you|why|when|this|that|was|are|have|has|does|turn|off|switch|show|hide|please|enable|disable|move|change|make"),
+        ("it", r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|devo|vorrei|ho|anche|pi[uù]|nessun[oa]?|niente|questa|questo|potrei|posso|cosa|ma|da|sento|vedo|stampante|ciao|grazie|salve|buongiorno|buonasera|attiva|disattiva|mostra|nascondi|sposta|togli|metti|accendi|spegni"),
+        ("de", r"nicht|ich|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|drucker|hallo|danke|moin|servus|aus|schalte|schalten|zeige|zeigen|aktiviere|deaktiviere"),
     ]
     .into_iter()
     .map(|(l, p)| (l, regex::Regex::new(&format!(r"(?i)\b({p})\b")).expect("CUES are valid")))
@@ -1930,6 +1935,11 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 }
                 Ok(())
             }
+            // Yes to a colour mode named by rule (Windows): set by rule through Settings, read back, no model.
+            _ if cfg.ui_granted == Some(true) && m.ui_on() && m.os() == Os::Windows
+                && let Some(t) = cfg.ui_offer.as_ref().map(|o| &o["theme"]).filter(|t| t.is_object())
+                && let Some(scope) = t["scope"].as_str().and_then(crate::ui::Scope::parse)
+                && crate::ui::theme_apply(&mut run.ui, m, t["dark"] == true, scope, &mut out, &mut run.trace) => Ok(()),
             // The answer to "May Autoheal take control…?": the fix model goes on with the same task, no new checks.
             _ if cfg.ui_granted.is_some() => {
                 if let Some(cat) = earlier.and_then(|c| c.category()) {
@@ -1937,6 +1947,16 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 }
                 out.escalated = true;
                 run.trace.push(json!({"ui_answer": cfg.ui_granted, "offer": cfg.ui_offer}));
+                Ok(())
+            }
+            // Dark or light mode asked for that Windows already uses (the registry, read only): one line says so, no
+            // offer and no model (Windows lab 0.8.5: "switch apps to dark mode" on dark apps took control for nothing).
+            _ if category.is_none() && !cfg.intake_only && m.os() == Os::Windows
+                && let Some((dark, scope)) = crate::ui::theme_request(text)
+                && let Some(line) = m.light_theme().and_then(|t| crate::ui::theme_already(dark, scope, t)) =>
+            {
+                (out.status, out.category, out.summary) = ("healthy".into(), "display".into(), line.into());
+                run.trace.push(json!({"intent": "theme", "dark": dark, "scope": format!("{scope:?}"), "already": true}));
                 Ok(())
             }
             // Low Data Mode already on for the hotspot `named_setting` would offer it for (read, nothing opened): one
@@ -1964,6 +1984,9 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 if let Some(n) = r["needs_user"].as_object() {
                     let mut n = Value::Object(n.clone());
                     n["offer"]["setting"] = s["setting"].clone();
+                    if s["theme"].is_object() {
+                        n["offer"]["theme"] = s["theme"].clone();
+                    }
                     if let Some(q) = s["prompt"].as_str() {
                         n["prompt"] = q.into();
                     }
@@ -2667,6 +2690,9 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
             o.as_ref().map_or_else(String::new, |o| o.to_string()),
             // `ui::named_setting`: the one the user's words name (its label may be in the Mac's own language).
             o.as_ref().and_then(|o| o["setting"].as_str()).map_or_else(String::new, |s| format!(" The setting the user means is \"{s}\" on that page."))
+                // Another app: Windows 11's Notepad has Word wrap on its Settings page, not in its menus (gate: Haiku gave up
+                // after the menus 2 runs of 3).
+                + if o.as_ref().is_some_and(|o| o["app"] == autoheal_a11y::App::Other.name()) { " An option that is not in its menus is usually on the app's own Settings page (its Settings or gear button): look there before giving up." } else { "" }
         )),
         (Some(false), _) => context.push_str("\nThe user said no to Autoheal operating Settings: finish with the plain steps for them to do it."),
         _ => {}
@@ -2687,6 +2713,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     let mut rejects = 0;
     let mut nudged_look = false;
     let mut nudged_pages = false;
+    let mut nudged_settings = false;
     let mut idle = 0;
     // Evidence that already answers the user: the next turn is the answer, not more digging.
     let mut settled: Option<String> = (site_settled(&out.rules) && !looks).then(|| NO_SITE_BLOCK.to_string());
@@ -2789,6 +2816,15 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 reply(&mut msgs, &id, &res);
                 continue;
             }
+            // Another app's option not found in its menus: its own Settings page is looked at first, once (Windows 11's
+            // Notepad keeps Word wrap there; gate notepad-word-wrap-settings-windows-ui@it: Haiku gave up after the menus).
+            if name == "finish" && !nudged_settings && args["status"] != "fixed" && run.ui.settings_unseen() {
+                nudged_settings = true;
+                let res = json!({"error": "Before giving up, look on the app's own Settings page: press its Settings button with ui act, read it, and change the option there if it is there."});
+                run.trace.push(json!({"tool": name, "args": args, "result": res}));
+                reply(&mut msgs, &id, &res);
+                continue;
+            }
             // A vague web app problem: nothing found is said only after both pages were read (gate
             // meet-problem-windows-ui@it: the site opened, then "nothing is blocked" with neither page read).
             if name == "finish"
@@ -2805,7 +2841,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 continue;
             }
             let res = match name.as_str() {
-                "finish" => match final_answer(&args, rejects < 2, out, &can, Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace), takeover: may_take_over(&run.cfg, &can) }) {
+                "finish" => match final_answer(&args, rejects < 2, out, &can, Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace), takeover: may_take_over(&run.cfg, &can), restart_ok: restart_grounds(&run.trace) }) {
                     Ok(cap) => {
                         order_done(run, out);
                         // What the answer says changed is what the computer shows now: each change read back afresh
@@ -3009,7 +3045,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
 fn answer_now(run: &mut Run, m: &mut dyn Machine, msgs: &mut Vec<Value>, model: &str, why: &str, out: &mut Outcome, can: &[String]) -> Result<(), String> {
     msgs.push(json!({"role": "user", "content": format!("Time to answer. {why} {ANSWER_NOW}")}));
     let msg = run.turn(model, msgs, &[finish_tool()], json!({"type": "function", "function": {"name": "finish"}})).map_err(|e| format!("{why} ({e})"))?;
-    let cx = Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace), takeover: may_take_over(&run.cfg, can) };
+    let cx = Judging { os: m.os(), preference: run.preference, reply: run.replies(), updates_ok: updates_ok(&run.trace), takeover: may_take_over(&run.cfg, can), restart_ok: restart_grounds(&run.trace) };
     match calls(&msg).into_iter().find(|(_, n, _)| n == "finish").map(|(_, _, a)| (final_answer(&a, false, out, can, cx), a)) {
         Some((Ok(cap), a)) => {
             order_done(run, out);
@@ -3038,6 +3074,8 @@ struct Judging {
     /// Steps for something in an app or a setting become the takeover offer (`ui::takeover_offer`): ui is offered in
     /// this run and the user wasn't asked to let Autoheal take over for this task yet.
     takeover: bool,
+    /// This run changed something or a check asks for a restart (`restart_grounds`): the answer may be needs_reboot.
+    restart_ok: bool,
 }
 
 /// The fix model's `finish` into `out`. `strict`: Err tells the model what to rewrite (code the user must not see, a
@@ -3096,6 +3134,9 @@ fn final_answer(args: &Value, strict: bool, out: &mut Outcome, can: &[String], c
     } else if !["", "en", OTHER].contains(&out.language.as_str()) && guess_language(&summary) == Some("en") {
         // Gate discord-web-camera-macos-ui@it: Haiku wrote its last line in English after reading Safari's labels.
         Some(format!("The user writes in {}: write summary and steps_for_user in {0}, not English.", autoheal_core::i18n::language(&out.language)))
+    } else if status == "needs_reboot" && !cx.restart_ok {
+        // Gate module-load-undo-linux: "I added it, and a restart is needed" after read-only checks.
+        Some("Nothing was changed in this run and no check asks for a restart: never say something was added or changed, or that a restart is needed. Say what you found, and offer the change as a yes/no question (propose_action, or run_shell with its question).".into())
     } else if steps.is_empty() && matches!(status, "failed" | "needs_user" | "not_your_fault") && !(status == "needs_user" && asks(&summary)) {
         Some("The user still has the problem: add 2-3 plain steps_for_user they can take.".into())
     } else {
@@ -3138,8 +3179,14 @@ fn final_answer(args: &Value, strict: bool, out: &mut Outcome, can: &[String], c
     out.steps_reason = (!out.steps_for_user.is_empty()).then(|| reason.to_string());
     out.os_limit = !out.steps_for_user.is_empty() && reason == "os_forbids";
     // Steps to try: the answer ends asking how they went, so the conversation goes on. A refusal or a reply to an
-    // order expects no report back.
-    if !out.steps_for_user.is_empty() && !cx.reply && matches!(status, "failed" | "needs_user" | "not_your_fault") && !out.summary.contains(['?', '？']) {
+    // order expects no report back, and neither do the generic restart / save a report lines added for an answer
+    // without steps (Windows lab 0.8.5: "Please tick … back on. Tell me what you see after these steps").
+    let generic = out.steps_for_user.iter().eq(OTHER_STEPS.iter().map(|s| tr(s)).collect::<Vec<_>>().iter());
+    // The model's own "tell me what you see after step 2." already asks it (the Windows re-run said it twice).
+    static ASKED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)tell me what you see|dimmi cosa vedi|sagen sie mir, was sie|напишите, что вы видите").expect("valid")
+    });
+    if !out.steps_for_user.is_empty() && !generic && !cx.reply && matches!(status, "failed" | "needs_user" | "not_your_fault") && !out.summary.contains(['?', '？']) && !ASKED.is_match(&out.summary) {
         out.summary = format!("{} {}", out.summary, tr(FOLLOW_Q));
     }
     Ok(offer)
@@ -3176,6 +3223,18 @@ fn has_tool(m: &dyn Machine, tool: &str) -> bool {
 }
 
 /// The last `check_updates` of this run said the computer is up to date.
+/// This run changed something (a tool applied it, a change script ran) or a check says a restart is due: the grounds
+/// for a needs_reboot answer. A result too long for the trace is kept as text, so it is read as text too.
+fn restart_grounds(trace: &[Value]) -> bool {
+    trace.iter().any(|t| {
+        let r = &t["result"];
+        let text = r.as_str().map_or_else(|| r.to_string(), String::from);
+        text.contains("needs_reboot")
+            || text.contains("\"applied\"")
+            || (t["tool"] == "run_shell" && t["args"]["undo_script"].as_str().is_some_and(|u| !u.trim().is_empty()) && (r["status"] == "ran" || r.is_string()))
+    })
+}
+
 fn updates_ok(trace: &[Value]) -> bool {
     trace.iter().rev().find_map(|t| t["updates"].as_str()) == Some(updates::CURRENT)
 }
@@ -4121,6 +4180,23 @@ mod tests {
         assert!(w.ran.is_empty());
     }
 
+    /// Gate module-load-undo-linux (0.8.6 rerun): needs_reboot with "I added it" after read-only checks.
+    #[test]
+    fn a_restart_needs_a_change_or_a_check_that_asks_for_it() {
+        let reboot = json!({"status": "needs_reboot", "root_cause": "audio.ucm_missing", "summary": "I added the missing sound file, and a restart is needed to load it."});
+        let mut out = Outcome::default();
+        let e = final_answer(&reboot, true, &mut out, &[], Judging::default()).err().expect("sent back: nothing changed");
+        assert!(e["error"].as_str().unwrap().contains("Nothing was changed"), "{e}");
+        assert!(final_answer(&reboot, true, &mut out, &[], Judging { restart_ok: true, ..Judging::default() }).is_ok());
+        // Reads only: no grounds. A change script that ran, a tool's applied change or a check's needs_reboot: grounds.
+        let read = json!({"tool": "run_shell", "args": {"script": "ls /usr/share/alsa/ucm2"}, "result": {"status": "ran", "result_untrusted": {"exit": 0}}});
+        assert!(!restart_grounds(&[read.clone()]));
+        assert!(restart_grounds(&[read, json!({"tool": "run_shell", "args": {"script": "cp a b", "undo_script": "rm b"}, "result": "{\"result_untrusted\":{\"exit\":0,\"output\":\"…"})]));
+        assert!(restart_grounds(&[json!({"tool": "restart_service", "args": {}, "result": {"outcome": "applied"}})]));
+        assert!(restart_grounds(&[json!({"tool": "run_rules", "args": {}, "result": {"status": "needs_reboot"}})]));
+        assert!(!restart_grounds(&[json!({"tool": "run_shell", "args": {"script": "cp a b", "undo_script": "rm b"}, "result": {"status": "rejected"}})]));
+    }
+
     /// Jetson lab 2026-12-12: the undo of `pactl load-module` unloaded a guessed module number, so Undo did nothing.
     #[test]
     fn a_linux_change_whose_undo_guesses_a_number_is_sent_back() {
@@ -4456,6 +4532,18 @@ mod tests {
         let mut out = Outcome { category: "internet".into(), language: "en".into(), ..Outcome::default() };
         final_answer(&json!({"status": "needs_user", "root_cause": "x", "summary": "Edge is the cause.", "steps_for_user": ["Restart Edge."]}), false, &mut out, &[], Judging::default()).unwrap();
         assert!(out.summary.ends_with(FOLLOW_Q), "English, and it goes out in English whatever the app's language (issue #29)");
+        // Windows lab 0.8.5: a failure that only says what to do by hand gets the generic lines, never "Tell me what
+        // you see after these steps" (there were none of its own).
+        for (lang, said) in [("en", "I could not undo this one myself. Please tick it back on in Folder Options."), ("it", "Non sono riuscito ad annullarlo da solo. Riattiva la casella nelle Opzioni cartella.")] {
+            let mut out = Outcome { category: "display".into(), language: lang.into(), ..Outcome::default() };
+            final_answer(&json!({"status": "failed", "root_cause": "x", "summary": said}), false, &mut out, &[], Judging::default()).unwrap();
+            assert!(!out.summary.contains(&autoheal_core::i18n::tr(FOLLOW_Q, lang)) && !out.steps_for_user.is_empty(), "{lang}: {out:?}");
+        }
+        // Windows re-run: the model's own "tell me what you see after step 2." is the question, not said twice.
+        let mut out = Outcome { category: "display".into(), language: "en".into(), ..Outcome::default() };
+        let said = "It takes two quick steps by hand: tell me what you see after step 2.";
+        final_answer(&json!({"status": "needs_user", "root_cause": "x", "summary": said, "steps_for_user": ["Open Settings, Colors.", "Choose Custom, then Light for apps."]}), false, &mut out, &[], Judging::default()).unwrap();
+        assert_eq!(out.summary, said);
     }
 
     /// Issue #29: one language per answer, decided once per turn: the words' when they clearly say one, the intake
@@ -4471,6 +4559,11 @@ mod tests {
             (Some("Mein WLAN ist so langsam"), Some("en"), None, "en", ("de", "cue words")),
             (Some("non funziona la stampante"), None, Some(&en), "en", ("it", "cue words")),
             (Some("интернет очень медленный"), Some("de"), None, "de", ("ru", "cue words")),
+            // A short order with no other cue (Windows lab 0.8.5: the Italian app's offer for an English ask).
+            (Some("turn off transparency effects"), Some("it"), None, "it", ("en", "cue words")),
+            (Some("show file name extensions"), None, None, "it", ("en", "cue words")),
+            (Some("disattiva gli effetti di trasparenza"), None, None, "en", ("it", "cue words")),
+            (Some("Transparenzeffekte ausschalten"), None, None, "it", ("it", "app language")),
             // No cue words: the intake for a sentence, the conversation for a short reply.
             (Some("casse mute ieri sera"), Some("it"), Some(&en), "en", ("it", "intake")),
             (Some("ok"), Some("de"), Some(&en), "de", ("en", "conversation")),
@@ -7209,6 +7302,50 @@ mod tests {
         let mut out = Outcome { summary: "Your data goes to background syncing, not to Low Data Mode.".into(), ..Outcome::default() };
         crate::ui::low_data_already(&mut out);
         assert!(out.summary.starts_with(crate::ui::LOW_DATA_ALREADY), "{out:?}");
+    }
+
+    /// Windows lab 0.8.5: "switch apps to dark mode" on apps already dark took control and changed nothing; "switch
+    /// apps to light mode" switched Windows' mode too. A mode already set is said (read from the registry), no model;
+    /// otherwise the offer is by rule, for the apps-only list when only the apps are named.
+    #[test]
+    fn a_colour_mode_already_set_is_said_and_apps_only_is_asked_for() {
+        let scenario = |theme: Value| {
+            let s: crate::sim::Scenario = serde_json::from_value(json!({"id": "t", "os": "windows", "rules": {}, "theme": theme})).unwrap();
+            let mut m = crate::sim::Sim::new(s, None);
+            m.ui_on = true;
+            m
+        };
+        let cfg = Config { ui_tool: true, ..Config::default() };
+        let dark = json!({"apps_light": false, "windows_light": true});
+        for said in ["switch apps to dark mode", "passa le app alla modalità scura"] {
+            let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+            let o = run(&p, &mut scenario(dark.clone()), &cfg, said, None);
+            assert_eq!((o.status.as_str(), o.summary.as_str(), o.needs_user.is_none()), ("healthy", crate::ui::APPS_DARK, true), "{said}: {o:?}");
+            assert!(p.1.borrow().is_empty(), "no model: {said}");
+        }
+        // Windows itself is light: something to change, so the offer, by rule, for Windows' own list.
+        let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+        let o = run(&p, &mut scenario(dark.clone()), &cfg, "turn on dark mode for windows", None);
+        assert!(o.needs_user.as_ref().and_then(|n| n["offer"]["setting"].as_str()).is_some_and(|s| s.starts_with("Choose your default Windows mode: Dark")), "{o:?}");
+        assert!(p.1.borrow().is_empty(), "no model");
+        // Light wanted for the apps: the offer names the apps' own list, never "Choose your mode".
+        let o = run(&Script(RefCell::new(vec![]), RefCell::new(vec![])), &mut scenario(dark.clone()), &cfg, "switch apps to light mode", None);
+        let setting = o.needs_user.as_ref().and_then(|n| n["offer"]["setting"].as_str()).unwrap_or("").to_string();
+        assert!(setting.starts_with("Choose your default app mode: Light") && setting.contains("leave Choose your default Windows mode"), "{o:?}");
+        assert_eq!(o.summary, crate::ui::QUESTION);
+        // The registry can't be read: the offer as before.
+        let o = run(&Script(RefCell::new(vec![]), RefCell::new(vec![])), &mut scenario(Value::Null), &cfg, "switch apps to dark mode", None);
+        assert_eq!(o.summary, crate::ui::QUESTION, "{o:?}");
+        use crate::ui::{Scope, theme_already, theme_request};
+        assert_eq!(theme_request("switch apps to dark mode"), Some((true, Scope::Apps)));
+        assert_eq!(theme_request("Dunkelmodus für Windows einschalten"), Some((true, Scope::Windows)));
+        assert_eq!(theme_request("включи тёмную тему"), Some((true, Scope::Both)));
+        assert_eq!(theme_request("metti il tema chiaro"), Some((false, Scope::Both)));
+        for not in ["turn on night light mode", "switch from dark mode to light mode", "my screen is too dark"] {
+            assert_eq!(theme_request(not), None, "{not}");
+        }
+        assert_eq!(theme_already(true, Scope::Both, (false, true)), None, "Windows itself is still light");
+        assert_eq!(theme_already(false, Scope::Both, (true, true)), Some(crate::ui::BOTH_LIGHT));
     }
 
     /// The proxy's `UI_TOOL` "fixed": the rules' own offers stay and their yes operates the app, but a run of the model

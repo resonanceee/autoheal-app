@@ -12,7 +12,7 @@
   import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
   import { needsGuide } from "$lib/a11yguide";
   import { forGood, goesOn } from "$lib/flagrow";
-  import { remember, startPage } from "$lib/startpage";
+  import { remember, startPage, stays } from "$lib/startpage";
   import { fileName } from "$lib/savedfile";
   import A11yGuide from "$lib/A11yGuide.svelte";
   import FdaGuide from "$lib/FdaGuide.svelte";
@@ -538,7 +538,7 @@
   async function undoRun(run: Run) {
     run.undo = "busy";
     try {
-      const back = await api.rollback(run.result!.run_id);
+      const back = await api.rollback(run.result!.run_id, run.result!.language);
       // macOS asks for the user's approval to put it back: its question (Yes reads the setting back) replaces the answer.
       if (back?.status === "needs_user" && back.needs_user) {
         run.result = back;
@@ -643,9 +643,10 @@
   }
 
   /** The page to open on (lib/startpage.ts): at start, after the first-start tour, and back from the tray or minimized.
-   *  A run going (a tray fix, a question) stays in view; a flagged problem gets focus, as the tray click gives it. */
+   *  A run going, a conversation in Ask Autoheal and the window a run just brought back stay in view (`stays`); a
+   *  flagged problem gets focus, as the tray click gives it. */
   function land(first = false) {
-    if (demo || active) return;
+    if (demo || active || (!first && settled && stays({ running: false, page: nav, chatting: turns.length > 0, sinceRun: api.sinceRun() }))) return;
     const to = startPage({ first, last: lastPage, flagged: flags.length > 0, offline: why === "offline", chat: assistant });
     unpicked(() => (to === "fix" && flags.length && !first ? showFlag() : to !== nav && go(to)));
   }
@@ -1125,7 +1126,12 @@
         onunqueue={(id) => (queued = queued.filter((q) => q.id !== id))}
         onreply={(run, kind, value) => reply(run, kind, value, true)}
         onstop={stop}
-        onundo={async (run) => { await undoRun(run); turns.push({ ai: run.note }); }}
+        onundo={async (run) => {
+          // Said in the conversation's language (the answer's), as its lines are, not the app's (Windows re-run).
+          const s = answerStrings(run.result);
+          await undoRun(run);
+          turns.push({ ai: run.undo === "done" ? s.undone : run.note === t.undoFailed ? s.undoFailed : run.note });
+        }}
         onsave={saveRun}
         onrestart={restart}
         onretry={(run) => { const { answer: _, ...again } = run.params; start(again, true); }}

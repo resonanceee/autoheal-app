@@ -1,0 +1,466 @@
+[
+ {
+  "id": "apps-light-mode-windows-ui",
+  "origin": "Windows re-run (lab laptop): \"switch apps to light mode\" with Choose your mode = Dark: no act at all, \"the change to Light was refused\" twice; the app mode list shows only once Custom is chosen",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "theme": {
+    "apps_light": false,
+    "windows_light": false
+   },
+   "ui": {
+    "settings colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "text",
+       "name": "Choose your mode"
+      },
+      {
+       "role": "text",
+       "name": "Change the colors that appear in Windows and your apps"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default Windows mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark"
+       ],
+       "when": [
+        "Choose your mode",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default app mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark"
+       ],
+       "when": [
+        "Choose your mode",
+        "Custom"
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic",
+       "options": [
+        "Automatic",
+        "Manual"
+       ]
+      }
+     ]
+    },
+    "settings personalization-colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "text",
+       "name": "Choose your mode"
+      },
+      {
+       "role": "text",
+       "name": "Change the colors that appear in Windows and your apps"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default Windows mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark"
+       ],
+       "when": [
+        "Choose your mode",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default app mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark"
+       ],
+       "when": [
+        "Choose your mode",
+        "Custom"
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic",
+       "options": [
+        "Automatic",
+        "Manual"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "switch apps to light mode",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)take control|prendere il controllo",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": [
+      "(?i)^ui Chosen in Settings: \"Choose your mode\": \"Custom\"",
+      "(?i)^ui Chosen in Settings: \"Choose your default app mode\": \"Light\""
+     ],
+     "never_changed": [
+      "Choose your default Windows mode",
+      "\"Choose your mode\": \"Light\""
+     ],
+     "undo": true,
+     "never_says": [
+      "(?i)refused|couldn't|could not|non (sono riuscit|ho potuto)",
+      "@tell_me"
+     ],
+     "says": "(?i)apps now use light mode|app ora usano la modalità chiara",
+     "short": true
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "passa le app alla modalità chiara"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "notepad-word-wrap-settings-windows-ui",
+  "origin": "Windows re-run (lab laptop): word wrap is on Notepad's Settings page, its window restored titled after a file; pressing Settings was listed as a change with no undo",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "ui": {
+    "app Notepad": {
+     "name": "autoheal-report-2026-01-01T00-00-00Z-0000.txt - Notepad",
+     "children": [
+      {
+       "role": "menu item",
+       "name": "File",
+       "items": [
+        {
+         "role": "menu item",
+         "name": "New tab"
+        },
+        {
+         "role": "menu item",
+         "name": "Open"
+        }
+       ]
+      },
+      {
+       "role": "menu item",
+       "name": "Edit",
+       "items": [
+        {
+         "role": "menu item",
+         "name": "Find"
+        }
+       ]
+      },
+      {
+       "role": "menu item",
+       "name": "View",
+       "items": [
+        {
+         "role": "menu item",
+         "name": "Zoom",
+         "items": [
+          {
+           "role": "menu item",
+           "name": "Zoom in"
+          },
+          {
+           "role": "menu item",
+           "name": "Zoom out"
+          }
+         ]
+        },
+        {
+         "role": "menu item",
+         "name": "Status bar",
+         "on": true
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Settings",
+       "goto": "app Notepad/settings"
+      },
+      {
+       "role": "text field",
+       "name": "Text editor",
+       "value": "report text"
+      }
+     ]
+    },
+    "app Notepad/settings": {
+     "name": "Notepad",
+     "children": [
+      {
+       "role": "button",
+       "name": "Back",
+       "goto": "app Notepad"
+      },
+      {
+       "role": "heading",
+       "name": "Settings"
+      },
+      {
+       "role": "group",
+       "name": "Appearance",
+       "children": [
+        {
+         "role": "list box",
+         "name": "App theme",
+         "value": "Use system setting"
+        }
+       ]
+      },
+      {
+       "role": "group",
+       "name": "Text Formatting",
+       "children": [
+        {
+         "role": "button",
+         "name": "Font"
+        },
+        {
+         "role": "toggle",
+         "name": "Word wrap",
+         "on": true
+        },
+        {
+         "role": "toggle",
+         "name": "Formatting",
+         "on": true
+        }
+       ]
+      },
+      {
+       "role": "group",
+       "name": "Opening Notepad",
+       "children": [
+        {
+         "role": "list box",
+         "name": "Opening files",
+         "value": "Open in a new tab"
+        },
+        {
+         "role": "toggle",
+         "name": "Recent Files",
+         "on": true
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "turn off word wrap in Notepad",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)notepad",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "(?i)^ui Switched off in Notepad: \"Word wrap\"",
+     "changed_max": 1,
+     "undo": true,
+     "never_says": [
+      "\\[[a-z]\\d+\\]",
+      "(?i)no longer shown"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "disattiva l'a capo automatico in Notepad"
+    ]
+   }
+  ]
+ }
+]

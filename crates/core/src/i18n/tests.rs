@@ -571,6 +571,9 @@ const INTERNAL: &[&str] = &[
     "The user did not ask about",
     "The cost limit for looking",
     "{r} was switched already in this task",
+    "This exact call already ran twice in a row",
+    // agent.rs final_answer: a needs_reboot without grounds, sent back to the model
+    "Nothing was changed in this run and no check asks for a restart",
     "The user writes in",
     "Don't hand the user steps for a setting you can reach",
     // agent media.rs: app_media_access's spec, regex checks and replies only the model reads
@@ -603,10 +606,18 @@ const INTERNAL: &[&str] = &[
 /// Exact strings that are never shown: engine.rs's prefix test, values read from the system (sysfs battery status,
 /// xinput, kernel log, a unit name), a test message, the name of the folder recovered files are copied to (one name
 /// on disk, kept as is in every language so the sentence names the folder the user sees).
-const INTERNAL_EXACT: &[&str] = &["You chose", "Not charging", "This device is disabled", "Unknown symbol", "NetworkManager.service", "{id} needs a wait line", "Recovered by Autoheal", "DISM.exe", "UsoClient.exe", "InfoPlist.loctable", "{l}.lproj/InfoPlist.strings",
+const INTERNAL_EXACT: &[&str] = &[
+    // The fix model's nudges about another app's Settings page (agent.rs): read by the model only.
+    "An option that is not in its menus is usually on the app's own Settings page (its Settings or gear button): look there before giving up.",
+    "Before giving up, look on the app's own Settings page: press its Settings button with ui act, read it, and change the option there if it is there.",
+    "You chose", "Not charging", "This device is disabled", "Unknown symbol", "NetworkManager.service", "{id} needs a wait line", "Recovered by Autoheal", "DISM.exe", "UsoClient.exe", "InfoPlist.loctable", "{l}.lproj/InfoPlist.strings",
     // ui::named_setting: System Settings' own label, for the model (the Mac shows it in its own language)
     "Allow wallpaper tinting in windows", "Updates in the sidebar, then Update All", "Library, then Get updates",
-    "Low Data Mode, in the Details of the network the Mac is connected to: switch it on"];
+    "Low Data Mode, in the Details of the network the Mac is connected to: switch it on",
+    // ui::theme_setting: Windows 11 Settings' own labels, for the model
+    "Choose your mode: {mode}",
+    "Choose your default app mode: {mode}. Only the apps: when that list is not shown, first set Choose your mode to Custom, and leave Choose your default Windows mode as it is",
+    "Choose your default Windows mode: {mode}. Only Windows itself: when that list is not shown, first set Choose your mode to Custom, and leave Choose your default app mode as it is"];
 
 /// Markers of code (PowerShell, SQL, Rust paths, environment lines, file paths) rather than words for a person.
 const CODE: &[&str] = &["$", "| ", " -EA", "SELECT ", "INSERT ", "DELETE FROM", "{{", "::", "\\", "Get-", "Set-", "New-", "Remove-", "Enable-", "Disable-", "Stop-", "Start-Service", "Restart-", "Add-", "Invoke-", "=", "/.", "/max_", "}/"];

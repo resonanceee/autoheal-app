@@ -127,6 +127,11 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         let waiting = ui_rollback(run_id, &autoheal_core::data_dir().join("journal"), ui_bridge());
         *UI_CONN.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let mut r = rules::dispatch(method, p, progress)?;
+        // The answer's language, as the GUI sends it: the undone answer comes back in it, not the app's (the Windows
+        // re-run showed an English answer in Italian after Undo).
+        if let Some(l) = p["language"].as_str().filter(|l| !l.is_empty()) {
+            r["language"] = json!(l);
+        }
         if let Some(n) = undo_auth(run_id, waiting) {
             autoheal_core::ask_with(ui::UI_OFFER, ui::UNDO_AUTH, &n["offer"]);
             (r["status"], r["summary"], r["needs_user"]) = (json!("needs_user"), json!(ui::UNDO_AUTH), n);
@@ -635,8 +640,9 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
     v
 }
 
-/// An answer (`answer` + the asking run's `run_id`): that run's saved report takes the answer run's status, so History
-/// shows how the question ended instead of "Waiting for you". Only a question this caller may see, and only once.
+/// An answer (`answer` + the asking run's `run_id`): that run's saved report takes the answer run's status and line, so
+/// History shows how the question ended instead of "Waiting for you" under the question (Windows lab 0.8.5: "May
+/// Autoheal take control for a moment?" stayed as a finished run's line). Only a question this caller may see, once.
 fn settle(dir: &std::path::Path, p: &Value, answered: &Value, only: Option<&str>) {
     let answering = p["answer"].as_object().is_some_and(|a| !a.is_empty());
     let Some(id) = p["run_id"].as_str().filter(|id| answering && answered["run_id"] != *id) else { return };
@@ -644,6 +650,9 @@ fn settle(dir: &std::path::Path, p: &Value, answered: &Value, only: Option<&str>
     let Ok(status) = serde_json::from_value::<Status>(answered["status"].clone()) else { return };
     if asked.visible_to(only) && asked.status == Status::NeedsUser {
         (asked.status, asked.needs_user) = (status, None);
+        if let Some(line) = answered["summary"].as_str().filter(|l| !l.trim().is_empty()) {
+            asked.summary = line.into();
+        }
         let _ = autoheal_core::save_report(dir, &asked);
     }
 }
@@ -1315,7 +1324,7 @@ mod tests {
         (q.run_id, q.status, q.user) = ("2026-11-30T10-00-00Z-q".into(), Status::NeedsUser, Some("S-1".into()));
         autoheal_core::save_report(&dir, &q).unwrap();
         let yes = json!({"answer": {"confirm_action": "yes"}, "run_id": q.run_id});
-        let fixed = json!({"run_id": "2026-11-30T10-00-05Z-a", "status": "fixed"});
+        let fixed = json!({"run_id": "2026-11-30T10-00-05Z-a", "status": "fixed", "summary": "Firefox is closed."});
         let status = || autoheal_core::load_report(&dir, &q.run_id).unwrap().status;
         settle(&dir, &json!({"run_id": q.run_id}), &fixed, None);
         assert_eq!(status(), Status::NeedsUser, "no answer: still waiting");
@@ -1324,6 +1333,7 @@ mod tests {
         settle(&dir, &yes, &fixed, Some("S-1"));
         assert_eq!(status(), Status::Fixed);
         assert!(autoheal_core::load_report(&dir, &q.run_id).unwrap().needs_user.is_none());
+        assert_eq!(autoheal_core::load_report(&dir, &q.run_id).unwrap().summary, "Firefox is closed.", "the answer's line, not the question");
         settle(&dir, &yes, &json!({"run_id": "x", "status": "failed"}), None);
         assert_eq!(status(), Status::Fixed, "settled once");
         let _ = std::fs::remove_dir_all(&dir);

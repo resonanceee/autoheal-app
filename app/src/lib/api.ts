@@ -102,11 +102,17 @@ export async function status(): Promise<ServiceStatus> {
 }
 
 export async function run(params: RunParams, onProgress: (p: Progress) => void): Promise<Result> {
-  if (useMock) return mock.run(params, onProgress);
+  if (useMock) return mock.run(params, onProgress).finally(ended);
   const ch = new Channel<Progress>();
   ch.onmessage = onProgress;
-  return invoke("run", { params, onProgress: ch });
+  return invoke<Result>("run", { params, onProgress: ch }).finally(ended);
 }
+
+/** When the last run or Undo ended: lib.rs brings the window back after one (`front`), which is no return from the
+ *  tray (startpage.ts `stays`). */
+let endedAt = 0;
+const ended = () => (endedAt = Date.now());
+export const sinceRun = () => Date.now() - endedAt;
 
 /** Which window material lib.rs applied: mica | acrylic | vibrancy | none (a browser has none). */
 export const windowEffect = (): Promise<string> => (inTauri ? invoke<string>("window_effect") : Promise.resolve("none"));
@@ -177,8 +183,9 @@ export function onWindowClosed(cb: () => void) {
 /** Stops waiting for the running fix; the pending `run` then rejects. */
 export const cancel = () => (useMock ? mock.cancel() : invoke("cancel").catch(console.error));
 
-export const rollback =(runId: string): Promise<Result> =>
-  useMock ? mock.rollback(runId) : invoke("rollback", { runId });
+/** `language`: the answer's (`Result.language`), so the result comes back in it, as the answer was (issue #29). */
+export const rollback =(runId: string, language?: string): Promise<Result> =>
+  (useMock ? mock.rollback(runId) : invoke<Result>("rollback", { runId, language: language ?? null })).finally(ended);
 
 /** What "Report a problem" is about: runs (their saved reports), and in Ask Autoheal its conversation and what the user wrote. */
 export interface ReportAbout { runIds: string[]; conversationId?: string; messages?: string[] }

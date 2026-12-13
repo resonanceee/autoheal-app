@@ -40,13 +40,18 @@ use windows::Win32::UI::Shell::{
     SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, SW_SHOWNORMAL,
+    FindWindowExW, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SW_RESTORE,
+    SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
 };
 use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, w};
 
 /// Caps of one tree read: Settings pages have a few hundred elements.
 const MAX_DEPTH: usize = 40;
 const MAX_NODES: usize = 1500;
+
+/// Control Panel windows this process read, by applet (`control.exe /name …`): opening the applet again while one is
+/// open brings that window forward instead of a new one (Folder Options), and it is read again.
+static PANELS: std::sync::Mutex<Vec<(String, isize)>> = std::sync::Mutex::new(Vec::new());
 
 /// Processes that may host a Control Panel applet (some applets open Settings instead).
 const PANEL_HOSTS: &[&str] = &[
@@ -142,6 +147,24 @@ impl Platform for Uia {
         self.call(move |w| w.act(&key, act, value.as_deref()))
     }
 
+    fn window(&self) -> Option<String> {
+        self.call(|w| Ok(w.read)).ok().flatten().map(|h| h.to_string())
+    }
+
+    fn attach(&mut self, _app: App, id: &str) -> Result<(), Fail> {
+        let h: isize = id.parse().map_err(|_| Fail::new("bad_request", "Not a window id."))?;
+        self.call(move |w| {
+            let tops = w.tops()?;
+            if !tops.iter().any(|t| t.hwnd == h) {
+                return Err(Fail::new("no_window", "That window is closed."));
+            }
+            w.before = tops.iter().map(|t| t.hwnd).collect();
+            (w.pinned, w.prefer) = (Some(h), None);
+            forward(h);
+            Ok(())
+        })
+    }
+
     fn pointer(&self) -> Option<(f64, f64)> {
         let mut p = POINT::default();
         unsafe { GetCursorPos(&mut p) }.ok()?;
@@ -191,6 +214,16 @@ struct Worker {
     before: HashSet<isize>,
     /// The app the last `Launch::App` started (`App::Other`): its name as the Start menu shows it.
     other: Option<String>,
+    /// The foreground window when the last launch started.
+    fg_launch: isize,
+    /// The Control Panel applet the last launch opened (`/name` argument).
+    applet: Option<String>,
+    /// `attach`: only this window (and an untitled popup of its process in front, its open menu) is read.
+    pinned: Option<isize>,
+    /// The app's window already open that the last launch brought forward instead of starting another (`App::Other`).
+    prefer: Option<isize>,
+    /// The titled window the last snapshot read (`Platform::window`).
+    read: Option<isize>,
 }
 
 impl Worker {
@@ -247,6 +280,11 @@ impl Worker {
                 elements: HashMap::new(),
                 before: HashSet::new(),
                 other: None,
+                fg_launch: 0,
+                applet: None,
+                pinned: None,
+                prefer: None,
+                read: None,
             })
         }
     }
@@ -282,7 +320,10 @@ impl Worker {
     }
 
     fn launch(&mut self, l: Launch) -> Result<(), Fail> {
-        self.before = self.tops()?.iter().map(|t| t.hwnd).collect();
+        let tops = self.tops()?;
+        self.before = tops.iter().map(|t| t.hwnd).collect();
+        self.fg_launch = unsafe { GetForegroundWindow() }.0 as isize;
+        (self.pinned, self.prefer, self.applet) = (None, None, None);
         match l {
             Launch::Uri(u) => open_uri(&u),
             Launch::App(name) => {
@@ -290,9 +331,17 @@ impl Worker {
                 if let Some(why) = crate::allow::refused_app(&id).or_else(|| crate::allow::refused_app(&shown)) {
                     return Err(Fail::new("not_allowed", why));
                 }
-                open_uri(&format!("shell:AppsFolder\\{id}"))?;
+                // Its window already open (the topmost one) is the one the user means: brought forward, never a new
+                // one (the Windows test of 0.8.5: each "open Notepad" started another window, and word wrap is per
+                // window).
+                let open = tops.iter().find(|t| !t.name.trim().is_empty() && crate::allow::window_of(&shown, &exe_name(t.pid).unwrap_or_default(), &t.name)).map(|t| t.hwnd);
                 self.other = Some(shown);
-                Ok(())
+                if let Some(h) = open {
+                    self.prefer = Some(h);
+                    forward(h);
+                    return Ok(());
+                }
+                open_uri(&format!("shell:AppsFolder\\{id}"))
             }
             Launch::Browser(app, url) => {
                 let exe = match app {
@@ -329,7 +378,10 @@ impl Worker {
                 let mut c = std::process::Command::new(
                     std::path::Path::new(&root).join("System32").join(exe),
                 );
-                c.args(args);
+                c.args(&args);
+                if exe == "control.exe" {
+                    self.applet = Some(args.join(" "));
+                }
                 if exe == "mmc.exe" {
                     // Device Manager opens without a UAC prompt, read-only for changes that need an administrator.
                     c.env("__COMPAT_LAYER", "RunAsInvoker");
@@ -344,13 +396,16 @@ impl Worker {
         }
     }
 
-    /// Whether `t` is a window of `app` (`exe`: its process image name, lowercase).
-    fn is_app(&self, app: App, t: &Top, exe: &str) -> bool {
+    /// Whether `t` is a window of `app` (`exe`: its process image name, lowercase; `fg`: the foreground window).
+    fn is_app(&self, app: App, t: &Top, exe: &str, fg: isize) -> bool {
         match app {
             App::WinSettings => exe == "systemsettings.exe" || settings_frame(t, exe),
             App::WinDeviceManager => exe == "mmc.exe",
+            // A new window; or, the applet open already, the one the launch brought forward or Autoheal read before.
             App::WinControlPanel => {
-                !self.before.contains(&t.hwnd)
+                let again = (t.hwnd == fg && fg != self.fg_launch)
+                    || self.applet.as_ref().is_some_and(|a| PANELS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(x, h)| x == a && *h == t.hwnd));
+                (!self.before.contains(&t.hwnd) || again)
                     && (PANEL_HOSTS.contains(&exe) || settings_frame(t, exe))
             }
             App::Chrome => exe == "chrome.exe",
@@ -367,16 +422,25 @@ impl Worker {
         }
         let fg = unsafe { GetForegroundWindow() }.0 as isize;
         let mut exes: HashMap<u32, String> = HashMap::new();
-        let t = self
-            .tops()?
+        let tops = self.tops()?;
+        let pinned = self.pinned.and_then(|h| tops.iter().find(|t| t.hwnd == h).map(|t| (h, t.pid)));
+        if self.pinned.is_some() && pinned.is_none() {
+            return Err(Fail::new("no_window", format!("The {} window is closed.", app.label())));
+        }
+        let t = tops
             .into_iter()
-            .filter(|t| {
-                let exe = exes
-                    .entry(t.pid)
-                    .or_insert_with(|| exe_name(t.pid).unwrap_or_default());
-                self.is_app(app, t, exe)
+            .filter(|t| match pinned {
+                // shortcut: an untitled window of its process in front is its open menu or popup; a second titled
+                // window of the same process (Notepad's) never is. Upgrade if an app shows untitled windows of its own.
+                Some((h, pid)) => t.hwnd == h || (t.pid == pid && t.hwnd == fg && t.name.trim().is_empty()),
+                None => {
+                    let exe = exes
+                        .entry(t.pid)
+                        .or_insert_with(|| exe_name(t.pid).unwrap_or_default());
+                    self.is_app(app, t, exe, fg)
+                }
             })
-            .max_by_key(|t| (t.hwnd == fg, !self.before.contains(&t.hwnd)))
+            .max_by_key(|t| (t.hwnd == fg, Some(t.hwnd) == self.prefer, !self.before.contains(&t.hwnd)))
             .ok_or_else(|| {
                 Fail::new(
                     "no_window",
@@ -385,6 +449,16 @@ impl Worker {
             })?;
         if elevated_pid(t.pid) {
             return Err(elevated());
+        }
+        if !t.name.trim().is_empty() {
+            self.read = Some(t.hwnd);
+            if app == App::WinControlPanel
+                && let Some(a) = &self.applet
+            {
+                let mut p = PANELS.lock().unwrap_or_else(|e| e.into_inner());
+                p.retain(|(x, _)| x != a);
+                p.push((a.clone(), t.hwnd));
+            }
         }
         let closed = |e| match err(e) {
             f if f.code == "stale_ref" => {
@@ -636,8 +710,19 @@ fn node(
             // Read live, and only after IsPassword said it is not a password field; a web page's fields not at all.
             value: if secret || (web && matches!(ct, UIA_EditControlTypeId | UIA_DocumentControlTypeId | UIA_HyperlinkControlTypeId)) {
                 None
-            } else if let Some(v) = &value {
-                v.CurrentValue().ok().map(|s| s.to_string())
+            } else if let Some(v) = value.as_ref().and_then(|v| v.CurrentValue().ok()).map(|s| s.to_string()).filter(|v| !v.trim().is_empty()) {
+                Some(v)
+            } else if ct == UIA_ComboBoxControlTypeId {
+                // A list box without a value of its own (WinUI's ComboBox): the choice it has selected.
+                e.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId)
+                    .and_then(|p| p.GetCurrentSelection())
+                    .and_then(|a| a.GetElement(0))
+                    .and_then(|x| x.CurrentName())
+                    .ok()
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty())
+            } else if value.is_some() {
+                None
             } else {
                 range
                     .as_ref()
@@ -698,6 +783,17 @@ fn role(ct: UIA_CONTROLTYPE_ID, toggle: bool, select: bool, invoke: bool) -> Rol
         _ if select => Role::ListItem,
         _ if invoke => Role::Button,
         _ => Role::Container,
+    }
+}
+
+/// Brings window `h` to the front (restored when minimized): best effort, Windows may refuse the focus.
+fn forward(h: isize) {
+    unsafe {
+        let w = HWND(h as _);
+        if IsIconic(w).as_bool() {
+            let _ = ShowWindow(w, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(w);
     }
 }
 

@@ -376,6 +376,22 @@ impl Machine for WinMachine<'_> {
         crate::ui::mark(&mut self.journal, &mut self.actions, restore, waiting);
     }
 
+    /// The console user's Personalize key (the service runs as SYSTEM: their hive under HKU). A value Windows has not
+    /// written yet means light, its default.
+    fn light_theme(&mut self) -> Option<(bool, bool)> {
+        let v = ps_json(
+            r#"$sid = $null; $u = (Get-CimInstance Win32_ComputerSystem).UserName
+if ($u) { $sid = ([Security.Principal.NTAccount]$u).Translate([Security.Principal.SecurityIdentifier]).Value }
+if (-not $sid) { return @{sid=$null} }
+$k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -EA SilentlyContinue
+@{sid=$sid; apps="$($k.AppsUseLightTheme)"; system="$($k.SystemUsesLightTheme)"}"#,
+        )
+        .ok()?;
+        v["sid"].as_str()?;
+        let light = |k: &str| v[k].as_str().is_none_or(|s| s.trim() != "0");
+        Some((light("apps"), light("system")))
+    }
+
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         self.say("Running Autoheal's standard checks");
         let r = if category == "internet" {

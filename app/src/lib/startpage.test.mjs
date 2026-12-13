@@ -1,7 +1,7 @@
 // pnpm test (node --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { remember, startPage } from "./startpage.ts";
+import { BACK_MS, remember, stays, startPage } from "./startpage.ts";
 
 const o = (x) => ({ first: false, last: null, flagged: false, offline: false, chat: true, ...x });
 
@@ -34,4 +34,15 @@ test("only a page the user picks is stored as the last one", () => {
   // a landing by the rule, then a restart with nothing wrong: back on the page the user picked
   const stored = remember("past", startPage({ first: false, last: "past", flagged: true, offline: false, chat: true }), false);
   assert.equal(startPage({ first: false, last: stored, flagged: false, offline: false, chat: true }), "past");
+});
+
+test("back after a takeover, an Undo or with a conversation shown: the page stays", () => {
+  const b = (x) => ({ running: false, page: "chat", chatting: false, sinceRun: 10 * BACK_MS, ...x });
+  assert.equal(stays(b({ chatting: true })), true, "the answer or its Yes/No question stays in view");
+  assert.equal(stays(b({ running: true, page: "fix" })), true);
+  assert.equal(stays(b({ page: "past", sinceRun: 2000 })), true, "an Undo from History brought the window back");
+  assert.equal(stays(b({ page: "chat", sinceRun: BACK_MS - 1 })), true);
+  assert.equal(stays(b({})), false, "an empty chat: the start-page rule");
+  assert.equal(stays(b({ page: "fix", chatting: true })), false, "the user left the chat themselves");
+  assert.equal(stays(b({ page: "settings" })), false);
 });

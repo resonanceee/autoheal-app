@@ -107,6 +107,16 @@ pub trait Platform {
     fn identity(&self) -> Vec<String> {
         vec![]
     }
+    /// The window the last snapshot read, as an id that stays valid while it is open (Windows: its handle): an undo
+    /// comes back to that very window (Notepad keeps word wrap per window). None where windows have no such id.
+    fn window(&self) -> Option<String> {
+        None
+    }
+    /// The next snapshots read only the window `id` (from `window`) of `app`, never another one or a new one;
+    /// `no_window` when it is closed.
+    fn attach(&mut self, _app: App, _id: &str) -> Result<(), Fail> {
+        Err(Fail::new("no_window", "That window can't be found again."))
+    }
 }
 
 /// The OS layer of this computer (`platform` feature): UI Automation on Windows, Accessibility on macOS, and on Linux

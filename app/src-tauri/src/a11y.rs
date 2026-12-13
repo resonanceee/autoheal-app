@@ -68,8 +68,10 @@ fn handle_now(req: &Value) -> Value {
 /// prompt came up, which Autoheal must not take the focus from.
 pub fn end() -> End {
     let mut e = End::default();
-    if let Some(r) = RUN.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    if let Some(mut r) = RUN.lock().unwrap_or_else(|e| e.into_inner()).take() {
         e.auth = r.auth;
+        // A classic dialog the run changed and applied is closed with its OK (the driver's `finish`).
+        let _ = r.driver.handle(&json!({"op": "finish"}));
         if let Some(a) = r.watching {
             a.store(false, Ordering::SeqCst);
             e.took = true;
@@ -118,7 +120,9 @@ fn show_overlay() {
     let text = banner();
     let _ = app.clone().run_on_main_thread(move || {
         if let Some(w) = app.get_webview_window(OVERLAY) {
-            let _ = w.close();
+            // destroy, not close: a close request goes through lib.rs's handler, which hid the banner (a second
+            // one with the same label then never showed) and told the page the app was closed.
+            let _ = w.destroy();
         }
         let (w, h) = (620.0, 76.0);
         let x = app.primary_monitor().ok().flatten().map_or(200.0, |m| (m.size().width as f64 / m.scale_factor() - w) / 2.0);
@@ -148,7 +152,7 @@ fn hide_overlay() {
     let Some(app) = APP.get().cloned() else { return };
     let _ = app.clone().run_on_main_thread(move || {
         if let Some(w) = app.get_webview_window(OVERLAY) {
-            let _ = w.close();
+            let _ = w.destroy();
         }
     });
 }

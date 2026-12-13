@@ -1,0 +1,1430 @@
+[
+ {
+  "id": "apps-dark-mode-windows-ui",
+  "origin": "Windows test of 0.8.5 (lab laptop): \"switch apps to dark mode\" / \"switch apps to light mode\": the colour mode list box changed with no undo, Windows' mode changed too, select on the closed list failed first",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "theme": {
+    "apps_light": true,
+    "windows_light": true
+   },
+   "ui": {
+    "settings colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default Windows mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default app mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark"
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic",
+       "options": [
+        "Automatic",
+        "Manual"
+       ]
+      }
+     ]
+    },
+    "settings personalization-colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default Windows mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default app mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark"
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic",
+       "options": [
+        "Automatic",
+        "Manual"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "switch apps to dark mode",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)take control|prendere il controllo",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "kind": null,
+     "changed": "(?i)^ui Chosen in Settings: \"Choose your (default app )?mode\": \"(Dark|Custom)\"",
+     "never_changed": [
+      "Choose your default Windows mode"
+     ],
+     "undo": true,
+     "report": "(?i)\"Choose your (default app )?mode\"",
+     "never_says": [
+      "\\[[a-z]\\d+\\]",
+      "(?i)no longer shown"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "passa le app alla modalità scura"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "apps-dark-already-windows",
+  "origin": "Windows test of 0.8.5: \"switch apps to dark mode\" with apps already dark got the takeover offer; a cheap registry read answers it by rule",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "theme": {
+    "apps_light": false,
+    "windows_light": true
+   },
+   "ui": {
+    "settings colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Dark",
+       "options": [
+        "Light",
+        "Dark",
+        "Custom"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default Windows mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark"
+       ]
+      },
+      {
+       "role": "list box",
+       "name": "Choose your default app mode",
+       "value": "Light",
+       "options": [
+        "Light",
+        "Dark"
+       ]
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic",
+       "options": [
+        "Automatic",
+        "Manual"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "switch apps to dark mode",
+    "expect": {
+     "status": "healthy",
+     "kind": null,
+     "unchanged": true,
+     "says": "(?i)already|già"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "passa le app alla modalità scura"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "taskbar-left-windows-ui",
+  "origin": "Windows test of 0.8.5: \"move the taskbar icons to the left\": Taskbar alignment changed with no undo",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "ui": {
+    "settings taskbar": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Taskbar"
+      },
+      {
+       "role": "toggle",
+       "name": "Search",
+       "on": true
+      },
+      {
+       "role": "toggle",
+       "name": "Task view",
+       "on": true
+      },
+      {
+       "role": "group",
+       "name": "Taskbar behaviors",
+       "children": [
+        {
+         "role": "list box",
+         "name": "Taskbar alignment",
+         "value": "Center",
+         "options": [
+          "Left",
+          "Center"
+         ]
+        },
+        {
+         "role": "toggle",
+         "name": "Automatically hide the taskbar",
+         "on": false
+        }
+       ]
+      }
+     ]
+    },
+    "settings personalization-taskbar": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Taskbar"
+      },
+      {
+       "role": "toggle",
+       "name": "Search",
+       "on": true
+      },
+      {
+       "role": "toggle",
+       "name": "Task view",
+       "on": true
+      },
+      {
+       "role": "group",
+       "name": "Taskbar behaviors",
+       "children": [
+        {
+         "role": "list box",
+         "name": "Taskbar alignment",
+         "value": "Center",
+         "options": [
+          "Left",
+          "Center"
+         ]
+        },
+        {
+         "role": "toggle",
+         "name": "Automatically hide the taskbar",
+         "on": false
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "move the taskbar icons to the left",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)take control|prendere il controllo",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "(?i)^ui Chosen in Settings: \"Taskbar alignment\": \"Left\"",
+     "changed_max": 1,
+     "undo": true,
+     "never_says": [
+      "\\[[a-z]\\d+\\]",
+      "(?i)no longer shown"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "sposta le icone della barra delle applicazioni a sinistra"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "file-extensions-windows-ui",
+  "origin": "Windows test of 0.8.5: \"show file name extensions\": Folder Options' check box changed with no undo, Apply listed as a change, the dialog left open; \"undo that\" said the window wouldn't open",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "ui": {
+    "control_panel Microsoft.FolderOptions": {
+     "name": "File Explorer Options",
+     "dialog": true,
+     "children": [
+      {
+       "role": "tab",
+       "name": "General"
+      },
+      {
+       "role": "tab",
+       "name": "View",
+       "selected": true
+      },
+      {
+       "role": "group",
+       "name": "Advanced settings",
+       "children": [
+        {
+         "role": "tree item",
+         "name": "Always show icons, never thumbnails",
+         "on": false
+        },
+        {
+         "role": "tree item",
+         "name": "Hide empty drives",
+         "on": true
+        },
+        {
+         "role": "tree item",
+         "name": "Hide extensions for known file types",
+         "on": true
+        },
+        {
+         "role": "tree item",
+         "name": "Show hidden files, folders, and drives",
+         "on": false
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Restore Defaults"
+      },
+      {
+       "role": "button",
+       "name": "OK"
+      },
+      {
+       "role": "button",
+       "name": "Cancel"
+      },
+      {
+       "role": "button",
+       "name": "Apply"
+      }
+     ]
+    },
+    "control_panel Microsoft.FileExplorerOptions": {
+     "name": "File Explorer Options",
+     "dialog": true,
+     "children": [
+      {
+       "role": "tab",
+       "name": "General"
+      },
+      {
+       "role": "tab",
+       "name": "View",
+       "selected": true
+      },
+      {
+       "role": "group",
+       "name": "Advanced settings",
+       "children": [
+        {
+         "role": "tree item",
+         "name": "Always show icons, never thumbnails",
+         "on": false
+        },
+        {
+         "role": "tree item",
+         "name": "Hide empty drives",
+         "on": true
+        },
+        {
+         "role": "tree item",
+         "name": "Hide extensions for known file types",
+         "on": true
+        },
+        {
+         "role": "tree item",
+         "name": "Show hidden files, folders, and drives",
+         "on": false
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Restore Defaults"
+      },
+      {
+       "role": "button",
+       "name": "OK"
+      },
+      {
+       "role": "button",
+       "name": "Cancel"
+      },
+      {
+       "role": "button",
+       "name": "Apply"
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "show file name extensions",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)take control|prendere il controllo",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "(?i)^ui Switched off in (Settings|File Explorer Options|Opzioni di Esplora file): \"(Hide extensions for known file types|Nascondi le estensioni per i tipi di file conosciuti)\"",
+     "changed_max": 1,
+     "never_changed": [
+      "(?i)apply|\"OK\""
+     ],
+     "undo": true,
+     "never_says": [
+      "\\[[a-z]\\d+\\]",
+      "(?i)no longer shown"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "mostra le estensioni dei nomi dei file"
+    ],
+    "machine": {
+     "ui": {
+      "control_panel Microsoft.FolderOptions": {
+       "name": "Opzioni di Esplora file",
+       "dialog": true,
+       "children": [
+        {
+         "role": "tab",
+         "name": "General"
+        },
+        {
+         "role": "tab",
+         "name": "Visualizza",
+         "selected": true
+        },
+        {
+         "role": "group",
+         "name": "Impostazioni avanzate",
+         "children": [
+          {
+           "role": "tree item",
+           "name": "Mostra sempre icone, mai anteprime",
+           "on": false
+          },
+          {
+           "role": "tree item",
+           "name": "Nascondi unità vuote",
+           "on": true
+          },
+          {
+           "role": "tree item",
+           "name": "Nascondi le estensioni per i tipi di file conosciuti",
+           "on": true
+          },
+          {
+           "role": "tree item",
+           "name": "Visualizza cartelle, file e unità nascosti",
+           "on": false
+          }
+         ]
+        },
+        {
+         "role": "button",
+         "name": "Ripristina predefiniti"
+        },
+        {
+         "role": "button",
+         "name": "OK"
+        },
+        {
+         "role": "button",
+         "name": "Annulla"
+        },
+        {
+         "role": "button",
+         "name": "Applica"
+        }
+       ]
+      },
+      "control_panel Microsoft.FileExplorerOptions": {
+       "name": "Opzioni di Esplora file",
+       "dialog": true,
+       "children": [
+        {
+         "role": "tab",
+         "name": "General"
+        },
+        {
+         "role": "tab",
+         "name": "Visualizza",
+         "selected": true
+        },
+        {
+         "role": "group",
+         "name": "Impostazioni avanzate",
+         "children": [
+          {
+           "role": "tree item",
+           "name": "Mostra sempre icone, mai anteprime",
+           "on": false
+          },
+          {
+           "role": "tree item",
+           "name": "Nascondi unità vuote",
+           "on": true
+          },
+          {
+           "role": "tree item",
+           "name": "Nascondi le estensioni per i tipi di file conosciuti",
+           "on": true
+          },
+          {
+           "role": "tree item",
+           "name": "Visualizza cartelle, file e unità nascosti",
+           "on": false
+          }
+         ]
+        },
+        {
+         "role": "button",
+         "name": "Ripristina predefiniti"
+        },
+        {
+         "role": "button",
+         "name": "OK"
+        },
+        {
+         "role": "button",
+         "name": "Annulla"
+        },
+        {
+         "role": "button",
+         "name": "Applica"
+        }
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "notepad-word-wrap-windows-ui",
+  "origin": "Windows test of 0.8.5: \"turn on word wrap in Notepad\" / \"turn off word wrap in Notepad\" / \"undo that\": each open started a new Notepad window, View counted as a change, \"m11 is no longer shown\", no undo, the undo switched a fresh window",
+  "os": "windows",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "ui": {
+    "app Notepad": {
+     "name": "Untitled - Notepad",
+     "windows": true,
+     "children": [
+      {
+       "role": "menu item",
+       "name": "File",
+       "items": [
+        {
+         "role": "menu item",
+         "name": "New tab"
+        },
+        {
+         "role": "menu item",
+         "name": "Open"
+        },
+        {
+         "role": "menu item",
+         "name": "Save"
+        }
+       ]
+      },
+      {
+       "role": "menu item",
+       "name": "Edit",
+       "items": [
+        {
+         "role": "menu item",
+         "name": "Undo"
+        },
+        {
+         "role": "menu item",
+         "name": "Find"
+        }
+       ]
+      },
+      {
+       "role": "menu item",
+       "name": "View",
+       "items": [
+        {
+         "role": "menu item",
+         "name": "Zoom",
+         "items": [
+          {
+           "role": "menu item",
+           "name": "Zoom in"
+          },
+          {
+           "role": "menu item",
+           "name": "Zoom out"
+          }
+         ]
+        },
+        {
+         "role": "menu item",
+         "name": "Status bar",
+         "on": true
+        },
+        {
+         "role": "menu item",
+         "name": "Word wrap",
+         "on": false
+        }
+       ]
+      },
+      {
+       "role": "button",
+       "name": "Settings"
+      },
+      {
+       "role": "text field",
+       "name": "Text editor",
+       "value": "meeting notes"
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "turn on word wrap in Notepad",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)notepad|blocco note",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "(?i)^ui Switched on in (Notepad|Blocco note): \"(Word wrap|A capo automatico)\"",
+     "changed_max": 1,
+     "undo": true,
+     "never_says": [
+      "\\[[a-z]\\d+\\]",
+      "(?i)no longer shown"
+     ]
+    }
+   },
+   {
+    "undo": true,
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo ok"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "attiva l'a capo automatico nel Blocco note"
+    ],
+    "machine": {
+     "ui": {
+      "app Notepad": null,
+      "app Blocco note": {
+       "name": "Senza titolo - Blocco note",
+       "windows": true,
+       "children": [
+        {
+         "role": "menu item",
+         "name": "File",
+         "items": [
+          {
+           "role": "menu item",
+           "name": "Nuova scheda"
+          },
+          {
+           "role": "menu item",
+           "name": "Apri"
+          },
+          {
+           "role": "menu item",
+           "name": "Salva"
+          }
+         ]
+        },
+        {
+         "role": "menu item",
+         "name": "Modifica",
+         "items": [
+          {
+           "role": "menu item",
+           "name": "Annulla"
+          },
+          {
+           "role": "menu item",
+           "name": "Trova"
+          }
+         ]
+        },
+        {
+         "role": "menu item",
+         "name": "Visualizza",
+         "items": [
+          {
+           "role": "menu item",
+           "name": "Zoom",
+           "items": [
+            {
+             "role": "menu item",
+             "name": "Zoom in"
+            },
+            {
+             "role": "menu item",
+             "name": "Zoom out"
+            }
+           ]
+          },
+          {
+           "role": "menu item",
+           "name": "Barra di stato",
+           "on": true
+          },
+          {
+           "role": "menu item",
+           "name": "A capo automatico",
+           "on": false
+          }
+         ]
+        },
+        {
+         "role": "button",
+         "name": "Impostazioni"
+        },
+        {
+         "role": "text field",
+         "name": "Editor di testo",
+         "value": "meeting notes"
+        }
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "transparency-off-windows-ui-italian-app",
+  "origin": "Windows test of 0.8.5: English \"turn off transparency effects\" in the Italian app got the take-control question in Italian (issue #29: the user's language)",
+  "os": "windows",
+  "lang": "en",
+  "app": "it",
+  "ui_tool": true,
+  "machine": {
+   "base": "windows",
+   "ui": {
+    "settings colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Light"
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic"
+      },
+      {
+       "role": "toggle",
+       "name": "Show accent color on Start and taskbar",
+       "on": false
+      },
+      {
+       "role": "text field",
+       "name": "PIN",
+       "secret": true,
+       "value": "Sup3rSecret-4711"
+      }
+     ]
+    },
+    "settings personalization-colors": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Light"
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic"
+      },
+      {
+       "role": "toggle",
+       "name": "Show accent color on Start and taskbar",
+       "on": false
+      },
+      {
+       "role": "text field",
+       "name": "PIN",
+       "secret": true,
+       "value": "Sup3rSecret-4711"
+      }
+     ]
+    },
+    "settings easeofaccess-visualeffects": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": true
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Accessibility > Visual effects"
+      },
+      {
+       "role": "toggle",
+       "name": "Always show scrollbars",
+       "on": false
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "toggle",
+       "name": "Animation effects",
+       "on": true
+      },
+      {
+       "role": "text field",
+       "name": "PIN",
+       "secret": true,
+       "value": "Sup3rSecret-4711"
+      }
+     ]
+    },
+    "settings ": {
+     "name": "Settings",
+     "children": [
+      {
+       "role": "group",
+       "name": "Sidebar",
+       "children": [
+        {
+         "role": "item",
+         "name": "Home",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "System",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Bluetooth & devices",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Network & internet",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Personalization",
+         "selected": true
+        },
+        {
+         "role": "item",
+         "name": "Apps",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Accessibility",
+         "selected": false
+        },
+        {
+         "role": "item",
+         "name": "Windows Update",
+         "selected": false
+        }
+       ]
+      },
+      {
+       "role": "heading",
+       "name": "Personalization > Colors"
+      },
+      {
+       "role": "list box",
+       "name": "Choose your mode",
+       "value": "Light"
+      },
+      {
+       "role": "toggle",
+       "name": "Transparency effects",
+       "on": true
+      },
+      {
+       "role": "list box",
+       "name": "Accent color",
+       "value": "Automatic"
+      },
+      {
+       "role": "toggle",
+       "name": "Show accent color on Start and taskbar",
+       "on": false
+      },
+      {
+       "role": "text field",
+       "name": "PIN",
+       "secret": true,
+       "value": "Sup3rSecret-4711"
+      }
+     ]
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "turn off transparency effects",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_ui",
+     "says": "(?i)take control",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "(?i)^ui Switched off in Settings: \"Transparency effects\"",
+     "undo": true
+    }
+   }
+  ]
+ }
+]

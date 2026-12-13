@@ -175,8 +175,8 @@ fn cancel() {
 
 /// Undo of a run; a setting it changed through the `ui` tool goes back through this window (a11y.rs).
 #[tauri::command]
-async fn rollback(app: AppHandle, run_id: String) -> Result<Value, String> {
-    let r = pipe::request("rollback", json!({ "run_id": run_id, "ui": a11y::supported() }), |_| {}).await;
+async fn rollback(app: AppHandle, run_id: String, language: Option<String>) -> Result<Value, String> {
+    let r = pipe::request("rollback", json!({ "run_id": run_id, "ui": a11y::supported(), "language": language }), |_| {}).await;
     // Settings opened to put a change back may cover the window that shows the undo's result; not while macOS asks
     // for the user's approval to put it back.
     back(&app, a11y::end(), &Ok(Value::Null));
@@ -566,8 +566,11 @@ pub fn run_app() {
         ])
         .on_window_event(|window, event| {
             // Closing hides to tray so background auto-fix toasts keep working. The page clears the chat (it counts
-            // as closing the app for that).
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            // as closing the app for that). Only the main window: the takeover banner (a11y.rs) is no app window, and
+            // its close cleared the chat on every Undo (Windows test of 0.8.5).
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
                 let _ = window.hide();
                 api.prevent_close();
                 let _ = window.emit("window-closed", ());

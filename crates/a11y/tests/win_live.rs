@@ -231,3 +231,108 @@ fn takeover_by_mouse_and_esc() {
     assert_eq!(r["error"], "user_took_control");
     alive.store(false, Ordering::SeqCst);
 }
+
+/// Read only: Settings > Personalization > Colors as the model gets it (the Windows re-run: "switch apps
+/// to light mode" made no act at all).
+#[test]
+#[ignore]
+fn colors_outline() {
+    let mut d = driver();
+    let o = timed(&mut d, json!({"op": "open", "app": "settings", "page": "colors"}));
+    eprintln!("{}", o["outline"].as_str().unwrap_or(&o.to_string()));
+}
+
+/// HKCU's colour mode: (AppsUseLightTheme, SystemUsesLightTheme), 1 = light.
+fn theme() -> (u32, u32) {
+    let q = |v: &str| {
+        let out = std::process::Command::new("reg").args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", v]).output().ok()?;
+        let s = String::from_utf8_lossy(&out.stdout).to_string();
+        s.split_whitespace().last().and_then(|x| u32::from_str_radix(x.trim_start_matches("0x"), 16).ok())
+    };
+    (q("AppsUseLightTheme").unwrap_or(1), q("SystemUsesLightTheme").unwrap_or(1))
+}
+
+fn set_theme((apps, system): (u32, u32)) {
+    for (v, x) in [("AppsUseLightTheme", apps), ("SystemUsesLightTheme", system)] {
+        let _ = std::process::Command::new("reg").args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", v, "/t", "REG_DWORD", "/d", &x.to_string(), "/f"]).status();
+    }
+}
+
+/// The apps-only light mode as the rule does it (Windows re-run): Choose your mode set to Custom, then the
+/// app mode list to Light, the registry read back (apps light, Windows as it was), then both put back by their undo
+/// records through a fresh driver, newest first. A guard writes the registry values back on any failure.
+#[test]
+#[ignore]
+fn apps_light_and_undo() {
+    let before = theme();
+    eprintln!("before apps_light={} windows_light={}", before.0, before.1);
+    struct Back((u32, u32));
+    impl Drop for Back {
+        fn drop(&mut self) {
+            if theme() != self.0 {
+                eprintln!("guard: registry put back");
+                set_theme(self.0);
+            }
+        }
+    }
+    let _g = Back(before);
+    let mut d = driver();
+    let o = timed(&mut d, json!({"op": "open", "app": "settings", "page": "colors"}));
+    let text = o["outline"].as_str().unwrap_or("").to_string();
+    let lists = |t: &str| t.lines().filter_map(outline::parse).filter(|l| l.word == "list box").collect::<Vec<_>>();
+    let mode = lists(&text).into_iter().next().expect("a list box");
+    eprintln!("mode list {:?} = {:?}", mode.label, mode.value);
+    let a = timed(&mut d, json!({"op": "act", "ref": mode.r, "action": "select", "value": "Custom"}));
+    eprintln!("custom: {a}");
+    let full = d.handle(&json!({"op": "read", "full": true}));
+    let all = lists(full["outline"].as_str().unwrap_or(""));
+    eprintln!("lists now: {:?}", all.iter().map(|l| (l.r.clone(), l.label.clone(), l.value.clone())).collect::<Vec<_>>());
+    let app = all.iter().find(|l| regex::Regex::new(r"(?i)app").unwrap().is_match(&l.label)).expect("the app mode list");
+    let b = timed(&mut d, json!({"op": "act", "ref": app.r, "action": "select", "value": "Light"}));
+    eprintln!("app light: {b}");
+    std::thread::sleep(Duration::from_secs(2));
+    let mid = theme();
+    eprintln!("after apps_light={} windows_light={}", mid.0, mid.1);
+    shot("10-apps-light");
+    let mut u = driver();
+    for r in [&b["undo"], &a["undo"]] {
+        let back = timed(&mut u, json!({"op": "undo", "restore": r}));
+        eprintln!("undo: {back}");
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    let end = theme();
+    eprintln!("end apps_light={} windows_light={}", end.0, end.1);
+    assert_eq!((mid.0, mid.1), (1, before.1), "apps light, Windows as it was");
+    assert_eq!(end, before, "undone");
+}
+
+/// The titles of Notepad's windows open now.
+fn notepads() -> Vec<String> {
+    let ps = "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $A=[Windows.Automation.AutomationElement]; $c=New-Object Windows.Automation.PropertyCondition($A::ClassNameProperty,'Notepad'); $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$c) | ForEach-Object { $_.Current.Name }";
+    let out = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", ps]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+}
+
+/// The Windows re-run: Notepad not running restores its last window, titled after a file; the first open
+/// found no window and the second started another one. Now the open reads the restored window, and opening it again
+/// starts none. Only when Notepad isn't running (a running one may hold unsaved work); its windows are closed after.
+#[test]
+#[ignore]
+fn notepad_first_launch_reads_the_restored_window() {
+    if !notepads().is_empty() {
+        eprintln!("Notepad is running: skipped");
+        return;
+    }
+    let mut d = driver();
+    let o = timed(&mut d, json!({"op": "open", "app": "app", "page": "Notepad"}));
+    let first = notepads();
+    let again = timed(&mut d, json!({"op": "open", "app": "app", "page": "Notepad"}));
+    let second = notepads();
+    eprintln!("open: ok {} {}; windows {:?}; again: ok {}; windows {:?}", o["ok"], o["error"], first, again["ok"], second);
+    shot("20-notepad");
+    let close = "Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $A=[Windows.Automation.AutomationElement]; $c=New-Object Windows.Automation.PropertyCondition($A::ClassNameProperty,'Notepad'); $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$c) | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close() }";
+    let _ = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", close]).status();
+    assert_eq!(o["ok"], true, "{o}");
+    assert_eq!(again["ok"], true, "{again}");
+    assert_eq!(first.len(), second.len(), "no second window");
+}

@@ -63,6 +63,13 @@ pub struct Driver<P: Platform + ?Sized> {
     /// Switches (word, label) whose sheet closed on its OK with no authorization prompt: macOS saved them, and
     /// `read_back` reads them without opening their sheet again (owner's Mac, the takeover fix build: Details opened a second time).
     saved: Vec<(String, String)>,
+    /// The list box opened last on a page that doesn't ask first (its ref, label and choice then): a choice picked
+    /// next is checked against it (`chosen`).
+    combo: Option<(String, String, Option<String>)>,
+    /// The menus open now (labels, outermost first): a switch in one is undone by opening them again.
+    menus: Vec<String>,
+    /// A classic dialog (Control Panel) had a change applied: `finish` closes it with its OK.
+    applied: Option<App>,
     /// Set when the user takes back control (mouse moved, Esc): every later request is refused.
     pub stop: Arc<AtomicBool>,
     /// Between two looks while waiting for a window or for it to settle.
@@ -74,6 +81,17 @@ pub struct Driver<P: Platform + ?Sized> {
 /// The button that confirms a sheet (`Driver::commit`), in the languages Autoheal has texts for.
 static COMMIT: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(ok|done|fine|fatto|fertig|готово)$").expect("valid"));
+
+/// A classic dialog's Apply (Windows property sheets save a change only with it or OK).
+static APPLY: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(apply|applica|übernehmen|применить)$").expect("valid"));
+
+/// The buttons that apply, cancel or close a dialog: pressing one is no change of its own (the change is the switch or
+/// choice before it; the Windows test of 0.8.5 listed "Apply" as a change with no undo). An OK is one only after a
+/// change applied in that dialog (`applied`): alone it may commit something (a sheet's OK).
+static DIALOG: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^(apply|applica|übernehmen|применить|cancel|annulla|abbrechen|отмена|отменить|close|chiudi|schließen|закрыть)$").expect("valid")
+});
 
 /// Containers whose items are choices (a list box's or a menu's): picking one is a change.
 static POPUP: std::sync::LazyLock<regex::Regex> =
@@ -118,8 +136,40 @@ pub fn undo_check(u: &Value) -> Value {
     json!({"restore": u, "now": now})
 }
 
+/// The menus an undo opens to reach its switch (`menu`), outermost first.
+fn menu_chain(u: &Value) -> Option<Vec<String>> {
+    let m: Vec<String> = u["menu"].as_array()?.iter().filter_map(Value::as_str).map(String::from).collect();
+    (!m.is_empty()).then_some(m)
+}
+
+/// Buttons that only lead to another page of the app (Windows 11's Notepad's Settings, where Word wrap now is: the Windows
+/// re-run listed it as a change with no undo): moving between pages, no change.
+static NAV: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^(settings|options|preferences|back|more|more options|menu|open navigation|impostazioni|opzioni|preferenze|indietro|altro|altre opzioni|einstellungen|optionen|zurück|mehr|weitere optionen|настройки|параметры|назад|ещё|еще|другие параметры)$").expect("valid")
+});
+
+/// A dialog's OK.
+static OK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^ok$").expect("valid"));
+
+/// The first button of `o` whose label matches `re` and that is not disabled.
+fn enabled_button(o: &Outline, re: &regex::Regex) -> Option<Line> {
+    o.text.lines().filter(|l| !l.trim_end().ends_with("(disabled)")).filter_map(outline::parse).find(|l| l.word == "button" && re.is_match(&l.label))
+}
+
+/// The window a change was made in is closed: nothing to put back or read there.
+fn window_gone(t: &Target) -> Fail {
+    Fail::new("window_gone", format!("The {} window the change was made in is closed, so that change went with it.", t.label()))
+}
+
 fn fail(f: Fail) -> Value {
     json!({"ok": false, "error": f.code, "message": f.message})
+}
+
+/// The choice selected among the items under `n` (an open list box that shows no value of its own).
+fn chosen_under(n: &Node) -> Option<String> {
+    let mut sel = vec![];
+    n.children.iter().for_each(|c| selected(c, &mut sel));
+    sel.into_iter().next()
 }
 
 /// The names of what is selected in the tree (the page shown: a sidebar row, a tab).
@@ -147,6 +197,9 @@ impl<P: Platform + ?Sized> Driver<P> {
             commit: None,
             committing: None,
             saved: vec![],
+            combo: None,
+            menus: vec![],
+            applied: None,
             stop: Arc::new(AtomicBool::new(false)),
             poll: Duration::from_millis(200),
             open_timeout: Duration::from_secs(10),
@@ -188,6 +241,8 @@ impl<P: Platform + ?Sized> Driver<P> {
             "grant" => self.grant(req["device"].as_str().unwrap_or(""), req["app"].as_str().unwrap_or("")),
             // The user's yes to "Bluetooth is switched off. Switch it on?" (a Mac): never from the model.
             "bluetooth_on" => self.bluetooth_on(),
+            // The run is over (the GUI's `end`): a classic dialog changed and applied is closed with its OK.
+            "finish" => Ok(self.finish()),
             op => Err(Fail::new(
                 "bad_request",
                 format!("Unknown op \"{op}\": open, read or act."),
@@ -319,8 +374,10 @@ impl<P: Platform + ?Sized> Driver<P> {
         let app = self
             .app
             .ok_or_else(|| Fail::new("not_open", "Open an app first (op open)."))?;
-        let act = Act::parse(action)
-            .ok_or_else(|| Fail::new("bad_request", format!("Unknown action \"{action}\".")))?;
+        let named = match action {
+            "" => None,
+            a => Some(Act::parse(a).ok_or_else(|| Fail::new("bad_request", format!("Unknown action \"{a}\".")))?),
+        };
         let shown = self
             .last
             .as_ref()
@@ -332,6 +389,21 @@ impl<P: Platform + ?Sized> Driver<P> {
                     format!("{r} is not in the last outline: read again."),
                 )
             })?;
+        // An act without its action (gate: GLM sent {"ref": "m6", "value": "Word wrap"} sixteen times): the one its
+        // role takes, never guessed from the ref's letter (a ref stays with its element's key: macOS's Low Data Mode
+        // switch was x1, and "select" on it looped 10 times).
+        let act = named.unwrap_or_else(|| {
+            let by_role = match shown.role {
+                Role::Toggle => Act::Toggle,
+                Role::ComboBox | Role::ListItem | Role::Radio | Role::Tab | Role::TreeItem => Act::Select,
+                _ => Act::Invoke,
+            };
+            match shown.acts.as_slice() {
+                [only] if !shown.acts.contains(&by_role) => *only,
+                _ => by_role,
+            }
+        });
+        let action = act.name();
         let other = self.other();
         // The button that opened the sheet still open (macOS keeps the window under a sheet in its tree: Wi-Fi's
         // Details… next to the sheet's OK): never pressed again, the sheet is read where it is.
@@ -352,6 +424,11 @@ impl<P: Platform + ?Sized> Driver<P> {
                 "secret_field",
                 "That is a password field: Autoheal never types or reads passwords. The user does it.",
             ));
+        }
+        // A choice named on a list box (the Windows test of 0.8.5: select on the closed "Choose your mode" failed, a
+        // step lost): opened and picked in one act.
+        if shown.role == Role::ComboBox && (act == Act::Select || (act == Act::SetValue && !shown.acts.contains(&Act::SetValue))) {
+            return self.pick(r, value, confirmed);
         }
         if !shown.acts.contains(&act) {
             let can: Vec<&str> = shown.acts.iter().map(|a| a.name()).collect();
@@ -435,13 +512,13 @@ impl<P: Platform + ?Sized> Driver<P> {
         if folded {
             (change, undo) = ("none", Value::Null);
         }
-        if let (Some(t), Some(u)) = (&self.target, undo.as_object_mut()) {
-            u.insert("app".into(), json!(t.app.name()));
-            u.insert("page".into(), json!(t.page));
-            if t.confirms() || t.app == App::Other || !self.path.is_empty() {
-                u.insert("path".into(), json!(self.path));
-            }
-        }
+        // A choice in a list box on a page that doesn't ask first (Windows Settings' "Choose your mode", the taskbar's
+        // alignment): the list box is read again after the act, and its choice before is the undo (`chosen`).
+        let in_combo = (!self.confirms() && combo.is_none() && matches!(act, Act::Select | Act::Invoke) && matches!(shown.role, Role::ListItem | Role::MenuItem | Role::Radio))
+            .then(|| self.combo_of(&key))
+            .flatten();
+        let menu = self.menu_of(&key, &shown);
+        let path = self.path.clone();
         // A prompt that came up since the last look (macOS's authorization sheet over the window): nothing is pressed
         // under it.
         match self.p.snapshot(app) {
@@ -453,7 +530,15 @@ impl<P: Platform + ?Sized> Driver<P> {
         if !app.browser() && confirmed && choice.as_ref().is_some_and(|c| c["kind"] == "click") {
             self.deleting = true;
         }
-        let (mut tree, mut o) = self.look(app, self.settle_timeout)?;
+        let (mut tree, mut o) = match self.look(app, self.settle_timeout) {
+            // A dialog's OK, Cancel or Close closed its window: done, nothing more to read.
+            Err(f) if f.code == "no_window" && shown.role == Role::Button && outline::parse(&shown.line).is_some_and(|l| DIALOG.is_match(&l.label) || OK.is_match(&l.label)) => {
+                (self.last, self.tree, self.applied, self.combo) = (None, None, None, None);
+                self.menus.clear();
+                return Ok(json!({"ok": true, "change": change, "changes": "the window closed", "now": shown.line, "undo": Value::Null, "message": "The window closed."}));
+            }
+            r => r?,
+        };
         // A switch can show its new state only a moment after the press (macOS 26's Wi-Fi Details read the old one for
         // two looks: the owner's Mac 0.8.4 pressed Low Data Mode again and reported the reverse): read until it shows
         // the other state, else say so, never the old state as the result.
@@ -472,6 +557,35 @@ impl<P: Platform + ?Sized> Driver<P> {
             }
         }
         Self::allowed(self.target.as_ref(), &tree)?;
+        let mut at_combo = combo.clone();
+        if let Some((cr, cl, before)) = in_combo
+            && let Some(after) = o.shown.get(&cr).and_then(|s| outline::parse(&s.line))
+            && after.value.is_some()
+        {
+            (change, undo) = match before {
+                _ if after.value == before => ("none", Value::Null),
+                Some(b) => ("reversible", json!({"kind": "choose", "word": "list box", "label": cl, "value": b})),
+                None => ("irreversible", Value::Null),
+            };
+            at_combo = Some(cr);
+        }
+        if let (Some(t), Some(u)) = (&self.target, undo.as_object_mut()) {
+            u.insert("app".into(), json!(t.app.name()));
+            u.insert("page".into(), json!(t.page));
+            if t.confirms() || t.app == App::Other || !path.is_empty() {
+                u.insert("path".into(), json!(path));
+            }
+            // A switch in a menu (Notepad's View > Word wrap): its undo opens the menu again.
+            if u.get("kind").is_some_and(|k| k == "toggle") && shown.role == Role::MenuItem && !menu.is_empty() {
+                u.insert("menu".into(), json!(menu));
+            }
+            // Another app keeps such a setting per window (Notepad): its undo goes to that very window.
+            if t.app == App::Other
+                && let Some(w) = self.p.window()
+            {
+                u.insert("window".into(), json!(w));
+            }
+        }
         // The sheet closed on its OK and no prompt came up (`look` fails with one): macOS saved the switch.
         if let Some(c) = committing.filter(|_| !o.text.lines().filter_map(outline::parse).any(|l| l.word == "button" && COMMIT.is_match(&l.label))) {
             self.saved.push(c);
@@ -481,14 +595,60 @@ impl<P: Platform + ?Sized> Driver<P> {
             .as_ref()
             .map(|p| p.text.clone())
             .unwrap_or_default();
-        let at = combo.as_deref().unwrap_or(r);
-        let now = o
-            .shown
-            .get(at)
-            .map(|s| s.line.clone())
-            // A button that led to another page (Update All, Save): the button pressed, it has no state to show.
-            .unwrap_or_else(|| if shown.role == Role::Button && combo.is_none() { shown.line.clone() } else { format!("{at} is no longer shown") });
+        let at = at_combo.as_deref().unwrap_or(r);
+        let gone_line = || outline::parse(&shown.line).map_or_else(|| "it is no longer shown".to_string(), |l| format!("{} \"{}\" is no longer shown", l.word, l.label));
         let changes = outline::diff(&prev, &o.text);
+        let now = match o.shown.get(at) {
+            Some(s) => s.line.clone(),
+            // A button that led to another page (Update All, Save), or a step to another page (a sidebar item): what
+            // was pressed, it has no state to show.
+            None if (shown.role == Role::Button || change == "none") && at_combo.is_none() => shown.line.clone(),
+            // A switch in a menu that closed on the press: the menu opened again to read it, then closed.
+            None if undo.get("menu").is_some() => match outline::parse(&shown.line) {
+                Some(l) => {
+                    (self.last, self.tree) = (Some(o.clone()), Some(tree.clone()));
+                    self.menu_line(app, &menu, &l.word, &l.label)?.unwrap_or_else(gone_line)
+                }
+                None => gone_line(),
+            },
+            None => gone_line(),
+        };
+        // A button whose press shows no difference at all did nothing to report (Notepad's Settings in the gate: a
+        // look around, listed as a change with no undo).
+        if change == "irreversible" && shown.role == Role::Button && changes == "no change" && !confirmed
+            && outline::parse(&shown.line).is_some_and(|l| !allow::sensitive(&l.label) && !allow::commits(&l.label))
+        {
+            (change, undo) = ("none", Value::Null);
+        }
+        // The menus open now: opened by this act, or closed by it.
+        if shown.role == Role::MenuItem && (act == Act::Expand || (act == Act::Invoke && shown.acts.contains(&Act::Expand))) {
+            let l = outline::parse(&shown.line).map(|l| l.label).unwrap_or_default();
+            self.menus = self.menu_of(&key, &shown).into_iter().chain([l]).collect();
+        } else if act != Act::Scroll && act != Act::Focus {
+            self.menus.clear();
+        }
+        if shown.role == Role::ComboBox && matches!(act, Act::Expand | Act::Invoke) && !self.confirms() {
+            let l = outline::parse(&shown.line);
+            let in_tree = || ancestors(&tree, &key).and_then(|mut v| v.pop()).and_then(chosen_under);
+            self.combo = l.map(|l| (r.to_string(), l.label, l.value.or_else(in_tree)));
+        } else if !matches!(act, Act::Scroll | Act::Focus) {
+            self.combo = None;
+        }
+        // A classic dialog (Control Panel: Folder Options) keeps a change only once applied: Apply right away, as part
+        // of the change, and its OK when the run ends (`finish`). The Windows test of 0.8.5 left it open with Apply
+        // pressed, and the next open of it found no window.
+        if change == "reversible" && self.target.as_ref().is_some_and(|t| t.app == App::WinControlPanel) {
+            if let Some(b) = enabled_button(&o, &APPLY)
+                && let Some(k) = self.refs.key(&b.r).map(String::from)
+            {
+                self.p.act(&k, Act::Invoke, None)?;
+                (tree, o) = self.look(app, self.settle_timeout)?;
+                undo["apply"] = json!(b.label);
+            }
+            if undo["apply"].is_string() || enabled_button(&o, &OK).is_some() {
+                self.applied = Some(app);
+            }
+        }
         // A step between pages is kept for undo (a switch or a choice is not a step): in Settings only one that changes
         // nothing (a sidebar item, "Details…"). Opening a list box or a menu is no step: the undo opens it itself.
         if (self.confirms() || other || change == "none")
@@ -497,12 +657,14 @@ impl<P: Platform + ?Sized> Driver<P> {
             && matches!(act, Act::Invoke | Act::Select)
             && !matches!(shown.role, Role::ComboBox | Role::MenuItem)
             && self.path.len() < 12
-            && let Some(l) = outline::parse(&shown.line).filter(|l| l.label != "[account]")
+            && let Some(l) = outline::parse(&shown.line).filter(|l| l.label != "[account]" && !(l.word == "button" && (DIALOG.is_match(&l.label) || OK.is_match(&l.label))))
         {
+            // A dialog's Apply, Cancel or OK leads nowhere: never a step (gate: Apply pressed first became the undo's
+            // way to the check box, and its read-back pressed Cancel).
             self.path.push(json!({"word": l.word, "label": l.label, "action": act.name()}));
         }
         // A switch changed in a sheet opened on the way (Wi-Fi's network Details): the sheet's OK or Done confirms it.
-        if change == "reversible" && !self.confirms() && !self.path.is_empty()
+        if change == "reversible" && !self.confirms() && !self.path.is_empty() && self.target.as_ref().is_none_or(|t| t.app != App::WinControlPanel)
             && let Some(c) = o.text.lines().filter_map(outline::parse).find(|l| l.word == "button" && COMMIT.is_match(&l.label))
         {
             undo["commit"] = json!(c.label);
@@ -521,8 +683,130 @@ impl<P: Platform + ?Sized> Driver<P> {
             out["app"] = json!(app.label());
         } else if let Some(t) = self.target.as_ref().filter(|_| other) {
             out["app"] = json!(t.label());
+        } else if self.target.as_ref().is_some_and(|t| t.app == App::WinControlPanel)
+            && let Some(title) = self.tree.as_ref().map(|t| t.name.trim().to_string()).filter(|n| !n.is_empty())
+        {
+            // A Control Panel window's own name ("File Explorer Options"), for its report line: not "Settings".
+            out["title"] = json!(title);
         }
         Ok(out)
+    }
+
+    /// The list box `key` sits in (the last tree), else the one opened last (`combo`): its ref, label and choice now.
+    fn combo_of(&self, key: &str) -> Option<(String, String, Option<String>)> {
+        let ups = self.tree.as_ref().and_then(|t| ancestors(t, key)).unwrap_or_default();
+        let found = ups.iter().rev().skip(1).find(|n| n.role == Role::ComboBox).and_then(|cb| {
+            let cr = self.refs.of_key(&cb.key)?;
+            let l = self.last.as_ref()?.shown.get(cr).and_then(|s| outline::parse(&s.line))?;
+            Some((cr.to_string(), l.label, l.value.or_else(|| chosen_under(cb))))
+        });
+        found.or_else(|| self.combo.clone())
+    }
+
+    /// The menus `key` is in (labels of its menu item ancestors, outermost first), else those open now (`menus`).
+    fn menu_of(&self, key: &str, shown: &Shown) -> Vec<String> {
+        if shown.role != Role::MenuItem {
+            return vec![];
+        }
+        let ups = self.tree.as_ref().and_then(|t| ancestors(t, key)).unwrap_or_default();
+        let named: Vec<String> = ups.iter().rev().skip(1).rev().filter(|n| n.role == Role::MenuItem && !n.name.trim().is_empty()).map(|n| n.name.trim().to_string()).collect();
+        if named.is_empty() { self.menus.clone() } else { named }
+    }
+
+    /// Opens the menus `chain` (labels, outermost first) of the window read last, each expanded (or pressed).
+    fn open_menus(&mut self, app: App, chain: &[String]) -> Result<(), Fail> {
+        for m in chain {
+            let item = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| l.word == "menu item" && &l.label == m));
+            let item = item.ok_or_else(|| Fail::new("not_found", format!("The menu \"{m}\" is not there any more.")))?;
+            let shown = self.last.as_ref().and_then(|o| o.shown.get(&item.r)).cloned().ok_or_else(|| Fail::new("stale_ref", "The menu is gone."))?;
+            if !shown.line.contains(" expanded") {
+                let key = self.refs.key(&item.r).ok_or_else(|| Fail::new("stale_ref", "The menu is gone."))?.to_string();
+                self.p.act(&key, if shown.acts.contains(&Act::Expand) { Act::Expand } else { Act::Invoke }, None)?;
+            }
+            let (tree, o) = self.look(app, self.settle_timeout)?;
+            (self.last, self.tree) = (Some(o), Some(tree));
+        }
+        self.menus = chain.to_vec();
+        Ok(())
+    }
+
+    /// Closes the menus `chain` again, innermost first, where they can be (best effort: a menu left open closes with
+    /// the next click).
+    fn close_menus(&mut self, app: App, chain: &[String]) {
+        for m in chain.iter().rev() {
+            let item = self.last.as_ref().and_then(|o| o.text.lines().find(|l| l.contains(" expanded") && outline::parse(l).is_some_and(|p| p.word == "menu item" && &p.label == m)).and_then(outline::parse));
+            let key = item.as_ref().and_then(|i| self.refs.key(&i.r)).map(String::from);
+            let can = item.as_ref().and_then(|i| self.last.as_ref()?.shown.get(&i.r)).is_some_and(|s| s.acts.contains(&Act::Collapse));
+            if let Some(k) = key.filter(|_| can) {
+                let _ = self.p.act(&k, Act::Collapse, None);
+                if let Ok((tree, o)) = self.look(app, self.settle_timeout) {
+                    (self.last, self.tree) = (Some(o), Some(tree));
+                }
+            }
+        }
+        self.menus.clear();
+    }
+
+    /// The line of the element (`word`, `label`) in the menus `chain`: opened, read, closed again.
+    fn menu_line(&mut self, app: App, chain: &[String], word: &str, label: &str) -> Result<Option<String>, Fail> {
+        self.open_menus(app, chain)?;
+        let line = self.last.as_ref().and_then(|o| {
+            let l = o.text.lines().filter_map(outline::parse).find(|l| l.word == word && l.label == label)?;
+            o.shown.get(&l.r).map(|s| s.line.clone())
+        });
+        self.close_menus(app, chain);
+        Ok(line)
+    }
+
+    /// A choice by its name on the list box `r` (`value`), as the user picks it: the list box opened, the choice
+    /// selected (an act of its own, so it is checked and recorded as a choice). Without a value the list box is only
+    /// opened, and the model picks from what it shows.
+    fn pick(&mut self, r: &str, value: Option<&str>, confirmed: bool) -> Result<Value, Fail> {
+        let acts = self.last.as_ref().and_then(|o| o.shown.get(r)).map(|s| s.acts.clone()).unwrap_or_default();
+        let open = if acts.contains(&Act::Expand) {
+            "expand"
+        } else if acts.contains(&Act::Invoke) {
+            "invoke"
+        } else {
+            return Err(Fail::new("unsupported_action", format!("{r} can't be opened; set_value its choice instead.")));
+        };
+        let opened = self.act(r, open, None, confirmed)?;
+        let Some(want) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+            return Ok(json!({"ok": true, "change": "none", "changes": opened["changes"], "now": opened["now"], "message": format!("{r} is open: select the choice you want from it, or select {r} again with value set to that choice's name.")}));
+        };
+        let items: Vec<Line> = self.last.as_ref().map(|o| o.text.lines().filter_map(outline::parse).filter(|l| ["item", "menu item", "radio"].contains(&l.word.as_str())).collect()).unwrap_or_default();
+        let Some(item) = self.choice_of(r, |l| outline::fold(l) == outline::fold(want)) else {
+            let names: Vec<String> = items.iter().map(|l| format!("\"{}\"", l.label)).collect();
+            return Err(Fail::new("not_found", format!("{r} has no choice called \"{want}\"; it shows: {}.", if names.is_empty() { "none".into() } else { names.join(", ") })));
+        };
+        let how = self.last.as_ref().and_then(|o| o.shown.get(&item.r)).map_or(vec![], |s| s.acts.clone());
+        let r2 = item.r.clone();
+        self.act(&r2, if how.contains(&Act::Select) { "select" } else { "invoke" }, None, confirmed)
+    }
+
+    /// The choice of the open list box `combo` (a ref) whose label passes `is`: one under that list box, else one under
+    /// no list box at all (its open list, shown apart), never another list box's (Windows' Colors page shows each
+    /// closed list's choice under it: the Undo of the app mode picked "Dark" under "Choose your mode").
+    fn choice_of(&self, combo: &str, is: impl Fn(&str) -> bool) -> Option<Line> {
+        let o = self.last.as_ref()?;
+        let mine = self.refs.key(combo).map(String::from);
+        let under = |l: &Line| -> Option<Option<String>> {
+            let k = self.refs.key(&l.r)?;
+            let ups = self.tree.as_ref().and_then(|t| ancestors(t, k)).unwrap_or_default();
+            Some(ups.iter().rev().skip(1).find(|n| n.role == Role::ComboBox).map(|n| n.key.clone()))
+        };
+        let items: Vec<Line> = o.text.lines().filter_map(outline::parse).filter(|l| ["item", "menu item", "radio"].contains(&l.word.as_str()) && is(&l.label)).collect();
+        items.iter().find(|l| under(l).flatten().is_some_and(|k| Some(k) == mine)).or_else(|| items.iter().find(|l| under(l).is_some_and(|k| k.is_none()))).cloned()
+    }
+
+    /// The run is over: a classic dialog it changed and applied is closed with its OK (unless the user took back
+    /// control: then it stays theirs). Answers whether it was.
+    pub fn finish(&mut self) -> Value {
+        let Some(app) = self.applied.take().filter(|_| !self.stop.load(Ordering::SeqCst)) else { return json!({"ok": true, "closed": false}) };
+        let Ok((_, o)) = self.look(app, Duration::ZERO) else { return json!({"ok": true, "closed": false}) };
+        let ok = enabled_button(&o, &OK).and_then(|b| self.refs.key(&b.r).map(String::from));
+        let closed = ok.is_some_and(|k| self.p.act(&k, Act::Invoke, None).is_ok());
+        json!({"ok": true, "closed": closed})
     }
 
     /// The last outline shows a sheet's OK or Done (`COMMIT`).
@@ -667,15 +951,24 @@ impl<P: Platform + ?Sized> Driver<P> {
         let acts = self.last.as_ref().and_then(|o| o.shown.get(&c.r)).map(|s| s.acts.clone()).unwrap_or_default();
         let open = if acts.contains(&Act::Expand) { "expand" } else { "invoke" };
         self.act(&c.r, open, None, true)?;
-        let pick = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| ["item", "menu item", "radio"].contains(&l.word.as_str()) && l.label == value)).ok_or_else(gone)?;
+        let pick = self.choice_of(&c.r, |l| l == value).ok_or_else(gone)?;
         let how = self.last.as_ref().and_then(|o| o.shown.get(&pick.r)).map_or(vec![], |s| s.acts.clone());
         self.act(&pick.r, if how.contains(&Act::Select) { "select" } else { "invoke" }, None, true)?;
-        let (_, o) = self.look(self.app.ok_or_else(gone)?, self.settle_timeout)?;
-        self.last = Some(o);
-        if combo(self).and_then(|c| c.value).as_deref() != Some(value) {
-            return Err(Fail::new("failed", "The setting did not go back."));
+        // The list box may show its new choice a moment later (the Windows re-run: "Choose your default app
+        // mode" read Light once more, and the Undo said it did not go back while it did).
+        let app = self.app.ok_or_else(gone)?;
+        let end = Instant::now() + self.open_timeout;
+        loop {
+            let (_, o) = self.look(app, self.settle_timeout)?;
+            self.last = Some(o);
+            if combo(self).and_then(|c| c.value).as_deref() == Some(value) {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err(Fail::new("failed", "The setting did not go back."));
+            }
+            std::thread::sleep(self.poll);
         }
-        Ok(())
     }
 
     /// What an act changes and how to put it back: a toggle, a radio choice, a list box's or slider's value are
@@ -684,7 +977,11 @@ impl<P: Platform + ?Sized> Driver<P> {
     fn reverse(&self, r: &str, act: Act, shown: &Shown) -> (&'static str, Value) {
         // A button ending in an ellipsis opens a window or sheet for more (Apple's and Microsoft's guidelines: Wi-Fi's
         // "Details…"); what is changed there is reported itself.
-        if shown.role == Role::Button && outline::parse(&shown.line).is_some_and(|l| l.label.ends_with('…') || l.label.ends_with("...")) {
+        if shown.role == Role::Button && outline::parse(&shown.line).is_some_and(|l| l.label.ends_with('…') || l.label.ends_with("...") || DIALOG.is_match(&l.label) || NAV.is_match(&l.label) || (self.applied.is_some() && OK.is_match(&l.label))) {
+            return ("none", Value::Null);
+        }
+        // A menu that opens (Notepad's View): moving through menus, no change.
+        if shown.role == Role::MenuItem && act == Act::Invoke && shown.acts.contains(&Act::Expand) {
             return ("none", Value::Null);
         }
         let Some(before) = outline::parse(&shown.line).filter(|l| l.label != "[account]") else {
@@ -702,10 +999,18 @@ impl<P: Platform + ?Sized> Driver<P> {
             .as_ref()
             .map_or(("", ""), |t| (t.app.name(), t.page.as_str()));
         let undo = match (act, shown.role) {
-            (Act::Toggle, Role::Toggle) => before.on.map(|on| json!({"kind": "toggle", "word": before.word, "label": before.label, "on": on})),
+            // A switch, a classic dialog's check box (Folder Options' tree), a menu's check mark (Notepad's Word wrap):
+            // whatever shows on or off.
+            (Act::Toggle, _) | (Act::Invoke, Role::Toggle | Role::MenuItem | Role::TreeItem | Role::ListItem) if before.on.is_some() => {
+                before.on.map(|on| json!({"kind": "toggle", "word": before.word, "label": before.label, "on": on}))
+            }
             (Act::Select | Act::Invoke, Role::Radio) => self.chosen_before(r).map(|label| json!({"kind": "select", "word": "radio", "label": label})),
             (Act::SetValue | Act::Increment | Act::Decrement, Role::Slider | Role::ComboBox) => before.value.clone().map(|v| json!({"kind": "value", "word": before.word, "label": before.label, "value": v})),
-            (Act::Expand | Act::Collapse | Act::Focus | Act::Scroll, _) | (Act::Select, Role::ListItem | Role::Tab | Role::TreeItem) => return ("none", Value::Null),
+            // Opening a list box by invoke is no choice (gate 37f0545 taskbar-left-windows-ui: "Chosen: Center (no
+            // undo)" listed before the real choice).
+            (Act::Expand | Act::Collapse | Act::Focus | Act::Scroll, _) | (Act::Select, Role::ListItem | Role::Tab | Role::TreeItem) | (Act::Invoke, Role::ComboBox) => {
+                return ("none", Value::Null)
+            }
             _ => None,
         };
         match undo {
@@ -918,6 +1223,12 @@ impl<P: Platform + ?Sized> Driver<P> {
             .map_err(|e| Fail::new("not_allowed", e))?;
         let (tree, o) = if t.app.browser() {
             self.enter(&t, &Value::Null)?
+        } else if let Some(w) = u["window"].as_str() {
+            // The very window the change was made in (another app keeps it per window): never a new one.
+            self.p.attach(t.app, w).map_err(|f| if f.code == "no_window" { window_gone(&t) } else { f })?;
+            let (tree, o) = self.look(t.app, Duration::ZERO).map_err(|f| if f.code == "no_window" { window_gone(&t) } else { f })?;
+            Self::allowed(Some(&t), &tree)?;
+            (tree, o)
         } else {
             self.p.launch(&t)?;
             let (tree, o) = self.look(t.app, self.open_timeout)?;
@@ -967,9 +1278,14 @@ impl<P: Platform + ?Sized> Driver<P> {
                 _ => Ok(json!({"ok": true, "now": now, "undo": u})),
             };
         }
-        let (_, open) = self.reach(u)?;
+        let (t, open) = self.reach(u)?;
         let found = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| l.word == want.word && l.label == want.label));
-        let line = found.as_ref().and_then(|l| self.last.as_ref()?.shown.get(&l.r)).map(|s| s.line.clone());
+        let mut line = found.as_ref().and_then(|l| self.last.as_ref()?.shown.get(&l.r)).map(|s| s.line.clone());
+        if line.is_none()
+            && let Some(menu) = menu_chain(u)
+        {
+            line = self.menu_line(t.app, &menu, &want.word, &want.label)?;
+        }
         if u["commit"].is_string()
             && let Some(c) = self.last.as_ref().and_then(|o| o.text.lines().filter_map(outline::parse).find(|l| l.word == "button" && CANCEL.is_match(&l.label)))
         {
@@ -1012,7 +1328,15 @@ impl<P: Platform + ?Sized> Driver<P> {
                 "That setting is not on its page any more: it has to be changed back by hand.",
             )
         };
-        let line = find(self).ok_or_else(gone)?;
+        let menu = menu_chain(u).unwrap_or_default();
+        let line = match find(self) {
+            Some(l) => l,
+            None if !menu.is_empty() => {
+                self.open_menus(t.app, &menu)?;
+                find(self).ok_or_else(gone)?
+            }
+            None => return Err(gone()),
+        };
         let done = |l: &Line| match u["kind"].as_str() {
             Some("toggle") => l.on == u["on"].as_bool(),
             Some("select") => l.selected,
@@ -1029,11 +1353,24 @@ impl<P: Platform + ?Sized> Driver<P> {
                 _ => return Err(Fail::new("bad_request", "Unknown undo.")),
             };
         }
-        let (_, o) = self.look(t.app, self.settle_timeout)?;
-        self.last = Some(o);
-        let now = find(self).ok_or_else(gone)?;
+        let now = if menu.is_empty() {
+            let (_, o) = self.look(t.app, self.settle_timeout)?;
+            self.last = Some(o);
+            find(self).ok_or_else(gone)?
+        } else {
+            // In its menu, opened again to read it (and closed).
+            self.menu_line(t.app, &menu, word, label)?.as_deref().and_then(outline::parse).ok_or_else(gone)?
+        };
         if !done(&now) {
             return Err(Fail::new("failed", "The setting did not go back."));
+        }
+        // A classic dialog's Apply, as the change had it (the act applies it already when it can; `finish` presses OK).
+        if let Some(a) = u["apply"].as_str()
+            && let Some(b) = self.last.as_ref().and_then(|o| enabled_button(o, &APPLY)).filter(|b| b.label == a)
+            && let Some(k) = self.refs.key(&b.r).map(String::from)
+        {
+            self.p.act(&k, Act::Invoke, None)?;
+            self.applied = Some(t.app);
         }
         // The sheet it is in is confirmed as the change was (`commit`).
         if let Some(c) = u["commit"].as_str()
@@ -1202,6 +1539,11 @@ mod tests {
             a["undo"],
             json!({"kind": "toggle", "word": "toggle", "label": "Transparency effects", "on": true, "app": "settings", "page": "colors"})
         );
+        // An act without its action takes the one the element's role takes: a toggle is toggled.
+        let mut d2 = driver("Personalization");
+        d2.handle(&json!({"op": "open", "app": "settings", "page": "colors"}));
+        assert_eq!(d2.handle(&json!({"op": "act", "ref": "c1", "action": ""}))["now"], "[c1] toggle \"Transparency effects\" off");
+        assert_eq!(d2.p.acted, [("k-t".to_string(), Act::Toggle, None)]);
         // Moving between pages changes no setting.
         let nav = d.handle(&json!({"op": "act", "ref": "i1", "action": "select"}));
         assert_eq!(
@@ -1209,6 +1551,15 @@ mod tests {
             (Some("none"), true),
             "{nav}"
         );
+    }
+
+    /// Opening a list box by invoke is no change; a toggle by invoke is (with its undo).
+    #[test]
+    fn invoke_opens_a_list_box_and_changes_nothing() {
+        let d = driver("Personalization");
+        let shown = |role, line: &str| Shown { role, secret: false, acts: vec![Act::Expand, Act::Invoke], line: line.into() };
+        assert_eq!(d.reverse("x1", Act::Invoke, &shown(Role::ComboBox, "[x1] list box \"Taskbar alignment\" = \"Center\"")), ("none", Value::Null));
+        assert_eq!(d.reverse("c1", Act::Invoke, &shown(Role::Toggle, "[c1] toggle \"Transparency effects\" on")).0, "reversible");
     }
 
     /// A later rollback (a new driver, new refs) opens the page again, puts the toggle back and reads it to check;

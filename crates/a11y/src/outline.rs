@@ -153,7 +153,7 @@ impl Refs {
 }
 
 /// What `build` returns: the text, and per ref shown its role and the acts it has (checked before acting).
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Outline {
     pub text: String,
     pub shown: HashMap<String, Shown>,

@@ -81,16 +81,16 @@ pub fn spec(os: Os) -> Value {
     let browsers = autoheal_a11y::allow::BROWSER_PAGES[1..].join(", ");
     let page = match os {
         Os::MacOs => "System Settings pane id, e.g. com.apple.Appearance-Settings.extension, com.apple.Displays-Settings.extension, com.apple.Sound-Settings.extension",
-        _ => "settings: the ms-settings page, e.g. colors, display, sound, bluetooth, easeofaccess-visualeffects; control_panel: the applet's canonical name, e.g. Microsoft.Sound, Microsoft.PowerOptions; device_manager: none",
+        _ => "settings: the ms-settings page, e.g. colors, display, sound, bluetooth, easeofaccess-visualeffects; control_panel: the applet's canonical name, e.g. Microsoft.Sound, Microsoft.PowerOptions, Microsoft.FolderOptions (File Explorer Options: file name extensions, hidden files); device_manager: none",
     };
     let mut apps = apps;
     apps.push("app");
     json!({"type": "function", "function": {"name": "ui", "description": format!(
         "Operate {}, or any other installed app the user's request is about (app \"app\" with name, e.g. App Store, Microsoft Teams, Discord), for the user, the way they would by hand, when no typed tool does it: open a page, read it, act on one element. \
-The first call asks the user for a yes itself (the run ends with that question; never answer it yourself). After their yes: op open with the app and page, then act on refs from the outline (b button, c toggle, r radio, t text field, l link, i list item, x list box, s slider, a tab, e tree item, m menu item), one change at a time, and read the result each act returns: it is the real state, say only what it shows. \
+The first call asks the user for a yes itself (the run ends with that question; never answer it yourself). After their yes: op open with the app and page, then act on refs from the outline (b button, c toggle, r radio, t text field, l link, i list item, x list box, s slider, a tab, e tree item, m menu item), one change at a time (a list box's choice: select the list box with value set to the choice's name), and read the result each act returns: it is the real state, say only what it shows. \
 Passwords, accounts, privacy and security pages are the user's: refused, except macOS Internet Accounts (page com.apple.Internet-Accounts-Settings.extension) to switch off what one account brings to this Mac (its Calendars, Contacts, Mail...) or, when the user asks to remove the account, its Delete Account button: there every change asks the user itself and nothing is typed. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest. \
 A browser (safari, chrome, edge, firefox) only after the typed checks found nothing or the user says the fix didn't help: open its settings (page: {browsers}, or none) to check a website's permission, or site: the website the user named (e.g. discord.com/app) to check that web app's own settings (e.g. User Settings > Voice & Video: which camera and microphone it uses). Explore by meaning: open what leads to the setting, read, act. Every change asks the user itself (the run ends with that question). Nothing is typed into web pages, and sending, buying, deleting or signing in or out is refused. \
-Another app (app \"app\", name as the user calls it): only one the user's words name; open it, find the page by reading (its settings, a tab, a list) and act. Its own switches and choices are done after the one yes; sending, deleting, signing in or out, installing and the like ask the user themselves; buying is refused; nothing is typed but into its search box. Password managers, banking or payment apps, terminals, security software and remote access are refused.",
+Another app (app \"app\", name as the user calls it): only one the user's words name; open it, find the page by reading (its settings, a tab, a list) and act; an option not in its menus is usually on its own Settings page (its Settings or gear button). Its own switches and choices are done after the one yes; sending, deleting, signing in or out, installing and the like ask the user themselves; buying is refused; nothing is typed but into its search box. Password managers, banking or payment apps, terminals, security software and remote access are refused.",
         apps[..apps.len() - 1].iter().map(|a| a.replace('_', " ")).collect::<Vec<_>>().join(", ")),
         "parameters": {"type": "object", "properties": {
             "op": {"type": "string", "enum": ["open", "read", "act"]},
@@ -100,7 +100,7 @@ Another app (app \"app\", name as the user calls it): only one the user's words 
             "site": {"type": "string", "description": "open, with app the browser, instead of page: the website the user named, e.g. discord.com/app"},
             "ref": {"type": "string", "description": "act: the element's ref from the outline, e.g. c3"},
             "action": {"type": "string", "enum": ["invoke", "toggle", "select", "set_value", "expand", "collapse", "focus", "scroll", "increment", "decrement"]},
-            "value": {"type": "string", "description": "set_value: the text or number"},
+            "value": {"type": "string", "description": "set_value: the text or number; select on a list box: the choice's name"},
             "full": {"type": "boolean", "description": "read: the whole outline instead of what changed"}},
             "required": ["op"]}}})
 }
@@ -168,7 +168,34 @@ pub struct Session {
     setting: Value,
     /// The changes `verify` read back as not kept (their undo): not listed as changes (`Machine::ui_mark`).
     pub gone: Vec<Value>,
+    /// Another app showed its Settings button (`SETTINGS_BUTTON`), and whether it was pressed: an option not in its
+    /// menus is looked for there before giving up (`settings_unseen`).
+    settings: (bool, bool),
+    /// The last request sent and how many times in a row (`SAME_AGAIN`).
+    last: Option<(Value, usize)>,
 }
+
+/// The same request a third time in a row (gate meet-problem-windows-ui, 0.8.4 to 0.8.6: one read 22 times, a select
+/// on the tab already shown 15 times, until the step limit): its answer won't change.
+const SAME_AGAIN: &str = "This exact call already ran twice in a row and its answer won't change. Do something else: act on another element of the outline, open the page that has the setting (op open with page), or finish with what you found.";
+
+/// A browser's settings page by another spelling (gate df2cf4a meet-problem-windows-ui: "settings:camera" and
+/// "content/camera" without the app went to Windows Settings, were refused, and the run ended with a question).
+static BROWSER_ALIAS: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"^(?:[a-z]+://)?(?:settings[:/])?(?:content/)?(camera|microphone|notifications|popups|location)/?$").expect("valid")
+});
+
+/// `p` as one of `BROWSER_PAGES`, when it is another spelling of one.
+fn browser_alias(p: &str) -> Option<&'static str> {
+    let p = p.to_ascii_lowercase();
+    let c = BROWSER_ALIAS.captures(&p)?;
+    autoheal_a11y::allow::BROWSER_PAGES.iter().copied().find(|b| !b.is_empty() && *b == &c[1])
+}
+
+/// Another app's button to its own settings page, in the languages Autoheal speaks.
+static SETTINGS_BUTTON: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?mi)\] button "(settings|impostazioni|einstellungen|настройки|параметры)""#).expect("valid")
+});
 
 impl Session {
     pub fn new(granted: Option<bool>) -> Self {
@@ -200,6 +227,11 @@ impl Session {
     /// stopped, not declined): more can be done with it.
     pub fn idle(&self) -> bool {
         self.changed.is_empty() && self.stopped.is_none() && self.granted == Some(true)
+    }
+
+    /// Another app showed its Settings button and it was never pressed.
+    pub fn settings_unseen(&self) -> bool {
+        self.settings == (true, false) && self.at.as_ref().is_some_and(|(a, _)| a == autoheal_a11y::App::Other.name())
     }
 
     /// A browser settings page (`camera`) this run opened and read.
@@ -267,7 +299,7 @@ impl Session {
             let user_browser = (named_browsers.len() == 1).then(|| named_browsers[0].to_string());
             let default = match (os, named) {
                 _ if site_given => in_browser.or(user_browser).unwrap_or_default(),
-                (_, Some(p)) if in_browser.is_some() && autoheal_a11y::allow::BROWSER_PAGES.contains(&p) => in_browser.unwrap_or_default(),
+                (_, Some(p)) if in_browser.is_some() && (autoheal_a11y::allow::BROWSER_PAGES.contains(&p) || browser_alias(p).is_some()) => in_browser.unwrap_or_default(),
                 (Os::MacOs, _) => "system_settings".into(),
                 (Os::Windows, Some(p)) if p.starts_with("Microsoft.") => "control_panel".into(),
                 (Os::Windows, Some(_)) => "settings".into(),
@@ -301,7 +333,7 @@ impl Session {
             let app = given.or(in_value).unwrap_or(&default);
             let site = args["site"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("site:{}", s.trim_start_matches("https://").trim_start_matches("http://")));
             // Both given: a settings page named is what to open (the site's permission is on it); else the site.
-            let page = args["page"].as_str().map(str::trim).filter(|p| !p.is_empty());
+            let page = args["page"].as_str().map(str::trim).filter(|p| !p.is_empty()).map(|p| if browser(app) { browser_alias(p).unwrap_or(p) } else { p });
             match autoheal_a11y::allow::target(os_name(os), app, page.filter(|p| autoheal_a11y::allow::BROWSER_PAGES.contains(p)).or(site.as_deref()).or(page)) {
                 Ok(t) => {
                     self.resolved = given.is_none().then(|| t.app.name().to_string());
@@ -372,12 +404,15 @@ impl Session {
             "read" => json!({"op": "read", "full": args["full"] == true}),
             _ => {
                 let r = args["ref"].as_str().unwrap_or("");
+                // An act without its action (gate: GLM sent {"ref": "m6", "value": "Word wrap"} sixteen times): "" lets
+                // the driver take the one the element's role takes.
                 let a = args["action"].as_str().unwrap_or("");
                 let v = args["value"].as_str();
-                if !REF.is_match(r) || autoheal_a11y::Act::parse(a).is_none() || v.is_some_and(|v| v.chars().count() > 200) {
+                if !REF.is_match(r) || (!a.is_empty() && autoheal_a11y::Act::parse(a).is_none()) || v.is_some_and(|v| v.chars().count() > 200) {
                     return json!({"ok": false, "error": "bad_request", "message": "act needs a ref from the outline (e.g. c3), an action, and for set_value a value of at most 200 characters."});
                 }
-                if a == "toggle" && self.pressed.iter().any(|p| p == r) {
+                // Only switches are in `pressed`: an act without its action on one is a toggle too.
+                if matches!(a, "toggle" | "") && self.pressed.iter().any(|p| p == r) {
                     self.log.push(json!({"op": "act", "ok": false, "ref": r, "action": a, "error": "pressed_already"}));
                     return json!({"ok": false, "error": "pressed_already", "message": format!("{r} was switched already in this task: a switch is pressed once. Read the page again (op read) and go by what it shows now; never switch it back.")});
                 }
@@ -385,6 +420,15 @@ impl Session {
             }
         };
         self.steps += 1;
+        let n = match &self.last {
+            Some((q, n)) if *q == req => n + 1,
+            _ => 1,
+        };
+        self.last = Some((req.clone(), n));
+        if n > 2 {
+            self.log.push(json!({"op": op, "ok": false, "error": "same_again"}));
+            return json!({"ok": false, "error": "same_again", "message": SAME_AGAIN});
+        }
         let mut r = bridge(&req).unwrap_or_else(|e| json!({"ok": false, "error": "no_gui", "message": format!("Autoheal's window could not operate Settings ({e}).")}));
         if r["error"] == "needs_confirm" && !named_service(&r["confirm"], &self.said) {
             // Gate calendar-of-deleted-account-macos-ui@en: "remove the calendar" had Mail switched off.
@@ -423,7 +467,13 @@ impl Session {
             self.log.push(json!({"op": op, "ok": false, "error": "needs_auth"}));
             return json!({"outcome": "needs_user", "summary": AUTH, "needs_user": self.auth_offer()});
         }
-        if req["action"] == "toggle" && (r["ok"] == true || r["error"] == "not_verified") {
+        // Without the action, only what the driver toggled (its undo is a toggle's): a button whose press shows a
+        // switch was not pressed (gate 37f0545 calendar-of-deleted-account-macos-ui@en: the account's Calendars
+        // switch was then refused as pressed already).
+        let toggled = req["action"] == "toggle"
+            || (req["action"] == ""
+                && (r["undo"]["kind"] == "toggle" || (r["error"] == "not_verified" && r["now"].as_str().and_then(autoheal_a11y::outline::parse).is_some_and(|l| l.word == "toggle"))));
+        if toggled && (r["ok"] == true || r["error"] == "not_verified") {
             self.pressed.extend(req["ref"].as_str().map(String::from));
         }
         if let Some(b) = r["app"].as_str() {
@@ -440,6 +490,12 @@ impl Session {
         }
         if let Some(app) = req["app"].as_str().filter(|a| !self.apps.iter().any(|x| x == a)) {
             self.apps.push(app.into());
+        }
+        if ["outline", "changes"].iter().any(|k| r[*k].as_str().is_some_and(|t| SETTINGS_BUTTON.is_match(t))) {
+            self.settings.0 = true;
+        }
+        if op == "act" && r["now"].as_str().is_some_and(|t| SETTINGS_BUTTON.is_match(t)) {
+            self.settings.1 = true;
         }
         if op == "act" && r["ok"] == true {
             self.acts += 1;
@@ -587,7 +643,9 @@ impl Session {
             (Some(false), _) => "declined",
             (None, _) => "asked",
             (_, Some(s)) if s.contains("took back") => "taken_back",
-            _ if self.acts > 0 => "changed",
+            // Only acts that changed a setting: opening a list or a menu is none (Windows lab 0.8.5: "changed" with
+            // nothing in `changed`).
+            _ if !self.changed.is_empty() => "changed",
             (_, Some(_)) => "stopped",
             _ => "looked",
         };
@@ -676,9 +734,17 @@ pub fn change_prompt(c: &Value, app: &str) -> String {
     }
 }
 
-/// "[c1] toggle \"Transparency effects\" off" -> "\"Transparency effects\" off": what the report says changed.
-fn described(now: &str) -> &str {
-    now.split_once("] ").map_or(now, |(_, rest)| rest.split_once(' ').map_or(rest, |(_, r)| r))
+/// "[c1] toggle \"Transparency effects\" off" -> "\"Transparency effects\" off": what the report says changed, without
+/// the ref and the role word (two words for a list box, a menu item...).
+fn described(now: &str) -> String {
+    match autoheal_a11y::outline::parse(now) {
+        Some(l) => match (l.on, l.value) {
+            (Some(on), _) => format!("\"{}\" {}", l.label, if on { "on" } else { "off" }),
+            (_, Some(v)) => format!("\"{}\": \"{v}\"", l.label),
+            _ => format!("\"{}\"", l.label),
+        },
+        None => now.split_once("] ").map_or(now, |(_, rest)| rest.split_once(' ').map_or(rest, |(_, r)| r)).to_string(),
+    }
 }
 
 /// After the GUI answered `req` with `r`: a setting an act changed goes in the run's report, and in its journal
@@ -733,8 +799,8 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
     }
     match req["op"].as_str() {
         // `apply`: the change the user said yes to, made by the GUI's driver (`Session::confirmed_change`).
-        Some("act" | "apply" | "check") if r["change"] != "none" && r["app"].is_string() => {
-            let app = r["app"].as_str().unwrap_or("");
+        Some("act" | "apply" | "check") if r["change"] != "none" && (r["app"].is_string() || r["title"].is_string()) => {
+            let app = r["app"].as_str().or(r["title"].as_str()).unwrap_or("");
             let now = r["now"].as_str().unwrap_or("");
             let undo = r["undo"].is_object();
             let l = autoheal_a11y::outline::parse(now);
@@ -757,7 +823,7 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
                     if undo { format!("Chosen in {app}: {what}") } else { format!("Chosen in {app}: {what} (no undo)") }
                 }
                 _ => {
-                    let what = described(now).to_string();
+                    let what = described(now);
                     if undo { format!("Changed in {app}: {what}") } else { format!("Changed in {app}: {what} (no undo)") }
                 }
             };
@@ -771,7 +837,9 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
                 Some(l) if l.on == Some(true) => ("on", format!("\"{}\"", l.label)),
                 Some(l) if l.on == Some(false) => ("off", format!("\"{}\"", l.label)),
                 Some(l) if l.selected => ("chosen", format!("\"{}\"", l.label)),
-                _ => ("", described(now).to_string()),
+                // A list box's choice (Windows test of 0.8.5: "Choose your mode"): its label and the choice now.
+                Some(l) if l.value.is_some() => ("chosen", format!("\"{}\": \"{}\"", l.label, l.value.unwrap_or_default())),
+                _ => ("", described(now)),
             };
             let undo = r["undo"].is_object();
             let said = match (state, undo) {
@@ -1141,9 +1209,173 @@ pub fn named_setting(os: Os, text: &str) -> Option<Value> {
         Os::MacOs if TINT.is_match(text) => Some(json!({"app": "system_settings", "page": "com.apple.Appearance-Settings.extension", "setting": "Allow wallpaper tinting in windows"})),
         Os::MacOs if store("App Store") => Some(json!({"app": "app", "page": "App Store", "setting": "Updates in the sidebar, then Update All"})),
         Os::Windows if store("Microsoft Store") => Some(json!({"app": "app", "page": "Microsoft Store", "setting": "Library, then Get updates"})),
+        Os::Windows if let Some((dark, scope)) = theme_request(text) => Some(json!({"app": "settings", "page": "colors", "setting": theme_setting(dark, scope), "theme": {"dark": dark, "scope": format!("{scope:?}")}})),
         _ => None,
     }
 }
+
+/// Which part dark or light mode is asked for (`theme_request`): the apps only, Windows itself only (taskbar, Start), or
+/// both (Settings' "Choose your mode").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Apps,
+    Windows,
+    Both,
+}
+
+impl Scope {
+    /// From its name in an offer (`Apps`, `Windows`, `Both`).
+    pub fn parse(s: &str) -> Option<Scope> {
+        [Scope::Apps, Scope::Windows, Scope::Both].into_iter().find(|x| format!("{x:?}") == s)
+    }
+}
+
+/// Dark or light mode the user's words ask for (true: dark), and for what (`Scope`); None when they name no mode, or
+/// both colours ("from dark to light": the model reads that).
+pub fn theme_request(text: &str) -> Option<(bool, Scope)> {
+    static MODE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\bmode\b|\btheme\b|modalit|\btema\b|modus|\bdesign\b|режим|тем[аыуе]\b").expect("valid"));
+    static DARK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\bdark\b|\bscur[oa]\b|dunkl|dunkel|тёмн|темн").expect("valid"));
+    static LIGHT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\blight\b|\bchiar[oa]\b|\bhell(e[nrs]?)?\b|светл").expect("valid"));
+    // Night light is another setting (its own page), not the colour mode.
+    static NIGHT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)night ?light|luce notturna|nachtmodus|nachtlicht|ночн").expect("valid"));
+    static APPS: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\bapps?\b|applicazion|anwendung|programm|приложени|программ").expect("valid"));
+    static SYSTEM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\bwindows\b|\bsystem|\bsistema|taskbar|barra delle applicazioni|taskleiste|\bstart\b|систем|панел\w* задач").expect("valid"));
+    if !MODE.is_match(text) || NIGHT.is_match(text) {
+        return None;
+    }
+    let dark = match (DARK.is_match(text), LIGHT.is_match(text)) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => return None,
+    };
+    let scope = match (APPS.is_match(text), SYSTEM.is_match(text)) {
+        (true, false) => Scope::Apps,
+        (false, true) => Scope::Windows,
+        _ => Scope::Both,
+    };
+    Some((dark, scope))
+}
+
+/// The control on Settings' Colors page for `theme_request` (Windows 11 labels): for the apps only their own list, so
+/// Windows' mode stays as it is (Windows lab 0.8.5: "switch apps to light mode" switched both).
+fn theme_setting(dark: bool, scope: Scope) -> String {
+    let mode = if dark { "Dark" } else { "Light" };
+    match scope {
+        Scope::Apps => format!("Choose your default app mode: {mode}. Only the apps: when that list is not shown, first set Choose your mode to Custom, and leave Choose your default Windows mode as it is"),
+        Scope::Windows => format!("Choose your default Windows mode: {mode}. Only Windows itself: when that list is not shown, first set Choose your mode to Custom, and leave Choose your default app mode as it is"),
+        Scope::Both => format!("Choose your mode: {mode}"),
+    }
+}
+
+/// The mode asked for is already set (`Machine::light_theme`: apps and Windows use light colours): the answer's line,
+/// read from the registry, never the offer to change it. None: something to change.
+pub fn theme_already(dark: bool, scope: Scope, (apps_light, windows_light): (bool, bool)) -> Option<&'static str> {
+    let (apps, windows) = (apps_light != dark, windows_light != dark);
+    match (scope, dark) {
+        (Scope::Apps, true) if apps => Some(APPS_DARK),
+        (Scope::Apps, false) if apps => Some(APPS_LIGHT),
+        (Scope::Windows, true) if windows => Some(WINDOWS_DARK),
+        (Scope::Windows, false) if windows => Some(WINDOWS_LIGHT),
+        (Scope::Both, true) if apps && windows => Some(BOTH_DARK),
+        (Scope::Both, false) if apps && windows => Some(BOTH_LIGHT),
+        _ => None,
+    }
+}
+
+/// The colour mode changed by rule (`theme_apply`) and read back from the registry.
+pub const APPS_NOW_DARK: &str = "Your apps now use dark mode.";
+pub const APPS_NOW_LIGHT: &str = "Your apps now use light mode.";
+pub const WINDOWS_NOW_DARK: &str = "Windows now uses dark mode.";
+pub const WINDOWS_NOW_LIGHT: &str = "Windows now uses light mode.";
+pub const BOTH_NOW_DARK: &str = "Windows and your apps now use dark mode.";
+pub const BOTH_NOW_LIGHT: &str = "Windows and your apps now use light mode.";
+
+/// The yes to a colour-mode offer (`named_setting`'s `theme`) on Windows, by rule, no model (the Windows re-run:
+/// the model opened Colors and made no act, twice): "Choose your mode" (the page's first list box) set to the
+/// mode, or for the apps or Windows only to Custom and then their own list; each a list choice with its undo (the
+/// service journals it as it does every ui change), then the registry read back. True: answered (fixed, or not kept);
+/// false: nothing changed yet and the model goes on (a page or choice names it doesn't know).
+pub fn theme_apply(s: &mut Session, m: &mut dyn crate::agent::Machine, dark: bool, scope: Scope, out: &mut crate::agent::Outcome, trace: &mut Vec<Value>) -> bool {
+    // Windows 11's choices in the languages Autoheal speaks; another language leaves it to the model.
+    static LIGHT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^(light|chiar|hell|светл)").expect("valid"));
+    static DARK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^(dark|scur|dunkel|т[её]мн)").expect("valid"));
+    static CUSTOM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^(custom|personaliz|benutzerdef|настраива|особ)").expect("valid"));
+    static APP_LIST: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)app|приложени").expect("valid"));
+    static WIN_LIST: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)windows").expect("valid"));
+    let before = m.light_theme();
+    let mut call = |s: &mut Session, m: &mut dyn crate::agent::Machine, args: Value| -> Value {
+        let r = s.call(Os::Windows, &args, &mut |req| m.ui(req));
+        trace.push(json!({"tool": "ui", "args": args, "result": without_page(&r), "by": "theme rule"}));
+        r
+    };
+    let lists = |t: &str| t.lines().filter_map(autoheal_a11y::outline::parse).filter(|l| l.word == "list box").collect::<Vec<_>>();
+    // A choice by its kind: the English name first; a list in another language says its choices, and the one of that
+    // kind is picked.
+    let choose = |s: &mut Session, m: &mut dyn crate::agent::Machine, call: &mut dyn FnMut(&mut Session, &mut dyn crate::agent::Machine, Value) -> Value, r: &str, kind: &regex::Regex, english: &str| -> Option<Value> {
+        let a = call(s, m, json!({"op": "act", "ref": r, "action": "select", "value": english}));
+        if a["ok"] == true {
+            return Some(a);
+        }
+        let shown: Vec<String> = a["message"].as_str().unwrap_or("").split('"').skip(1).step_by(2).map(String::from).collect();
+        let pick = shown.into_iter().skip(1).find(|c| kind.is_match(c))?;
+        let a = call(s, m, json!({"op": "act", "ref": r, "action": "select", "value": pick}));
+        (a["ok"] == true).then_some(a)
+    };
+    let opened = call(s, m, json!({"op": "open", "app": "settings", "page": "colors"}));
+    let Some(mode) = lists(opened["outline"].as_str().unwrap_or("")).into_iter().next() else { return false };
+    let want = if dark { &*DARK } else { &*LIGHT };
+    let english = if dark { "Dark" } else { "Light" };
+    let done = match scope {
+        Scope::Both => choose(s, m, &mut call, &mode.r, want, english).is_some(),
+        _ => {
+            let custom = mode.value.as_deref().is_some_and(|v| CUSTOM.is_match(v)) || choose(s, m, &mut call, &mode.r, &CUSTOM, "Custom").is_some();
+            let page = call(s, m, json!({"op": "read", "full": true}));
+            let own = lists(page["outline"].as_str().unwrap_or("")).into_iter().filter(|l| l.r != mode.r).find(|l| match scope {
+                Scope::Apps => APP_LIST.is_match(&l.label),
+                _ => WIN_LIST.is_match(&l.label) && !APP_LIST.is_match(&l.label),
+            });
+            custom && own.is_some_and(|l| choose(s, m, &mut call, &l.r, want, english).is_some())
+        }
+    };
+    let after = m.light_theme();
+    trace.push(json!({"intent": "theme", "dark": dark, "scope": format!("{scope:?}"), "done": done, "before": before, "after": after}));
+    if !done && s.changed.is_empty() {
+        return false;
+    }
+    // The registry says what Windows uses now: the apps' and Windows' own value as asked, the other one as it was.
+    let light = !dark;
+    let kept = match (after, before) {
+        (Some((apps, win)), Some((apps0, win0))) => match scope {
+            Scope::Apps => apps == light && win == win0,
+            Scope::Windows => win == light && apps == apps0,
+            Scope::Both => apps == light && win == light,
+        },
+        _ => done,
+    };
+    out.status = if done && kept { "fixed" } else { "failed" }.into();
+    out.summary = if done && kept {
+        match (scope, dark) {
+            (Scope::Apps, true) => APPS_NOW_DARK,
+            (Scope::Apps, false) => APPS_NOW_LIGHT,
+            (Scope::Windows, true) => WINDOWS_NOW_DARK,
+            (Scope::Windows, false) => WINDOWS_NOW_LIGHT,
+            (Scope::Both, true) => BOTH_NOW_DARK,
+            (Scope::Both, false) => BOTH_NOW_LIGHT,
+        }
+    } else {
+        NOT_KEPT
+    }
+    .into();
+    out.category = "display".into();
+    true
+}
+
+pub const APPS_DARK: &str = "Your apps already use dark mode.";
+pub const APPS_LIGHT: &str = "Your apps already use light mode.";
+pub const WINDOWS_DARK: &str = "Windows already uses dark mode.";
+pub const WINDOWS_LIGHT: &str = "Windows already uses light mode.";
+pub const BOTH_DARK: &str = "Windows and your apps already use dark mode.";
+pub const BOTH_LIGHT: &str = "Windows and your apps already use light mode.";
 
 #[cfg(test)]
 mod tests {
@@ -1207,6 +1439,40 @@ mod tests {
         }
     }
 
+    /// Windows lab 0.8.5: opening a list (expand) and a menu answered `change: none`; the run's ui outcome said
+    /// "changed" with an empty change list.
+    #[test]
+    fn acts_that_change_nothing_are_no_change() {
+        let mut s = Session::new(Some(true));
+        let mut b = |req: &Value| -> Result<Value, String> {
+            Ok(match req["op"].as_str() {
+                Some("act") => json!({"ok": true, "change": "none", "now": "[x1] list box \"Choose your mode\" expanded"}),
+                _ => json!({"ok": true, "outline": "[x1] list box \"Choose your mode\" collapsed = \"Dark\""}),
+            })
+        };
+        s.call(Os::Windows, &json!({"op": "open", "app": "settings", "page": "colors"}), &mut b);
+        s.call(Os::Windows, &json!({"op": "act", "ref": "x1", "action": "expand"}), &mut b);
+        let t = s.summary().unwrap();
+        assert_eq!((t["acts"].as_u64(), t["outcome"].as_str(), t["changed"].clone()), (Some(1), Some("looked"), json!([])));
+    }
+
+    /// Another app's Settings button seen and never pressed: looked at before giving up; pressed, or not seen: no.
+    #[test]
+    fn an_apps_settings_page_is_looked_at_before_giving_up() {
+        let mut b = |req: &Value| -> Result<Value, String> {
+            Ok(match req["op"].as_str() {
+                Some("act") => json!({"ok": true, "change": "none", "now": "[b1] button \"Settings\""}),
+                _ => json!({"ok": true, "outline": "window \"Notepad\"\n[m1] menu item \"View\" collapsed\n[b1] button \"Settings\"\n"}),
+            })
+        };
+        let mut s = Session { said: "turn on word wrap in Notepad".into(), ..Session::new(Some(true)) };
+        assert!(!s.settings_unseen());
+        s.call(Os::Windows, &json!({"op": "open", "app": "app", "name": "Notepad"}), &mut b);
+        assert!(s.settings_unseen());
+        s.call(Os::Windows, &json!({"op": "act", "ref": "b1", "action": "invoke"}), &mut b);
+        assert!(!s.settings_unseen());
+    }
+
     #[test]
     fn asks_once_before_anything_opens() {
         let mut sent = vec![];
@@ -1230,6 +1496,40 @@ mod tests {
     }
 
     #[test]
+    fn an_act_without_its_action_is_a_press_only_when_it_toggled() {
+        let mut s = Session::new(Some(true));
+        let mut b = |req: &Value| -> Result<Value, String> {
+            Ok(match (req["op"].as_str(), req["action"].as_str()) {
+                (Some("open"), _) => json!({"ok": true, "outline": "window \"Settings\"\n[b2] button \"Calendars\"\n"}),
+                // The driver took invoke: the press showed the account's switch, nothing toggled.
+                (_, Some("")) => json!({"ok": true, "change": "none", "now": "[b2] toggle \"Calendars\" on", "undo": null}),
+                _ => json!({"ok": true, "change": "reversible", "now": "[b2] toggle \"Calendars\" off", "undo": {"kind": "toggle", "label": "Calendars", "on": true}}),
+            })
+        };
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "open", "app": "system_settings", "page": "com.apple.Internet-Accounts-Settings.extension"}), &mut b)["ok"], true);
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "act", "ref": "b2"}), &mut b)["ok"], true);
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "act", "ref": "b2", "action": "toggle"}), &mut b)["ok"], true, "the switch is still to be pressed");
+        assert_eq!(s.call(Os::MacOs, &json!({"op": "act", "ref": "b2", "action": "toggle"}), &mut b)["error"], "pressed_already");
+    }
+
+    #[test]
+    fn the_same_call_a_third_time_in_a_row_is_refused() {
+        let mut sent = vec![];
+        let mut s = Session::new(Some(true));
+        let mut b = ok_bridge(&mut sent);
+        assert_eq!(s.call(Os::Windows, &json!({"op": "open", "app": "settings", "page": "ms-settings:colors"}), &mut b)["ok"], true);
+        let read = json!({"op": "read", "page": "camera", "ref": "c1", "value": "meet.google.com"});
+        assert_eq!(s.call(Os::Windows, &read, &mut b)["ok"], true);
+        assert_eq!(s.call(Os::Windows, &read, &mut b)["ok"], true, "a second read may see a late change");
+        assert_eq!(s.call(Os::Windows, &read, &mut b)["error"], "same_again");
+        assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "a1", "action": "select"}), &mut b)["ok"], true, "another call goes through");
+        assert_eq!(s.call(Os::Windows, &read, &mut b)["ok"], true, "not in a row any more");
+        drop(b);
+        assert_eq!(sent.len(), 5, "the refused call never reached the window");
+        assert_eq!(s.summary().unwrap()["steps"].as_u64(), Some(6), "a refused repeat still counts toward the step limit");
+    }
+
+    #[test]
     fn after_the_yes_it_works_and_is_tagged() {
         let mut sent = vec![];
         let mut s = Session::new(Some(true));
@@ -1237,12 +1537,19 @@ mod tests {
         assert_eq!(s.call(Os::Windows, &json!({"op": "open", "app": "settings", "page": "ms-settings:colors"}), &mut b)["ok"], true);
         assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "c1", "action": "toggle"}), &mut b)["now"], "[c1] toggle \"Transparency effects\" off");
         assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "c1; rm", "action": "toggle"}), &mut b)["error"], "bad_request");
+        // No action: sent as "", the driver takes the one the element's role takes.
+        assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "m6", "value": "Word wrap"}), &mut b)["ok"], true);
+        // A switch is pressed once also without the action (c1 was toggled); an act without the action whose answer
+        // only shows a switch (no toggle's undo) pressed none.
+        assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "c1"}), &mut b)["error"], "pressed_already");
+        assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "m6"}), &mut b)["ok"], true);
         assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "t1", "action": "set_value", "value": "x".repeat(201)}), &mut b)["error"], "bad_request");
         drop(b);
         assert_eq!(sent[0], json!({"op": "open", "app": "settings", "page": "colors"}));
         assert_eq!(sent[1], json!({"op": "act", "ref": "c1", "action": "toggle", "value": null}));
+        assert_eq!(sent[2], json!({"op": "act", "ref": "m6", "action": "", "value": "Word wrap"}));
         let t = s.summary().unwrap();
-        assert_eq!((t["steps"].as_u64(), t["acts"].as_u64(), t["outcome"].as_str()), (Some(2), Some(1), Some("changed")));
+        assert_eq!((t["steps"].as_u64(), t["acts"].as_u64(), t["outcome"].as_str()), (Some(4), Some(3), Some("changed")));
         assert_eq!(t["apps"], json!(["settings"]));
         assert_eq!(t["log"][1], json!({"op": "act", "ok": true, "ref": "c1", "action": "toggle"}));
         assert!(!t.to_string().contains("window \\\"Settings\\\""), "no screen text in the tag");
@@ -1271,6 +1578,13 @@ mod tests {
         let n = sent.len();
         assert_eq!(yes.call(Os::Windows, &json!({"op": "open", "page": "camera"}), &mut ok_bridge(&mut sent))["ok"], true);
         assert_eq!((sent[n]["app"].as_str(), sent[n]["page"].as_str()), (Some("chrome"), Some("camera")), "the browser the yes was for, not Settings");
+        // Another spelling of a browser page, still without the app (gate df2cf4a): that page of the browser in use.
+        for (alias, page) in [("settings:microphone", "microphone"), ("content/notifications", "notifications"), ("chrome://settings/content/location", "location")] {
+            let n = sent.len();
+            assert_eq!(yes.call(Os::Windows, &json!({"op": "open", "page": alias}), &mut ok_bridge(&mut sent))["ok"], true, "{alias}");
+            assert_eq!((sent[n]["app"].as_str(), sent[n]["page"].as_str()), (Some("chrome"), Some(page)), "{alias}");
+        }
+        assert_eq!((browser_alias("ms-settings:camera"), browser_alias("camera")), (None, Some("camera")), "Windows' own camera page stays Settings'");
         let both = Session { checked: true, said: "chrome or edge, meet.google.com".into(), ..Session::new(None) }.call(Os::Windows, &json!({"op": "open", "site": "meet.google.com"}), &mut ok_bridge(&mut sent));
         assert_eq!(both["error"], "bad_request", "two browsers named: the model says which");
     }
@@ -1280,8 +1594,9 @@ mod tests {
         let mut sent = vec![];
         let mut s = Session::new(Some(true));
         let mut b = ok_bridge(&mut sent);
-        for _ in 0..MAX_STEPS {
-            assert_eq!(s.call(Os::MacOs, &json!({"op": "read"}), &mut b)["ok"], true);
+        for i in 0..MAX_STEPS {
+            // Alternating reads: the same one three times in a row is refused (`SAME_AGAIN`).
+            assert_eq!(s.call(Os::MacOs, &json!({"op": "read", "full": i % 2 == 0}), &mut b)["ok"], true);
         }
         let r = s.call(Os::MacOs, &json!({"op": "read"}), &mut b);
         assert_eq!(r["error"], "refused", "{r}");

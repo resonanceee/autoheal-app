@@ -51,6 +51,13 @@ pub struct Scenario {
     /// the authorization prompt it brings up (shown over the window until the user approves it: a turn's
     /// `"approve": true`), its `goto` taken only then; a page's `"modal": true` is a sheet over the app's window (Wi-Fi's
     /// Details), which opening another page of the app leaves up.
+    /// Windows' ways (the Windows test of 0.8.5): a `"list box"` with `"options"` opens (its choices show) and is picked
+    /// from; a page's `"dialog": true` is a classic dialog (Folder Options) whose switches and `"tree item"` check boxes
+    /// are kept only by its Apply or OK (Cancel, or the window closed, puts them back), its OK closing it, and opening
+    /// it again while it is open brings that one forward; a `"menu item"` with `"items"` is a menu (its items show
+    /// while it is expanded, a switch in it closes it); an app's `"windows": true` keeps its state per window (Notepad):
+    /// opening it while a window of it is open brings the topmost one forward, else a new window starts as the page
+    /// says.
     /// The real driver (`autoheal_a11y::Driver`) reads and acts on them as the GUI would.
     #[serde(default)]
     pub ui: serde_json::Map<String, Value>,
@@ -61,6 +68,16 @@ pub struct Scenario {
     /// Low Data Mode on the network the machine uses (`Machine::low_data`); unset: it can't tell.
     #[serde(default)]
     pub low_data: Option<bool>,
+    /// Windows' colour mode (`Machine::light_theme`): `{"apps_light": bool, "windows_light": bool}`; unset: it can't
+    /// tell.
+    #[serde(default)]
+    pub theme: Option<Theme>,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Theme {
+    pub apps_light: bool,
+    pub windows_light: bool,
 }
 
 #[derive(Deserialize, Clone)]
@@ -120,9 +137,47 @@ pub struct SimUi {
     authorizing: Option<Option<String>>,
     /// The name of each element acted on, in order.
     pub pressed: Vec<String>,
+    /// The windows of apps that keep their state per window (`"windows": true`), topmost last: page keys
+    /// (`"app Notepad#2"`).
+    pub wins: Vec<String>,
+    /// `attach`: the window every snapshot reads until the next launch.
+    pinned: Option<String>,
 }
 
 impl SimUi {
+    pub fn new(mut pages: serde_json::Map<String, Value>) -> Self {
+        // A case's variant drops a base window by setting it to null.
+        pages.retain(|_, v| !v.is_null());
+        SimUi { pages, open: None, sheet: None, authorizing: None, pressed: vec![], wins: vec![], pinned: None }
+    }
+
+    /// The page shown now (an open window's state).
+    pub fn page(&self, key: &str) -> Option<&Value> {
+        self.pages.get(key)
+    }
+
+    /// Another window of an app that keeps its state per window opens in front (the user started one), from the
+    /// app's page as the scenario has it; its key.
+    pub fn new_window(&mut self, app: &str) -> Option<String> {
+        let base = self.pages.get(app)?.clone();
+        let key = format!("{app}#{}", self.wins.len() + 2);
+        self.pages.insert(key.clone(), base);
+        self.wins.push(key.clone());
+        self.open = Some(key.clone());
+        Some(key)
+    }
+
+    /// The window `key` closes (the user closed it): a classic dialog's changes not applied go back.
+    pub fn close(&mut self, key: &str) {
+        if let Some(p) = self.pages.get_mut(key) {
+            revert(p);
+            p["closed"] = json!(true);
+        }
+        self.wins.retain(|w| w != key);
+        if self.open.as_deref() == Some(key) {
+            self.open = self.wins.last().cloned();
+        }
+    }
     /// The user approved the authorization prompt: it goes, and its button's `goto` is taken.
     pub fn approve(&mut self) {
         if let Some(to) = self.authorizing.take() {
@@ -132,6 +187,54 @@ impl SimUi {
             }
         }
     }
+}
+
+/// The page as it shows now: an element with `"when": [list box, choice]` only while that list box (anywhere on the
+/// page) has that choice (Windows' Colors page shows "Choose your default app mode" only with Custom chosen).
+fn shown_now(page: &Value) -> Value {
+    fn values(v: &Value, out: &mut Vec<(String, String)>) {
+        if let (Some(n), Some(x)) = (v["name"].as_str(), v["value"].as_str()) {
+            out.push((n.into(), x.into()));
+        }
+        v["children"].as_array().into_iter().flatten().for_each(|c| values(c, out));
+    }
+    fn hide(v: &mut Value, vals: &[(String, String)]) {
+        if let Some(w) = v["when"].as_array().filter(|w| w.len() == 2) {
+            let want = (w[0].as_str().unwrap_or("").to_string(), w[1].as_str().unwrap_or("").to_string());
+            if !vals.contains(&want) {
+                v["hidden"] = json!(true);
+            }
+        }
+        v["children"].as_array_mut().into_iter().flatten().for_each(|c| hide(c, vals));
+    }
+    let mut vals = vec![];
+    values(page, &mut vals);
+    let mut p = page.clone();
+    hide(&mut p, &vals);
+    p
+}
+
+/// A classic dialog's switches as they were applied last (`"saved"`): Cancel or closing the window without OK.
+fn revert(v: &mut Value) {
+    if let Some(o) = v.as_object_mut().and_then(|o| o.remove("saved")) {
+        v["on"] = o;
+    }
+    v["children"].as_array_mut().into_iter().flatten().for_each(revert);
+}
+
+/// A classic dialog's Apply or OK: its switches are kept as they show.
+fn commit(v: &mut Value) {
+    v.as_object_mut().map(|o| o.remove("saved"));
+    v["children"].as_array_mut().into_iter().flatten().for_each(commit);
+}
+
+/// Every menu of the page closes (a choice in one was made).
+fn close_menus(v: &mut Value) {
+    if v["items"].is_array() {
+        v["expanded"] = json!(false);
+    }
+    v["children"].as_array_mut().into_iter().flatten().for_each(close_menus);
+    v["items"].as_array_mut().into_iter().flatten().for_each(close_menus);
 }
 
 /// A toggle pressed with `"lag"` (`flip_in` snapshots left) shows its new state once that runs out.
@@ -160,6 +263,7 @@ fn sim_role(word: &str) -> autoheal_a11y::Role {
         "link" => Link,
         "tab" => Tab,
         "menu item" => MenuItem,
+        "tree item" => TreeItem,
         "text" => Text,
         "heading" => Heading,
         "window" => Window,
@@ -173,6 +277,11 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
     let secret = v["secret"] == true;
     let acts = match role {
         Role::Toggle => vec![Act::Toggle],
+        // A menu (Notepad's View) opens; a switch in it (Word wrap) toggles or is pressed; a check box in a classic
+        // dialog's tree (Folder Options) toggles.
+        Role::MenuItem if v["items"].is_array() => vec![Act::Expand, Act::Collapse, Act::Invoke],
+        Role::MenuItem if v["on"].is_boolean() => vec![Act::Invoke, Act::Toggle],
+        Role::TreeItem if v["on"].is_boolean() => vec![Act::Toggle],
         Role::Button | Role::Link | Role::MenuItem => vec![Act::Invoke],
         Role::Radio | Role::ListItem | Role::Tab => vec![Act::Select],
         Role::TextField => vec![Act::SetValue, Act::Focus],
@@ -181,7 +290,7 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
         Role::ComboBox | Role::Slider => vec![Act::SetValue],
         _ => vec![],
     };
-    let mut children: Vec<autoheal_a11y::Node> = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().map(|(i, c)| sim_node(c, format!("{key}/{i}"))).collect());
+    let mut children: Vec<autoheal_a11y::Node> = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().filter(|(_, c)| c["hidden"] != true).map(|(i, c)| sim_node(c, format!("{key}/{i}"))).collect());
     // An open list box shows its choices (`options`), the one it has selected.
     if v["expanded"] == true {
         let now = v["value"].as_str().unwrap_or("");
@@ -193,6 +302,13 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
             acts: vec![Act::Select],
             ..Default::default()
         }));
+    } else if let Some(i) = v["options"].as_array().and_then(|o| o.iter().position(|x| x == &v["value"])) {
+        // A closed one shows its choice under it, as WinUI's list boxes do on Windows' Colors page.
+        children.push(autoheal_a11y::Node { key: format!("{key}/option{i}"), role: Role::ListItem, name: v["value"].as_str().unwrap_or("").into(), selected: Some(true), acts: vec![Act::Select], ..Default::default() });
+    }
+    // An open menu shows its items.
+    if v["expanded"] == true {
+        children.extend(v["items"].as_array().into_iter().flatten().enumerate().map(|(i, c)| sim_node(c, format!("{key}/item{i}"))));
     }
     autoheal_a11y::Node {
         key,
@@ -201,7 +317,7 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
         value: v["value"].as_str().map(String::from),
         checked: v["on"].as_bool(),
         selected: v["selected"].as_bool(),
-        expanded: v["options"].is_array().then(|| v["expanded"] == true),
+        expanded: (v["options"].is_array() || v["items"].is_array()).then(|| v["expanded"] == true),
         secret,
         acts,
         children,
@@ -219,7 +335,10 @@ impl SimUi {
             _ => self.pages.get_mut(self.open.as_ref()?)?,
         };
         for i in parts {
-            v = v["children"].get_mut(i.parse::<usize>().ok()?)?;
+            v = match i.strip_prefix("item") {
+                Some(n) => v["items"].get_mut(n.parse::<usize>().ok()?)?,
+                None => v["children"].get_mut(i.parse::<usize>().ok()?)?,
+            };
         }
         Some(v)
     }
@@ -229,15 +348,29 @@ impl autoheal_a11y::Platform for SimUi {
     fn launch(&mut self, t: &autoheal_a11y::Target) -> Result<(), autoheal_a11y::Fail> {
         // Any other app: by its name, as the OS layer finds it (the case's "app <name>" window, matched like an
         // installed app's name: "Teams" is Microsoft Teams); none installed by that name is not found.
+        self.pinned = None;
         if t.app == autoheal_a11y::App::Other {
-            let apps: Vec<(String, Vec<String>)> = self.pages.keys().filter(|k| !k.contains('/')).filter_map(|k| k.strip_prefix("app ").map(|n| (k.clone(), vec![n.to_string()]))).collect();
+            let apps: Vec<(String, Vec<String>)> = self.pages.keys().filter(|k| !k.contains(['/', '#'])).filter_map(|k| k.strip_prefix("app ").map(|n| (k.clone(), vec![n.to_string()]))).collect();
             self.open = autoheal_a11y::allow::best_app(&apps, &t.page).map(String::from);
+            // An app that keeps its state per window: its topmost window open comes forward, else a new one starts.
+            if let Some(app) = self.open.clone().filter(|k| self.pages[k]["windows"] == true) {
+                match self.wins.iter().rev().find(|w| w.starts_with(&format!("{app}#"))).cloned() {
+                    Some(w) => self.open = Some(w),
+                    None => {
+                        self.new_window(&app);
+                    }
+                }
+            }
             return match self.open {
                 Some(_) => Ok(()),
                 None => Err(autoheal_a11y::Fail::new("not_found", format!("No app called {} is installed.", t.page))),
             };
         }
         let k = format!("{} {}", t.app.name(), t.page);
+        // A classic dialog closed (its OK, Cancel): opened again, as it was applied last.
+        if let Some(p) = self.pages.get_mut(&k).filter(|p| p["closed"] == true) {
+            p.as_object_mut().map(|o| o.remove("closed"));
+        }
         let start = format!("{} ", t.app.name());
         // A sheet open over the app's window (`"modal"`, Wi-Fi's Details on macOS) stays: opening a page brings the
         // window forward with it.
@@ -251,6 +384,15 @@ impl autoheal_a11y::Platform for SimUi {
         Ok(())
     }
     fn snapshot(&mut self, _: autoheal_a11y::App) -> Result<autoheal_a11y::Node, autoheal_a11y::Fail> {
+        if let Some(w) = &self.pinned {
+            if self.pages.get(w).is_none_or(|p| p["closed"] == true) {
+                return Err(autoheal_a11y::Fail::new("no_window", "That window is closed."));
+            }
+            self.open = Some(w.clone());
+        }
+        if self.open.as_ref().and_then(|k| self.pages.get(k)).is_some_and(|p| p["closed"] == true) {
+            return Err(autoheal_a11y::Fail::new("no_window", "Nothing is open."));
+        }
         if let Some(p) = self.open.clone().and_then(|k| self.pages.get_mut(&k)) {
             settle(p);
         }
@@ -258,7 +400,7 @@ impl autoheal_a11y::Platform for SimUi {
             return Ok(sim_node(s, "sheet".into()));
         }
         let page = self.open.as_ref().and_then(|k| self.pages.get(k)).ok_or_else(|| autoheal_a11y::Fail::new("no_window", "Nothing is open."))?;
-        let mut w = sim_node(page, "w".into());
+        let mut w = sim_node(&shown_now(page), "w".into());
         w.role = autoheal_a11y::Role::Window;
         Ok(w)
     }
@@ -299,7 +441,31 @@ impl autoheal_a11y::Platform for SimUi {
             (c["value"], c["expanded"]) = (pick, json!(false));
             return Ok(());
         }
+        let dialog = self.open.as_ref().and_then(|k| self.pages.get(k)).is_some_and(|p| p["dialog"] == true);
         let n = self.node_mut(key).ok_or_else(gone)?;
+        // A classic dialog's buttons: Apply keeps what its switches show, OK keeps it and closes it, Cancel and Close
+        // put them back and close it.
+        if dialog && n["role"] == "button" && act == Act::Invoke {
+            let name = n["name"].as_str().unwrap_or("").to_lowercase();
+            let page = self.open.clone().and_then(|k| self.pages.get_mut(&k)).ok_or_else(gone)?;
+            match name.as_str() {
+                "apply" | "applica" => commit(page),
+                "ok" => {
+                    commit(page);
+                    page["closed"] = json!(true);
+                }
+                "cancel" | "annulla" | "close" | "chiudi" => {
+                    revert(page);
+                    page["closed"] = json!(true);
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
+        if n["items"].is_array() {
+            n["expanded"] = json!(matches!(act, Act::Expand | Act::Invoke));
+            return Ok(());
+        }
         let sheet = n.get("sheet").cloned();
         if n["auth"].is_object() && act == Act::Invoke {
             let (to, prompt) = (n["goto"].as_str().map(String::from), n["auth"].clone());
@@ -317,9 +483,19 @@ impl autoheal_a11y::Platform for SimUi {
             n["expanded"] = json!(matches!(act, Act::Expand | Act::Invoke));
             return Ok(());
         }
+        let in_menu = key.contains("/item");
         match (n["role"].as_str().unwrap_or(""), act) {
             ("toggle", Act::Toggle) if n["lag"].as_u64().is_some_and(|l| l > 0) => n["flip_in"] = n["lag"].clone(),
-            ("toggle", Act::Toggle) => n["on"] = json!(n["on"] != true),
+            ("toggle" | "tree item" | "menu item", Act::Toggle | Act::Invoke) if n["on"].is_boolean() => {
+                if dialog && n.get("saved").is_none() {
+                    n["saved"] = n["on"].clone();
+                }
+                n["on"] = json!(n["on"] != true);
+                // A switch in a menu closes the menu.
+                if in_menu && let Some(p) = self.open.clone().and_then(|k| self.pages.get_mut(&k)) {
+                    close_menus(p);
+                }
+            }
             ("radio", Act::Select | Act::Invoke) => {
                 // One choice per group: the others in it go off.
                 if let Some(sibs) = parent.and_then(|p| self.node_mut(&p)).and_then(|p| p["children"].as_array_mut()) {
@@ -338,6 +514,16 @@ impl autoheal_a11y::Platform for SimUi {
     }
     fn esc_down(&self) -> bool {
         false
+    }
+    fn window(&self) -> Option<String> {
+        self.open.clone()
+    }
+    fn attach(&mut self, _: autoheal_a11y::App, id: &str) -> Result<(), autoheal_a11y::Fail> {
+        if self.pages.get(id).is_none_or(|p| p["closed"] == true) {
+            return Err(autoheal_a11y::Fail::new("no_window", "That window is closed."));
+        }
+        (self.pinned, self.open) = (Some(id.to_string()), Some(id.to_string()));
+        Ok(())
     }
 }
 
@@ -686,7 +872,7 @@ impl Machine for Sim<'_> {
         };
         let pages = self.s.ui.clone();
         let d = self.ui.get_or_insert_with(|| {
-            let mut d = autoheal_a11y::Driver::new(Box::new(SimUi { pages, open: None, sheet: None, authorizing: None, pressed: vec![] }), os);
+            let mut d = autoheal_a11y::Driver::new(Box::new(SimUi::new(pages)), os);
             (d.poll, d.open_timeout, d.settle_timeout) = (std::time::Duration::ZERO, std::time::Duration::from_millis(50), std::time::Duration::ZERO);
             d
         });
@@ -719,6 +905,30 @@ impl Machine for Sim<'_> {
 
     fn low_data(&mut self) -> Option<bool> {
         self.s.low_data
+    }
+
+    /// The scenario's colour mode, or what its Colors page's list boxes show now, as the registry follows Settings: the
+    /// first list box is "Choose your mode" (its choices light, dark, custom, in that order, in any language), and with
+    /// custom the app list (its name says app) and the Windows one.
+    fn light_theme(&mut self) -> Option<(bool, bool)> {
+        let base = self.s.theme.map(|t| (t.apps_light, t.windows_light))?;
+        let pages = self.ui.as_ref().map_or(&self.s.ui, |d| &d.p.pages);
+        let Some(page) = pages.get("settings colors") else { return Some(base) };
+        fn lists(v: &Value, out: &mut Vec<(String, usize)>) {
+            if let Some(i) = v["options"].as_array().and_then(|o| o.iter().position(|x| x == &v["value"])) {
+                out.push((v["name"].as_str().unwrap_or("").to_lowercase(), i));
+            }
+            v["children"].as_array().into_iter().flatten().for_each(|c| lists(c, out));
+        }
+        let mut l = vec![];
+        lists(page, &mut l);
+        let light = |app: bool| l.iter().skip(1).find(|(n, _)| n.contains("app") == app).is_some_and(|(_, i)| *i == 0);
+        Some(match l.first().map(|x| x.1) {
+            Some(0) => (true, true),
+            Some(1) => (false, false),
+            Some(2) => (light(true), light(false)),
+            _ => base,
+        })
     }
 
     fn rollback(&mut self) -> Value {
@@ -795,6 +1005,204 @@ mod tests {
         assert_eq!(m.actions, ["ui Switched off in Settings: \"Transparency effects\""]);
         assert!(!m.ui(&json!({"op": "read", "full": true})).unwrap().to_string().contains("4711"));
         assert_eq!(m.ui(&json!({"op": "open", "app": "settings", "page": "privacy-microphone"})).unwrap()["error"], "not_allowed");
+    }
+
+    /// The ref of the element labelled `label` in an outline (or a changes list).
+    fn ref_in(text: &Value, label: &str) -> String {
+        text.as_str().and_then(|t| t.lines().filter_map(autoheal_a11y::outline::parse).find(|l| l.label == label)).map(|l| l.r).unwrap_or_else(|| panic!("{label} not in {text}"))
+    }
+
+    /// Windows test of 0.8.5: "Choose your mode" (a list box) got select on its closed list (unsupported, a step lost),
+    /// then expand and select, and the change had no undo. A choice named on the list box is one act; picked from the
+    /// open list it is the same change; either way the report lists it with its undo, which puts the choice back.
+    #[test]
+    fn a_choice_in_a_windows_list_box_is_one_act_with_its_undo() {
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "rules": {}, "ui": {"settings colors": {"name": "Settings", "children": [
+            {"role": "list box", "name": "Choose your mode", "value": "Dark", "options": ["Light", "Dark", "Custom"]}]}}})).unwrap();
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "settings", "page": "colors"})).unwrap();
+        let x = ref_in(&o["outline"], "Choose your mode");
+        let a = m.ui(&json!({"op": "act", "ref": x, "action": "select", "value": "Light"})).unwrap();
+        assert_eq!((a["ok"].as_bool(), a["change"].as_str()), (Some(true), Some("reversible")), "{a}");
+        assert!(a["now"].as_str().unwrap().ends_with("= \"Light\""), "{a}");
+        assert_eq!((a["undo"]["kind"].as_str(), a["undo"]["label"].as_str(), a["undo"]["value"].as_str()), (Some("choose"), Some("Choose your mode"), Some("Dark")));
+        assert_eq!(m.ui_report, [json!({"summary": "Chosen in Settings: \"Choose your mode\": \"Light\"", "undo": true})]);
+        let back = m.ui(&json!({"op": "undo", "restore": a["undo"]})).unwrap();
+        assert_eq!(back["ok"], true, "{back}");
+        assert_eq!(m.ui.as_ref().unwrap().p.pages["settings colors"]["children"][0]["value"], "Dark", "the choice back");
+        // Opened, then picked from the list: the same one change with its undo; opening it is none.
+        let o = m.ui(&json!({"op": "open", "app": "settings", "page": "colors"})).unwrap();
+        let x = ref_in(&o["outline"], "Choose your mode");
+        let e = m.ui(&json!({"op": "act", "ref": x, "action": "expand"})).unwrap();
+        assert_eq!(e["change"], "none");
+        let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let pick = m.ui(&json!({"op": "act", "ref": ref_in(&read["outline"], "Custom"), "action": "select"})).unwrap();
+        assert_eq!((pick["change"].as_str(), pick["undo"]["value"].as_str()), (Some("reversible"), Some("Dark")), "{pick}");
+        assert!(pick["now"].as_str().unwrap().contains("\"Choose your mode\"") && pick["now"].as_str().unwrap().ends_with("= \"Custom\""), "{pick}");
+        // A choice it doesn't have: said, with what it has; no value: it only opens.
+        let o = m.ui(&json!({"op": "open", "app": "settings", "page": "colors"})).unwrap();
+        let x = ref_in(&o["outline"], "Choose your mode");
+        let bad = m.ui(&json!({"op": "act", "ref": x, "action": "select", "value": "Purple"})).unwrap();
+        assert_eq!(bad["error"], "not_found");
+        assert!(bad["message"].as_str().unwrap().contains("\"Light\""), "{bad}");
+        assert_eq!(m.ui_report.len(), 2, "{:?}", m.ui_report);
+    }
+
+    fn folder_options() -> Value {
+        json!({"id": "t", "rules": {}, "ui": {"control_panel Microsoft.FolderOptions": {"name": "File Explorer Options", "dialog": true, "children": [
+            {"role": "tab", "name": "General"}, {"role": "tab", "name": "View", "selected": true},
+            {"role": "tree item", "name": "Hide extensions for known file types", "on": true},
+            {"role": "button", "name": "OK"}, {"role": "button", "name": "Cancel"}, {"role": "button", "name": "Apply"}]}}})
+    }
+
+    /// Windows test of 0.8.5: Folder Options' check box changed, Apply pressed (and listed as a change), the dialog
+    /// left open, the undo said impossible and the next open found no window. The check box's change is applied at
+    /// once, the run's end closes the dialog with OK, Apply and OK are no changes, and the undo opens it again, puts
+    /// the check back and applies it.
+    #[test]
+    fn a_classic_dialogs_check_box_is_applied_closed_and_undone() {
+        let mut m = Sim::new(serde_json::from_value(folder_options()).unwrap(), None);
+        m.ui_on = true;
+        let key = "control_panel Microsoft.FolderOptions";
+        let o = m.ui(&json!({"op": "open", "app": "control_panel", "page": "Microsoft.FolderOptions"})).unwrap();
+        let e = ref_in(&o["outline"], "Hide extensions for known file types");
+        let t = m.ui(&json!({"op": "act", "ref": e, "action": "toggle"})).unwrap();
+        assert_eq!((t["change"].as_str(), t["undo"]["kind"].as_str(), t["undo"]["apply"].as_str()), (Some("reversible"), Some("toggle"), Some("Apply")), "{t}");
+        let page = |m: &Sim| m.ui.as_ref().unwrap().p.pages[key].clone();
+        assert_eq!((page(&m)["children"][2]["on"].clone(), page(&m)["children"][2].get("saved").is_none()), (json!(false), true), "applied at once");
+        // The model's own Apply and OK: no changes of their own.
+        let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let apply = m.ui(&json!({"op": "act", "ref": ref_in(&read["outline"], "Apply"), "action": "invoke"})).unwrap();
+        assert_eq!(apply["change"], "none", "{apply}");
+        assert_eq!(m.ui_report, [json!({"summary": "Switched off in File Explorer Options: \"Hide extensions for known file types\"", "undo": true})], "named after its window");
+        // Open again while it is open: that window, read as it is.
+        let again = m.ui(&json!({"op": "open", "app": "control_panel", "page": "Microsoft.FolderOptions"})).unwrap();
+        assert!(again["outline"].as_str().unwrap().contains("\"Hide extensions for known file types\" off"), "{again}");
+        // The run ends: its OK closes it.
+        assert_eq!(m.ui(&json!({"op": "finish"})).unwrap()["closed"], true);
+        assert_eq!(page(&m)["closed"], true);
+        assert_eq!(m.ui(&json!({"op": "finish"})).unwrap()["closed"], false, "once");
+        // Undo: opened again, checked back, applied; closed at the end of that run too.
+        let back = m.ui(&json!({"op": "undo", "restore": t["undo"]})).unwrap();
+        assert_eq!(back["ok"], true, "{back}");
+        assert_eq!((page(&m)["children"][2]["on"].clone(), page(&m)["children"][2].get("saved").is_none()), (json!(true), true), "back on, applied");
+        assert_eq!(m.ui(&json!({"op": "finish"})).unwrap()["closed"], true);
+        // OK pressed by the model after the change (it closes the dialog): the read-back opens it again and finds it as
+        // applied (gate file-extensions-windows-ui@it: said "did not stay").
+        let mut m = Sim::new(serde_json::from_value(folder_options()).unwrap(), None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "control_panel", "page": "Microsoft.FolderOptions"})).unwrap();
+        // Its Apply pressed first, for nothing: no step on the way to the check box.
+        assert_eq!(m.ui(&json!({"op": "act", "ref": ref_in(&o["outline"], "Apply"), "action": "invoke"})).unwrap()["change"], "none");
+        let t = m.ui(&json!({"op": "act", "ref": ref_in(&o["outline"], "Hide extensions for known file types"), "action": "toggle"})).unwrap();
+        assert_eq!(t["undo"]["path"], Value::Null, "{t}");
+        let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        assert_eq!(m.ui(&json!({"op": "act", "ref": ref_in(&read["outline"], "OK"), "action": "invoke"})).unwrap()["change"], "none");
+        let c = m.ui(&json!({"op": "check", "restore": t["undo"], "now": t["now"]})).unwrap();
+        assert!(c["ok"] == true && c["now"].as_str().unwrap().ends_with("\"Hide extensions for known file types\" off"), "{c}");
+        // Cancel closes it: no change, and no error for the window gone.
+        let mut m = Sim::new(serde_json::from_value(folder_options()).unwrap(), None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "control_panel", "page": "Microsoft.FolderOptions"})).unwrap();
+        assert_eq!(m.ui(&json!({"op": "act", "ref": ref_in(&o["outline"], "Cancel"), "action": "invoke"})).unwrap()["change"], "none");
+    }
+
+    /// Windows' Colors page as it is: "Choose your mode" with its choice under it; the Windows and app lists only with
+    /// Custom. `labels`: the page's words (English, or an Italian Windows).
+    fn colors(labels: [&str; 6]) -> Value {
+        let [mode, win, app, light, dark, custom] = labels;
+        let lb = |n: &str, v: &str, opts: Value, when: Option<Value>| {
+            let mut x = json!({"role": "list box", "name": n, "value": v, "options": opts});
+            if let Some(w) = when {
+                x["when"] = w;
+            }
+            x
+        };
+        json!({"id": "t", "rules": {}, "theme": {"apps_light": false, "windows_light": false}, "ui": {"settings colors": {"name": "Settings", "children": [
+            {"role": "group", "name": mode, "children": [lb(mode, dark, json!([light, dark, custom]), None)]},
+            lb(win, dark, json!([light, dark]), Some(json!([mode, custom]))),
+            lb(app, dark, json!([light, dark]), Some(json!([mode, custom]))),
+            {"role": "toggle", "name": "Transparency effects", "on": true}]}}})
+    }
+
+    /// The Windows re-run: "switch apps to light mode" made no act at all, twice. The yes is done by rule:
+    /// Custom first, then the apps' own list, each a choice with its undo, the registry read back (apps light, Windows
+    /// still dark); Undo, newest first, puts both back. An Italian Windows' words too.
+    #[test]
+    fn apps_only_light_mode_by_rule_and_undone() {
+        for labels in [
+            ["Choose your mode", "Choose your default Windows mode", "Choose your default app mode", "Light", "Dark", "Custom"],
+            ["Scegli la modalità", "Scegli la modalità di Windows predefinita", "Scegli la modalità app predefinita", "Chiaro", "Scuro", "Personalizzato"],
+        ] {
+            let mut m = Sim::new(serde_json::from_value(colors(labels)).unwrap(), None);
+            m.ui_on = true;
+            let mut s = crate::ui::Session::new(Some(true));
+            let (mut out, mut trace) = (crate::agent::Outcome::default(), vec![]);
+            assert!(crate::ui::theme_apply(&mut s, &mut m, false, crate::ui::Scope::Apps, &mut out, &mut trace), "{trace:?}");
+            assert_eq!((out.status.as_str(), out.summary.as_str()), ("fixed", crate::ui::APPS_NOW_LIGHT), "{trace:?}");
+            assert_eq!(m.light_theme(), Some((true, false)), "apps light, Windows still dark");
+            let summaries: Vec<String> = m.ui_report.iter().map(|r| r["summary"].as_str().unwrap_or("").to_string()).collect();
+            assert_eq!(summaries, [format!("Chosen in Settings: \"{}\": \"{}\"", labels[0], labels[5]), format!("Chosen in Settings: \"{}\": \"{}\"", labels[2], labels[3])]);
+            for r in m.ui_restore.clone().iter().rev() {
+                let back = m.ui(&json!({"op": "undo", "restore": r})).unwrap();
+                assert_eq!(back["ok"], true, "{back}");
+            }
+            assert_eq!(m.light_theme(), Some((false, false)), "both back");
+            assert_eq!(m.ui.as_ref().unwrap().p.pages["settings colors"]["children"][0]["children"][0]["value"], labels[4]);
+        }
+        // Windows and apps together: "Choose your mode" alone.
+        let mut m = Sim::new(serde_json::from_value(colors(["Choose your mode", "Choose your default Windows mode", "Choose your default app mode", "Light", "Dark", "Custom"])).unwrap(), None);
+        m.ui_on = true;
+        let mut s = crate::ui::Session::new(Some(true));
+        let (mut out, mut trace) = (crate::agent::Outcome::default(), vec![]);
+        assert!(crate::ui::theme_apply(&mut s, &mut m, false, crate::ui::Scope::Both, &mut out, &mut trace));
+        assert_eq!((out.summary.as_str(), m.light_theme()), (crate::ui::BOTH_NOW_LIGHT, Some((true, true))));
+        assert_eq!(m.ui_report.len(), 1);
+    }
+
+    fn notepad() -> Value {
+        json!({"id": "t", "rules": {}, "ui": {"app Notepad": {"name": "Untitled - Notepad", "windows": true, "children": [
+            {"role": "menu item", "name": "File", "items": [{"role": "menu item", "name": "New tab"}]},
+            {"role": "menu item", "name": "View", "items": [{"role": "menu item", "name": "Status bar", "on": true}, {"role": "menu item", "name": "Word wrap", "on": false}]},
+            {"role": "text field", "name": "Text editor", "value": ""}]}}})
+    }
+
+    /// Windows test of 0.8.5: Notepad keeps word wrap per window; each "open Notepad" started a new window, opening
+    /// View counted as a change, the change read "m11 is no longer shown" with no undo, and the Undo switched a fresh
+    /// window and said it worked. Now: the open window comes forward, the menu is no change, the switch is read again
+    /// in its menu, and its undo and read-back go to that very window (a closed one is said, never another one).
+    #[test]
+    fn a_menu_switch_in_an_app_is_undone_in_its_own_window() {
+        let mut m = Sim::new(serde_json::from_value(notepad()).unwrap(), None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "app", "page": "Notepad"})).unwrap();
+        let view = m.ui(&json!({"op": "act", "ref": ref_in(&o["outline"], "View"), "action": "invoke"})).unwrap();
+        assert_eq!(view["change"], "none", "{view}");
+        let read = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let t = m.ui(&json!({"op": "act", "ref": ref_in(&read["outline"], "Word wrap"), "action": "invoke"})).unwrap();
+        assert_eq!(t["change"], "reversible", "{t}");
+        assert!(t["now"].as_str().unwrap().ends_with("menu item \"Word wrap\" on"), "read in its menu again: {t}");
+        assert_eq!((t["undo"]["menu"].clone(), t["undo"]["on"].clone()), (json!(["View"]), json!(false)), "{t}");
+        let first = t["undo"]["window"].as_str().unwrap().to_string();
+        assert_eq!(m.ui_report, [json!({"summary": "Switched on in Notepad: \"Word wrap\"", "undo": true})]);
+        // Opening Notepad again: the same window, not a new one.
+        m.ui(&json!({"op": "open", "app": "app", "page": "Notepad"})).unwrap();
+        assert_eq!(m.ui.as_ref().unwrap().p.wins, [first.clone()]);
+        // The user opens another Notepad window in front: the read-back and the undo still go to the first one.
+        let second = m.ui.as_mut().unwrap().p.new_window("app Notepad").unwrap();
+        let c = m.ui(&json!({"op": "check", "restore": t["undo"], "now": t["now"]})).unwrap();
+        assert!(c["ok"] == true && c["now"].as_str().unwrap().ends_with("\"Word wrap\" on"), "{c}");
+        let back = m.ui(&json!({"op": "undo", "restore": t["undo"]})).unwrap();
+        assert_eq!(back["ok"], true, "{back}");
+        let wrap = |m: &Sim, w: &str| m.ui.as_ref().unwrap().p.pages[w]["children"][1]["items"][1]["on"].clone();
+        assert_eq!((wrap(&m, &first), wrap(&m, &second)), (json!(false), json!(false)), "the first window back off, the second untouched");
+        // Its window closed: the undo says so, and switches nothing anywhere.
+        m.ui.as_mut().unwrap().p.close(&first);
+        let gone = m.ui(&json!({"op": "undo", "restore": t["undo"]})).unwrap();
+        assert_eq!(gone["error"], "window_gone", "{gone}");
+        assert!(gone["message"].as_str().unwrap().contains("closed"));
+        assert_eq!(wrap(&m, &second), json!(false));
     }
 
     /// Wi-Fi's "Details…" only opens the network's sheet and its OK confirms the switch changed in it: the Low Data

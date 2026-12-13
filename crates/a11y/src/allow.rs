@@ -481,15 +481,18 @@ pub fn app_named(name: &str, said: &str) -> bool {
 /// or its title says that app. Never a browser, the shell, a system host or a refused app's window.
 pub fn window_of(name: &str, exe: &str, title: &str) -> bool {
     const NEVER: &[&str] = &["explorer.exe", "chrome.exe", "msedge.exe", "firefox.exe", "systemsettings.exe", "mmc.exe", "control.exe", "rundll32.exe", "taskmgr.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "conhost.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "textinputhost.exe", "lockapp.exe", "consent.exe"];
-    if exe.is_empty() || NEVER.contains(&exe) || refused_app(exe).is_some() || refused_app(title).is_some() {
+    if exe.is_empty() || NEVER.contains(&exe) || refused_app(exe).is_some() {
         return false;
     }
     let stem = norm(exe);
     let words = name_words(name);
     let in_exe = words.iter().any(|w| stem.split(|c: char| !c.is_alphanumeric()).any(|s| s == w));
-    let in_title = app_named(name, title);
+    // The title says which app only when the program doesn't: then a refused app's title is refused. The program's own
+    // window titled after a document is its window whatever the document is called (the Windows re-run:
+    // Notepad restored "autoheal-report-….txt - Notepad", never found, and a second Notepad window started).
+    let by_title = app_named(name, title) && refused_app(title).is_none();
     // A frame host shows any packaged app: only its title says which.
-    if exe == "applicationframehost.exe" { in_title } else { in_exe || in_title }
+    if exe == "applicationframehost.exe" { by_title } else { in_exe || by_title }
 }
 
 /// Buttons of an app that buy or pay: never pressed (a price, Buy, Subscribe...), in every language Autoheal speaks.
@@ -996,10 +999,10 @@ mod tests {
     /// A Windows window is the app's by its program or title, never a browser's, the shell's or a refused app's.
     #[test]
     fn windows_of_an_app() {
-        for (name, exe, title) in [("Discord", "discord.exe", "#general - Discord"), ("Microsoft Teams", "ms-teams.exe", "Chat | Microsoft Teams"), ("Microsoft Store", "applicationframehost.exe", "Microsoft Store"), ("Spotify", "spotify.exe", "Spotify Premium")] {
+        for (name, exe, title) in [("Discord", "discord.exe", "#general - Discord"), ("Microsoft Teams", "ms-teams.exe", "Chat | Microsoft Teams"), ("Microsoft Store", "applicationframehost.exe", "Microsoft Store"), ("Spotify", "spotify.exe", "Spotify Premium"), ("Notepad", "notepad.exe", "autoheal-report-2026-01-01T00-00-00Z-0000.txt - Notepad"), ("Notepad", "notepad.exe", "file explorer tips.txt - Notepad")] {
             assert!(window_of(name, exe, title), "{name} {exe} {title}");
         }
-        for (name, exe, title) in [("Discord", "msedge.exe", "Discord | Login"), ("Discord", "explorer.exe", "Discord"), ("Discord", "applicationframehost.exe", "Calculator"), ("Spotify", "notepad.exe", "Untitled - Notepad"), ("Discord", "keepassxc.exe", "Discord - KeePassXC"), ("Discord", "", "Discord")] {
+        for (name, exe, title) in [("Discord", "msedge.exe", "Discord | Login"), ("Discord", "explorer.exe", "Discord"), ("Discord", "applicationframehost.exe", "Calculator"), ("Spotify", "notepad.exe", "Untitled - Notepad"), ("Discord", "keepassxc.exe", "Discord - KeePassXC"), ("Discord", "", "Discord"), ("KeePass", "applicationframehost.exe", "KeePass")] {
             assert!(!window_of(name, exe, title), "{name} {exe} {title}");
         }
     }
