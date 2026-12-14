@@ -211,7 +211,7 @@ impl Rule {
     /// Asks this rule's question (kept for this user's answer).
     fn ask_user(&self) -> NeedsUser {
         crate::ask(ASK, &self.question());
-        NeedsUser { kind: ASK.into(), options: vec![], ssid: None, query: None, prompt: self.ask.clone() }
+        NeedsUser { router: None, kind: ASK.into(), options: vec![], ssid: None, query: None, prompt: self.ask.clone() }
     }
 }
 
@@ -465,7 +465,7 @@ impl<C: Host> Engine<'_, C> {
                     r.status = Status::NeedsUser;
                     r.summary = fixed_msgs.iter().chain(&kept).chain([&FASTER_Q.to_string()]).cloned().collect::<Vec<_>>().join(" ");
                     crate::ask_with(WORKS, FASTER_Q, &serde_json::json!({"rule": rule.id, "steps": rule.steps}));
-                    r.needs_user = Some(NeedsUser { kind: WORKS.into(), ssid: None, query: None, prompt: FASTER_Q.into(), options: vec![] });
+                    r.needs_user = Some(NeedsUser { router: None, kind: WORKS.into(), ssid: None, query: None, prompt: FASTER_Q.into(), options: vec![] });
                     return;
                 }
                 let findings: Vec<Finding> = after.iter().map(|(_, f)| f.clone()).collect();
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn undo_drops_the_question_it_asked() {
         let mut r = crate::failed_report("audio", "Done. Does it work now?");
-        r.needs_user = Some(NeedsUser { kind: WORKS.into(), ssid: None, query: None, prompt: "Done. Does it work now?".into(), options: vec![] });
+        r.needs_user = Some(NeedsUser { router: None, kind: WORKS.into(), ssid: None, query: None, prompt: "Done. Does it work now?".into(), options: vec![] });
         let (mut a, mut b) = (r.clone(), r.clone());
         undone(&mut a, true);
         undone(&mut b, false);
@@ -780,7 +780,7 @@ mod tests {
     }
     fn fix_pw(_: &mut Fake, j: &mut Journal) -> FixOutcome {
         j.record("radio_on", Undo::Ps { script: "restore profile".into() }).unwrap();
-        FixOutcome::NeedsUser(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), query: None, prompt: "Type it".into() })
+        FixOutcome::NeedsUser(NeedsUser { router: None, kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), query: None, prompt: "Type it".into() })
     }
 
     const RULES: &str = r#"
@@ -1097,7 +1097,7 @@ steps = ["Unplug the router for 30 seconds."]
         assert_eq!(v["findings"][0]["layer"], "local");
         assert_eq!(v["actions"][0]["status"], "applied");
         assert_eq!(v["actions"][0]["journal_id"], "r1#1");
-        let nu = serde_json::to_value(NeedsUser { kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), query: None, prompt: "p".into() }).unwrap();
+        let nu = serde_json::to_value(NeedsUser { router: None, kind: "wifi_password".into(), options: vec![], ssid: Some("Home".into()), query: None, prompt: "p".into() }).unwrap();
         assert_eq!(nu, json!({"kind": "wifi_password", "ssid": "Home", "prompt": "p"}));
     }
 
@@ -1339,7 +1339,7 @@ steps = ["Open {site} in {browser}."]
     /// Frees room only after its own yes (like emptying the Trash).
     fn fix_disk(c: &mut Fake, _: &mut Journal) -> FixOutcome {
         if c.answers.get("confirm_empty_trash").map(String::as_str) != Some("yes") {
-            return FixOutcome::NeedsUser(NeedsUser { kind: "confirm_empty_trash".into(), options: vec![], ssid: None, query: None, prompt: "Empty the Trash?".into() });
+            return FixOutcome::NeedsUser(NeedsUser { router: None, kind: "confirm_empty_trash".into(), options: vec![], ssid: None, query: None, prompt: "Empty the Trash?".into() });
         }
         c.broken.retain(|b| *b != "disk");
         FixOutcome::Applied("Freed room.".into())

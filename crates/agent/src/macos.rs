@@ -330,6 +330,11 @@ impl Machine for MacMachine<'_> {
         crate::ui::mark(&mut self.journal, &mut self.actions, restore, waiting);
     }
 
+    fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
+        let out = std::process::Command::new("/sbin/route").args(["-n", "get", "default"]).output().ok()?;
+        String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.trim().strip_prefix("gateway:")).and_then(|g| g.trim().parse().ok())
+    }
+
     fn low_data(&mut self) -> Option<bool> {
         autoheal_core::macos::net::low_data_mode()
     }
@@ -407,7 +412,7 @@ impl Machine for MacMachine<'_> {
                     self.say(crate::tool_step(name));
                 }
                 let Some(user) = macos::session::console() else { return json!({"outcome": "refused", "summary": "Nobody is signed in at the screen."}) };
-                let r = crate::repair::close_app(args, &mut |a: &[String]| app_exec(&user, a), Duration::from_secs(1));
+                let r = crate::repair::close_app(args, &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut |a: &[String]| app_exec(&user, a)), Duration::from_secs(1));
                 if args["agreed"] == true {
                     let status = if r["outcome"] == "applied" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
@@ -432,7 +437,7 @@ impl Machine for MacMachine<'_> {
                 }
                 let Some(user) = macos::session::console() else { return json!({"outcome": "refused", "summary": "Nobody is signed in at the screen."}) };
                 // Nothing to journal: tccutil only clears the app's decision, so it asks again (the user decides).
-                let r = crate::media::app_media_access(Os::MacOs, args, &mut |a: &[String]| app_exec(&user, a), Duration::from_secs(1));
+                let r = crate::media::app_media_access(Os::MacOs, args, &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut |a: &[String]| app_exec(&user, a)), Duration::from_secs(1));
                 if args["agreed"] == true {
                     let status = if r["outcome"] == "unsure" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "app_media_access".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });

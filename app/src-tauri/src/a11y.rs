@@ -243,15 +243,55 @@ pub fn a11y_open_privacy() -> Result<(), String> {
     std::process::Command::new("/usr/bin/open").arg(url).status().map_err(|e| e.to_string()).map(|_| ())
 }
 
+/// Logs into the home router's page with the password the user typed in Autoheal's window (issue #41): it goes only
+/// to the accessibility driver here, never to the service, the model or a log. Answers whether it worked, nothing else.
+#[tauri::command]
+pub async fn router_login(app: String, page: String, secret: String) -> Value {
+    if !page.starts_with("router:") {
+        return json!({"ok": false, "error": "not_allowed"});
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let o = handle_now(&json!({"op": "open", "app": app, "page": page}));
+        let r = if o["ok"] == true { handle_now(&json!({"op": "login", "secret": secret})) } else { o };
+        end();
+        json!({"ok": r["ok"] == true, "logged_in": r["logged_in"] == true, "error": r["error"]})
+    })
+    .await
+    .unwrap_or_else(|_| json!({"ok": false, "error": "failed"}))
+}
+
 /// Starts Autoheal again: some macOS versions apply a new Accessibility permission only to a new process.
 #[tauri::command]
 pub fn relaunch(app: AppHandle) {
+    // macOS: open the bundle through Launch Services once this process is gone, so the Dock matches the new process to
+    // a kept Dock icon (a direct exec, as app.restart() does, shows a second icon) and the permission sees a normal launch.
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = std::env::current_exe().ok().and_then(|e| app_bundle(&e)) {
+        let wait = format!("while kill -0 {} 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$0\"", std::process::id());
+        if std::process::Command::new("/bin/sh").args(["-c", &wait]).arg(&bundle).spawn().is_ok() {
+            app.exit(0);
+            return;
+        }
+    }
     app.restart();
+}
+
+/// The .app bundle an executable runs from (`X.app/Contents/MacOS/exe` gives `X.app`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn app_bundle(exe: &Path) -> Option<PathBuf> {
+    let b = exe.parent()?.parent()?.parent()?;
+    (b.extension()? == "app").then(|| b.to_path_buf())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundle_of_the_running_exe() {
+        assert_eq!(app_bundle(Path::new("/Applications/Autoheal.app/Contents/MacOS/autoheal-app")), Some(PathBuf::from("/Applications/Autoheal.app")));
+        assert_eq!(app_bundle(Path::new("/home/a/target/release/autoheal-app")), None);
+    }
 
     #[test]
     fn other_autoheal_copies_the_plus_could_pick() {

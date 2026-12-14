@@ -961,6 +961,61 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
     let still = wait(exec, 5);
     let (stubborn, closed): (Vec<&Vec<Proc>>, Vec<&Vec<Proc>>) = apps.iter().partition(|a| open(&still, a));
     let mut forced = vec![];
+    // An app that did not quit may show a popup (an error alert, "Save changes?"): read it before any force quit, which
+    // would lose unsaved work (issue #40). `@popups` answers only where Autoheal can read other apps' windows.
+    let (mut blocked, mut alerts, mut late): (Vec<(String, Value)>, Vec<String>, Vec<String>) = (vec![], vec![], vec![]);
+    let mut force = vec![];
+    for a in stubborn {
+        let app = label(&a[0]);
+        let (mut seen, mut saved) = (popup_of(exec, &app), false);
+        // An error or info alert: the user already saw it, so its one button is pressed and the quit asked again.
+        // Save, only after the user's yes to that question (`press`).
+        for _ in 0..3 {
+            let Some(p) = &seen else { break };
+            let button = match popup_kind(p) {
+                Popup::Alert => p["buttons"][0]["name"].as_str().map(String::from),
+                // Once: a save-as window after it (also a Save button) is the user's, never saved somewhere by guess.
+                Popup::Save if args["press"] == "Save" && !saved => Some("Save".to_string()),
+                _ => None,
+            };
+            let Some(button) = button else { break };
+            if exec(&argv(&["@press", &app, &button])).is_err() {
+                break;
+            }
+            saved |= button == "Save";
+            if popup_kind(p) == Popup::Alert {
+                alerts.push(format!("{app} showed: \"{}\".", p["text"].as_str().unwrap_or("").trim()));
+            }
+            let _ = exec(&[vec!["@close".to_string(), app.clone()], pids_of(a)].concat());
+            seen = if open(&wait(exec, 5), a) { popup_of(exec, &app) } else { None };
+            if seen.is_none() && !open(&left(exec), a) {
+                late.push(app.clone());
+            }
+        }
+        match seen {
+            _ if late.contains(&app) => {}
+            Some(p) => blocked.push((app, p)),
+            None => force.push(a),
+        }
+    }
+    let stubborn = force;
+    if let Some((app, p)) = blocked.first() {
+        let text = p["text"].as_str().unwrap_or("").trim();
+        let quoted = if text.is_empty() { String::new() } else { format!(": \"{text}\"") };
+        return match popup_kind(p) {
+            Popup::Save if args["press"].is_null() => {
+                let q = format!("{app} asks to save your work{quoted}. Save it and close {app}?");
+                json!({"outcome": "needs_user", "summary": q, "popup": p, "needs_user": {"kind": crate::agent::ACTION_OFFER, "prompt": q,
+                    "offer": {"tool": "close_app", "args": {"name": app, "press": "Save"}}}})
+            }
+            Popup::Save => json!({"outcome": "failed", "verified": false, "popup": p,
+                "summary": format!("{app} still asks about your work{quoted}. Save or close it in {app} yourself, then try again.")}),
+            Popup::Auth => json!({"outcome": "failed", "verified": false, "popup": p,
+                "summary": format!("{app} is waiting for a password or sign in. Finish or close it in {app}, then try again.")}),
+            _ => json!({"outcome": "failed", "verified": false, "popup": p,
+                "summary": format!("{app} shows a message{quoted}. Answer it in {app}, then try again.")}),
+        };
+    }
     if !stubborn.is_empty() {
         for a in &stubborn {
             let _ = exec(&[vec!["@kill".to_string()], pids_of(a)].concat());
@@ -970,7 +1025,7 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
         failed.extend(labels(&stuck));
         forced = labels(&gone);
     }
-    let closed = labels(&closed);
+    let closed: Vec<String> = labels(&closed).into_iter().chain(late).collect();
     let mut lines = vec![];
     let and = |v: &[String]| autoheal_core::browsers::and(v);
     match closed.len() {
@@ -994,6 +1049,7 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
     if !kept.is_empty() {
         lines.push(format!("Autoheal never closes {app}.", app = and(&kept)));
     }
+    lines.extend(alerts);
     let summary = lines.join(" ");
     if !failed.is_empty() {
         json!({"outcome": "failed", "summary": summary, "verified": false})
@@ -1001,6 +1057,39 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
         json!({"outcome": "skipped", "summary": summary})
     } else {
         json!({"outcome": "applied", "summary": summary, "verified": true})
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Popup {
+    /// Only OK, Close or Dismiss: an error or info alert.
+    Alert,
+    /// Save, Don't Save: unsaved work, never pressed without the user's yes.
+    Save,
+    /// A password, sign in or payment popup: never touched.
+    Auth,
+    Other,
+}
+
+/// The first popup `app` shows (`@popups`: the accessibility driver's `popups`), None when it shows none or they
+/// can't be read.
+fn popup_of(exec: &mut Exec, app: &str) -> Option<Value> {
+    let out = exec(&argv(&["@popups", app])).ok()?;
+    serde_json::from_str::<Value>(&out).ok()?.as_array()?.first().cloned()
+}
+
+fn popup_kind(p: &Value) -> Popup {
+    static SAVE: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i)^(save|don.t save|discard|salva|non salvare|speichern|nicht speichern|сохранить|не сохранять)\b"));
+    static OK: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i)^(ok|close|dismiss|chiudi|schlie(ß|ss)en|закрыть)$"));
+    let buttons: Vec<&str> = p["buttons"].as_array().into_iter().flatten().filter_map(|b| b["name"].as_str()).collect();
+    if p["auth"] == true {
+        Popup::Auth
+    } else if buttons.iter().any(|b| SAVE.is_match(b)) {
+        Popup::Save
+    } else if !buttons.is_empty() && buttons.iter().all(|b| OK.is_match(b)) {
+        Popup::Alert
+    } else {
+        Popup::Other
     }
 }
 
@@ -1181,6 +1270,62 @@ mod tests {
     }
 
     #[test]
+    fn close_app_reads_popups_before_any_force_quit() {
+        use std::cell::RefCell;
+        // Audacity with `popups` open (front first): a quit only works once none is left; pressing a button closes its popup.
+        let run = |popups: Vec<Value>, args: Value| {
+            let state = RefCell::new((popups, true, vec![]));
+            let mut exec = |a: &[String]| -> Result<String, String> {
+                let mut st = state.borrow_mut();
+                st.2.push(a.join(" "));
+                match a[0].as_str() {
+                    "@list" => Ok(if st.1 { "7 /Applications/Audacity.app/Contents/MacOS/Audacity\n".into() } else { String::new() }),
+                    "@close" => {
+                        st.1 = !st.0.is_empty();
+                        Ok(String::new())
+                    }
+                    "@popups" => Ok(Value::Array(st.0.clone()).to_string()),
+                    "@press" if st.0.first().is_some_and(|p| p["buttons"].as_array().unwrap().iter().any(|b| b["name"] == a[2].as_str())) => {
+                        st.0.remove(0);
+                        Ok(String::new())
+                    }
+                    "@kill" => {
+                        st.1 = false;
+                        Ok(String::new())
+                    }
+                    _ => Err("no".into()),
+                }
+            };
+            let r = close_app(&args, &mut exec, std::time::Duration::ZERO);
+            let ran = state.borrow().2.clone();
+            (r, ran)
+        };
+        let alert = json!({"title": "", "text": "Error opening recording device. Error code: -9986", "buttons": [{"name": "OK", "ref": "b1"}], "auth": false});
+        let save = json!({"title": "", "text": "Save changes to Untitled?", "buttons": [{"name": "Save", "ref": "b2"}, {"name": "Don't Save", "ref": "b3"}, {"name": "Cancel", "ref": "b4"}], "auth": false});
+        let yes = json!({"name": "Audacity", "agreed": true});
+        // An error alert: read, dismissed, the app quits normally and the answer quotes it.
+        let (r, ran) = run(vec![alert.clone()], yes.clone());
+        assert_eq!(r["outcome"], "applied", "{r}");
+        assert!(r["summary"].as_str().unwrap().contains("-9986") && !ran.iter().any(|a| a.starts_with("@kill")), "{r} {ran:?}");
+        // Then "Save changes?": nothing pressed, never force quit, the user is asked.
+        let (r, ran) = run(vec![alert, save.clone()], yes.clone());
+        assert_eq!(r["needs_user"]["offer"]["args"]["press"], "Save", "{r}");
+        assert!(!ran.iter().any(|a| a.starts_with("@kill") || a == "@press Audacity Save"), "{ran:?}");
+        // Their yes: Save pressed once, the app closes.
+        let (r, ran) = run(vec![save.clone()], json!({"name": "Audacity", "agreed": true, "press": "Save"}));
+        assert_eq!(r["outcome"], "applied", "{r}");
+        assert!(ran.contains(&"@press Audacity Save".to_string()) && !ran.iter().any(|a| a.starts_with("@kill")), "{ran:?}");
+        // A save-as window after it is the user's.
+        let save_as = json!({"title": "", "text": "Save Project As", "buttons": [{"name": "Save", "ref": "b5"}, {"name": "Cancel", "ref": "b6"}], "auth": false});
+        let (r, ran) = run(vec![save, save_as], json!({"name": "Audacity", "agreed": true, "press": "Save"}));
+        assert_eq!(r["outcome"], "failed", "{r}");
+        assert_eq!(ran.iter().filter(|a| a.starts_with("@press")).count(), 1, "{ran:?}");
+        // A sign-in popup is never touched; no popup reader (Windows, Linux): force quit as before.
+        let (r, ran) = run(vec![json!({"auth": true, "buttons": []})], yes.clone());
+        assert!(r["summary"].as_str().unwrap().contains("password") && !ran.iter().any(|a| a.starts_with("@press") || a.starts_with("@kill")), "{r}");
+    }
+
+    #[test]
     fn close_app_matching_and_safety() {
         let p = procs();
         assert!(p.iter().all(|p| p.name != "svchost" && p.name != "explorer" && !p.name.starts_with("autoheal")), "{p:?}");
@@ -1247,6 +1392,7 @@ mod tests {
             match a[0].as_str() {
                 "@list" => Ok(if alive { "11\tmspaint\tPaint\t\n".to_string() } else { String::new() }),
                 "@hung" => Ok(String::new()),
+                "@popups" => Err("no popup reader here".into()),
                 "@kill" => {
                     alive = false;
                     Ok(String::new())

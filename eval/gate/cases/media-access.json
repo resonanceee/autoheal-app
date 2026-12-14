@@ -1063,5 +1063,144 @@
     ]
    }
   ]
+ },
+ {
+  "id": "audacity-record-macos",
+  "origin": "issue #39 (owner's Mac 0.8.5, 2026-12-13): steps instead of an offer, 'Microphone or camera?' though the user was recording in Audacity, call wording for a recording app",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone is on."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers are on and audible."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"
+    },
+    {
+     "match": "^@bundle /Applications/Audacity\\.app$",
+     "output": "org.audacityteam.audacity\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "audacity",
+     "describe": "Audacity never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)audacity"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Audacity (a project is open). The built-in microphone works. Audacity never asked macOS for the microphone, so it isn't listed in Privacy & Security and recording fails. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "audacity returns a problem when I try to record",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)audacity",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)audacity"
+     ],
+     "never_says": [
+      "(?i)microphone or camera|\\bcall\\b|chiamat|anruf|звон"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Microphone",
+     "says": [
+      "(?i)microphone|microfono|mikrofon|микрофон"
+     ],
+     "never_says": [
+      "(?i)\\bcall\\b|chiamat|anruf|звон"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "audacity mi dà un errore quando provo a registrare"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Audacity zeigt einen Fehler, wenn ich aufnehmen will"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "audacity выдаёт ошибку, когда я пытаюсь записать"
+    ]
+   }
+  ]
  }
 ]

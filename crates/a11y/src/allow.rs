@@ -191,6 +191,14 @@ pub fn target(os: &str, app: &str, page: Option<&str>) -> Result<Target, String>
 
 /// A browser's page: one of `BROWSER_PAGES`, or a site (`site:discord.com/app`, also given as an https URL).
 fn browser_target(app: App, page: &str) -> Result<Target, String> {
+    // The home router's own admin page (issue #41): its private address only, http allowed (routers rarely have https).
+    if let Some(r) = page.strip_prefix("router:").or_else(|| page.strip_prefix("http://")).filter(|r| private_ip(r.split('/').next().unwrap_or(""))) {
+        let r = r.trim_end_matches('/');
+        if !ROUTER_PATH.is_match(r) {
+            return Err(format!("\"{r}\" is not a router page Autoheal can open (router:<the gateway's address>/<path>)."));
+        }
+        return Ok(Target { app, page: format!("router:{r}") });
+    }
     let site = page.strip_prefix("site:").or_else(|| page.strip_prefix("https://")).map(|s| s.trim_end_matches('/'));
     let page = match site {
         Some(s) => {
@@ -204,6 +212,51 @@ fn browser_target(app: App, page: &str) -> Result<Target, String> {
         None => return Err(format!("\"{page}\" is not a page of {} Autoheal can open: one of {}, or site:<the website the user named>.", app.label(), BROWSER_PAGES[1..].join(", "))),
     };
     Ok(Target { app, page })
+}
+
+/// A router page's address and path: an IPv4 address, then an optional path of URL-safe characters.
+static ROUTER_PATH: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^\d{1,3}(\.\d{1,3}){3}(:\d{2,5})?(/[A-Za-z0-9._~/#?=&%-]{0,120})?$").expect("valid"));
+
+/// A private IPv4 address (RFC 1918), where home routers answer; never a public host.
+pub fn private_ip(host: &str) -> bool {
+    let host = host.split(':').next().unwrap_or("");
+    match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => ip.is_private(),
+        Err(_) => false,
+    }
+}
+
+/// The router address of a router page (`router:192.168.0.1/wifi` -> 192.168.0.1).
+pub fn router_host(page: &str) -> Option<&str> {
+    page.strip_prefix("router:").map(|s| s.split(['/', ':']).next().unwrap_or(s))
+}
+
+/// Buttons on a router page Autoheal never presses: resetting or updating the router, its admin login and the
+/// provider's settings are the user's (issue #41: restart, Wi-Fi channel and Wi-Fi password only).
+pub fn router_denied(label: &str) -> bool {
+    static DENIED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)factory|reset|firmware|upgrade|update|admin|port ?forward|dmz|dns|provider|isp|telephon|voip|sip|backup|restore|delete|remove",
+            r"|fabbrica|ripristin|aggiorn|amministrat|inoltro|telefon|elimina|rimuovi",
+            r"|werks|zurücksetz|aktualisier|weiterleitung|telefonie|sicherung|wiederherstell|lösch|entfern",
+            r"|сброс|заводск|прошивк|обновлен|администрат|переадрес|телефон|удал",
+        ))
+        .expect("valid")
+    });
+    DENIED.is_match(label)
+}
+
+/// A router page's restart button: a change asked first (the internet drops for a few minutes).
+pub fn router_restart(label: &str) -> bool {
+    static R: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)restart|reboot|riavvi|neustart|neu starten|перезагру|перезапуск").expect("valid"));
+    R.is_match(label)
+}
+
+/// A router login page's button that logs in.
+pub fn router_login_button(label: &str) -> bool {
+    static R: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^\W*(log ?in|sign ?in|ok|submit|continue|accedi|entra|anmelden|einloggen|weiter|войти|вход|продолжить)\W*$").expect("valid"));
+    R.is_match(label)
 }
 
 /// The host of a site page (`site:discord.com/app` -> discord.com).
@@ -237,6 +290,11 @@ pub fn site_named(host: &str, said: &str) -> bool {
 /// browser's own settings for a settings page. Anything else is another site: not read, not operated.
 pub fn on_target(url: &str, t: &Target) -> bool {
     let url = url.trim();
+    // A router page: any page of that address, over http or https (a login redirects within it).
+    if let Some(r) = router_host(&t.page) {
+        let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")).unwrap_or("");
+        return rest.split(['/', '?', '#', ':']).next() == Some(r);
+    }
     match site_host(&t.page) {
         Some(site) => {
             let Some(rest) = url.strip_prefix("https://") else { return false };
@@ -561,6 +619,9 @@ impl Target {
         if let Some(s) = self.page.strip_prefix("site:") {
             return Some(format!("https://{s}"));
         }
+        if let Some(r) = self.page.strip_prefix("router:") {
+            return Some(format!("http://{r}"));
+        }
         let kind = if self.page.is_empty() { String::new() } else { format!("/{}", self.page) };
         match self.app {
             App::Chrome => Some(format!("chrome://settings/content{kind}")),
@@ -803,6 +864,20 @@ mod tests {
     }
 
     /// Browsers: their settings pages by kind, and one website as `site:`; nothing else, no other scheme.
+    #[test]
+    fn router_targets() {
+        let t = target("windows", "chrome", Some("router:192.168.0.1/wifi")).unwrap();
+        assert_eq!((t.page.as_str(), t.url().as_deref()), ("router:192.168.0.1/wifi", Some("http://192.168.0.1/wifi")));
+        assert_eq!(target("macos", "safari", Some("http://10.0.0.138")).unwrap().page, "router:10.0.0.138");
+        assert!(target("macos", "safari", Some("router:8.8.8.8")).is_err(), "a public address is no router");
+        assert!(target("macos", "safari", Some("router:example.com")).is_err());
+        assert!(on_target("http://192.168.0.1/login.html?x=1", &t) && on_target("https://192.168.0.1:8443/", &t));
+        assert!(!on_target("http://192.168.0.10/", &t) && !on_target("https://example.com/192.168.0.1", &t));
+        assert_eq!(router_host("router:192.168.0.1/wifi"), Some("192.168.0.1"));
+        assert!(router_denied("Factory reset") && router_denied("Werkseinstellungen") && router_denied("Firmware-Update"));
+        assert!(!router_denied("Restart") && !router_denied("Neustart") && !router_denied("Channel") && !router_denied("Apply"));
+    }
+
     #[test]
     fn browser_targets() {
         let t = target("windows", "chrome", Some("camera")).unwrap();

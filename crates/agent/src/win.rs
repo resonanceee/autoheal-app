@@ -358,6 +358,11 @@ if ([math]::Abs($off) -gt 120) {{ Set-Date -Adjust ([TimeSpan]::FromSeconds($off
 }
 
 impl Machine for WinMachine<'_> {
+    fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
+        let (code, out) = run_ps("(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -EA 0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).NextHop", 200);
+        (code == 0).then(|| out.trim().parse().ok()).flatten()
+    }
+
     fn tools(&self) -> Vec<Value> {
         crate::typed_tools()
     }
@@ -507,7 +512,7 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
                 if args["agreed"] == true {
                     self.say(crate::tool_step(name));
                 }
-                let r = crate::repair::close_app(args, &mut close_exec, Duration::from_secs(1));
+                let r = crate::repair::close_app(args, &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut close_exec), Duration::from_secs(1));
                 if args["agreed"] == true {
                     let status = if r["outcome"] == "applied" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });

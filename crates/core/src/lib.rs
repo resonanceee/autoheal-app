@@ -104,6 +104,9 @@ pub struct NeedsUser {
     /// `confirm_fda` (file recovery, macOS): the name to search for again once Full Disk Access is there.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub query: Option<String>,
+    /// `router_password` (issue #41): the router page the app logs into with the password, `{app, page}`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub router: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -523,7 +526,7 @@ mod tests {
         assert_eq!((r.summary.as_str(), r.details.starts_with("The helper")), ("Firefox works again.", true));
         let q = "Firefox is damaged. Reinstall it? About 1 minute, needs the internet.";
         let mut o = failed_report("freeform", q);
-        o.needs_user = Some(NeedsUser { kind: "confirm_action".into(), ssid: None, query: None, prompt: q.into(), options: vec![] });
+        o.needs_user = Some(NeedsUser { router: None, kind: "confirm_action".into(), ssid: None, query: None, prompt: q.into(), options: vec![] });
         o.fit();
         assert_eq!((o.summary.as_str(), o.details.as_str()), (q, ""), "the offer's question is the line");
         let mut v = serde_json::to_value(&r).unwrap();

@@ -280,6 +280,7 @@ fn empty_trash(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     if !yes(c, "confirm_empty_trash") {
         return NeedsUser(NeedsUser {
+            router: None,
             kind: "confirm_empty_trash".into(),
             ssid: None,
             query: None,
@@ -327,6 +328,7 @@ fn close_app(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     if !(yes(c, "confirm_close_app") && same) {
         let _ = std::fs::write(pending_path(), c.bad.to_string());
         return NeedsUser(NeedsUser {
+            router: None,
             kind: "confirm_close_app".into(),
             ssid: None,
             query: None,

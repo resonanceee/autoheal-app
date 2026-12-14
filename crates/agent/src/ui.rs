@@ -32,6 +32,15 @@ use std::time::{Duration, Instant};
 
 /// The question's kind: a yes/no offer like `confirm_action`, but the yes runs the assistant again (service).
 pub const UI_OFFER: &str = "confirm_ui";
+/// The router page asks for its password (issue #41): the app shows a password box and logs in itself (the app's
+/// `router_login`), so the password never reaches the model, the journal or the report.
+pub const ROUTER_LOGIN: &str = "router_password";
+/// A new Wi-Fi password goes into the router page: the user types it there and presses Continue.
+pub const ROUTER_TYPE: &str = "confirm_router_continue";
+/// What `ROUTER_LOGIN` asks.
+pub const ROUTER_LOGIN_Q: &str = "Your router asks for its password. It is often on a sticker on the router. Type it here: Autoheal uses it only on this computer, never sends it anywhere and doesn't keep it.";
+/// What `ROUTER_TYPE` asks.
+pub const ROUTER_TYPE_Q: &str = "Type the new Wi-Fi password in the router page, then press Continue here. Every device will need it to connect again.";
 pub const QUESTION: &str = "May Autoheal take control for a moment to change this in Settings?";
 /// The offer to do what an answer's steps say, in an app or a setting, instead of the steps (`takeover_offer`).
 pub const TAKEOVER: &str = "May Autoheal take control for a moment?";
@@ -67,6 +76,28 @@ pub const COST_CAP: f64 = 0.07;
 /// What the GUI answers a request with (`autoheal_a11y::Driver::handle`), or Err when it can't be reached.
 pub type Bridge<'a> = Box<dyn FnMut(&Value) -> Result<Value, String> + 'a>;
 
+/// An app's popups read (`@popups APP`) and one of their buttons pressed (`@press APP BUTTON`) through the GUI's
+/// accessibility driver (`repair::close_app`), every other argv by `other`. Without the GUI they fail, so nothing is
+/// pressed and the app is closed as before.
+pub fn popup_exec(ui: &mut Option<Bridge>, a: &[String], other: &mut dyn FnMut(&[String]) -> Result<String, String>) -> Result<String, String> {
+    let read = |ui: &mut Bridge, app: &str| -> Result<Value, String> {
+        let r = ui(&json!({"op": "popups", "app": app}))?;
+        if r["ok"] == true { Ok(r["popups"].clone()) } else { Err(r["message"].as_str().unwrap_or("popups unreadable").to_string()) }
+    };
+    match (a.first().map(String::as_str), a.get(1..).unwrap_or_default(), ui.as_mut()) {
+        (Some("@popups"), [app], Some(ui)) => read(ui, app).map(|p| p.to_string()),
+        (Some("@press"), [app, button], Some(ui)) => {
+            let popups = read(ui, app)?;
+            // Never in a password, sign in or payment popup.
+            let r = popups.as_array().into_iter().flatten().filter(|p| p["auth"] != true).flat_map(|p| p["buttons"].as_array().into_iter().flatten()).find(|b| b["name"] == button.as_str()).and_then(|b| b["ref"].as_str()).ok_or("no such button")?;
+            let done = ui(&json!({"op": "act", "ref": r, "action": "invoke", "confirmed": true}))?;
+            if done["ok"] == true { Ok(String::new()) } else { Err(done["message"].as_str().unwrap_or("not pressed").to_string()) }
+        }
+        (Some("@popups" | "@press"), _, _) => Err("no Autoheal window to read apps from".into()),
+        _ => other(a),
+    }
+}
+
 fn os_name(os: Os) -> &'static str {
     match os {
         Os::Windows => "windows",
@@ -97,7 +128,7 @@ Another app (app \"app\", name as the user calls it): only one the user's words 
             "app": {"type": "string", "enum": apps, "description": "open: the app; \"app\" for any other installed app, with name"},
             "name": {"type": "string", "description": "open, with app \"app\": the installed app's name as the user calls it, e.g. App Store"},
             "page": {"type": "string", "description": format!("open: {page}; a browser: {browsers} or none for its settings")},
-            "site": {"type": "string", "description": "open, with app the browser, instead of page: the website the user named, e.g. discord.com/app"},
+            "site": {"type": "string", "description": "open, with app the browser, instead of page: the website the user named, e.g. discord.com/app; or the home router's own address (the gateway, e.g. 192.168.0.1) to restart it or change its Wi-Fi channel or password, each asked first. Its login password is asked of the user by Autoheal itself: never ask for it or type it."},
             "ref": {"type": "string", "description": "act: the element's ref from the outline, e.g. c3"},
             "action": {"type": "string", "enum": ["invoke", "toggle", "select", "set_value", "expand", "collapse", "focus", "scroll", "increment", "decrement"]},
             "value": {"type": "string", "description": "set_value: the text or number; select on a list box: the choice's name"},
@@ -331,7 +362,10 @@ impl Session {
                 return r;
             }
             let app = given.or(in_value).unwrap_or(&default);
-            let site = args["site"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("site:{}", s.trim_start_matches("https://").trim_start_matches("http://")));
+            // The router's address is its admin page (issue #41), never a website.
+            let site = args["site"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.trim_start_matches("https://").trim_start_matches("http://")).map(|s| {
+                if autoheal_a11y::allow::private_ip(s.split('/').next().unwrap_or(s)) { format!("router:{s}") } else { format!("site:{s}") }
+            });
             // Both given: a settings page named is what to open (the site's permission is on it); else the site.
             let page = args["page"].as_str().map(str::trim).filter(|p| !p.is_empty()).map(|p| if browser(app) { browser_alias(p).unwrap_or(p) } else { p });
             match autoheal_a11y::allow::target(os_name(os), app, page.filter(|p| autoheal_a11y::allow::BROWSER_PAGES.contains(p)).or(site.as_deref()).or(page)) {
@@ -459,6 +493,18 @@ impl Session {
                 let secs = (self.spent + started.elapsed()).as_secs();
                 self.log.push(json!({"op": op, "ok": false, "error": "needs_confirm", "ref": req["ref"], "action": req["action"]}));
                 return json!({"outcome": "needs_user", "summary": q, "needs_user": {"kind": UI_OFFER, "prompt": q, "offer": {"app": a, "page": p, "pending": pending, "path": r["path"], "steps": self.steps, "secs": secs}}});
+            }
+        }
+        // The router page (issue #41): its login form asks the user for the password in the app's window; its Wi-Fi
+        // password field is typed by the user, who presses Continue.
+        if let Some((app, page)) = self.at.clone().filter(|(_, p)| p.starts_with("router:")) {
+            if r["error"] == "router_password" {
+                self.log.push(json!({"op": op, "ok": false, "error": "router_password"}));
+                return json!({"outcome": "needs_user", "summary": ROUTER_TYPE_Q, "needs_user": {"kind": ROUTER_TYPE, "prompt": ROUTER_TYPE_Q}});
+            }
+            if ["open", "read"].contains(&op) && r["outline"].as_str().is_some_and(login_form) {
+                self.log.push(json!({"op": op, "ok": true, "login": true}));
+                return json!({"outcome": "needs_user", "summary": ROUTER_LOGIN_Q, "needs_user": {"kind": ROUTER_LOGIN, "prompt": ROUTER_LOGIN_Q, "router": {"app": app, "page": page}}});
             }
         }
         // macOS's authorization prompt is up (the change waits for the user's Touch ID or password): the run ends with
@@ -1377,6 +1423,12 @@ pub const WINDOWS_LIGHT: &str = "Windows already uses light mode.";
 pub const BOTH_DARK: &str = "Windows and your apps already use dark mode.";
 pub const BOTH_LIGHT: &str = "Windows and your apps already use light mode.";
 
+/// A router page's login form: a hidden (password) field and a login button in its outline.
+fn login_form(outline: &str) -> bool {
+    let lines: Vec<autoheal_a11y::outline::Line> = outline.lines().filter_map(autoheal_a11y::outline::parse).collect();
+    outline.contains("= [hidden]") && lines.iter().any(|l| l.word == "button" && autoheal_a11y::allow::router_login_button(&l.label))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1454,6 +1506,25 @@ mod tests {
         s.call(Os::Windows, &json!({"op": "act", "ref": "x1", "action": "expand"}), &mut b);
         let t = s.summary().unwrap();
         assert_eq!((t["acts"].as_u64(), t["outcome"].as_str(), t["changed"].clone()), (Some(1), Some("looked"), json!([])));
+    }
+
+    /// Issue #41: the router's login page asks the user for the password in the app (the page to log in on with it);
+    /// its Wi-Fi password field asks them to type it there and press Continue.
+    #[test]
+    fn router_login_and_wifi_password_go_to_the_user() {
+        let mut s = Session { checked: true, ..Session::new(Some(true)) };
+        let mut b = |req: &Value| -> Result<Value, String> {
+            Ok(match req["op"].as_str() {
+                Some("act") => json!({"ok": false, "error": "router_password", "message": "the user types it"}),
+                _ => json!({"ok": true, "app": "safari", "outline": "window \"Vodafone Station\"\n[t1] text field \"Password\" = [hidden]\n[b1] button \"Login\"\n"}),
+            })
+        };
+        let r = s.call(Os::MacOs, &json!({"op": "open", "app": "safari", "page": "router:192.168.0.1"}), &mut b);
+        assert_eq!(r["needs_user"]["kind"], ROUTER_LOGIN, "{r}");
+        assert_eq!(r["needs_user"]["router"], json!({"app": "safari", "page": "router:192.168.0.1"}));
+        let r = s.call(Os::MacOs, &json!({"op": "act", "ref": "t2", "action": "set_value", "value": "x"}), &mut b);
+        assert_eq!(r["needs_user"]["kind"], ROUTER_TYPE, "{r}");
+        assert!(login_form("[t1] text field \"Passwort\" = [hidden]\n[b1] button \"Anmelden\"") && !login_form("[t1] text field \"Wi-Fi password\" = [hidden]\n[b1] button \"Apply\""));
     }
 
     /// Another app's Settings button seen and never pressed: looked at before giving up; pressed, or not seen: no.

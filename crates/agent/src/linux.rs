@@ -309,6 +309,11 @@ pub fn battery_report(dir: &Path) -> Value {
 }
 
 impl Machine for LinuxMachine<'_> {
+    fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
+        let out = std::process::Command::new("ip").args(["-j", "-4", "route", "show", "default"]).output().ok()?;
+        autoheal_core::linux::probes::default_gateway(&serde_json::from_slice(&out.stdout).ok()?)
+    }
+
     fn os(&self) -> Os {
         Os::Linux
     }

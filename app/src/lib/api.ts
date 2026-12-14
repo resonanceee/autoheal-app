@@ -24,7 +24,7 @@ export interface Action { fix: string; status: "applied" | "failed" | "rolled_ba
 /** File recovery in the chat: `finds` (shown with a preview; `choose_found`: the answer is one's id, `confirm_action`:
  *  the one find), `more` not shown (the recovery screen has them, searching `query`); `confirm_fda`: the query to search
  *  once Full Disk Access is there. */
-export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[]; query?: string; finds?: Found[]; more?: number }
+export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[]; query?: string; finds?: Found[]; more?: number; router?: { app: string; page: string } }
 export interface Result {
   run_id: string;
   category: Category;
@@ -212,6 +212,9 @@ export const a11yStatus = (): Promise<A11yStatus> => {
 export const a11yOpenPrivacy = (): Promise<void> => (useMock ? Promise.resolve() : invoke("a11y_open_privacy"));
 /** Restarts Autoheal (some macOS versions apply the permission only to a newly started app). */
 export const relaunch = (): Promise<void> => (useMock ? Promise.resolve() : invoke("relaunch"));
+/** Logs into the router page with the password typed in Autoheal's window; it never goes to the service. */
+export const routerLogin = (app: string, page: string, secret: string): Promise<{ ok: boolean; logged_in: boolean; error?: string }> =>
+  useMock ? Promise.resolve({ ok: true, logged_in: secret.length > 0 }) : invoke("router_login", { app, page, secret });
 
 /** Mock never restarts the machine it runs on. */
 export const restart = (): Promise<void> => (useMock ? Promise.resolve() : invoke("restart"));

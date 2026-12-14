@@ -324,7 +324,7 @@ fn empty_recycle_bin(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(KIND), KIND, &format!("{sid} {prompt}")) {
         crate::ask(KIND, &format!("{sid} {prompt}"));
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
+        return NeedsUser(NeedsUser { router: None, kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     empty_bin(&sid, bin)
 }
@@ -376,7 +376,7 @@ fn close_app(c: &mut Ctx, _: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(KIND), KIND, &question) {
         crate::ask(KIND, &question);
-        return NeedsUser(NeedsUser { kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
+        return NeedsUser(NeedsUser { router: None, kind: KIND.into(), options: vec![], ssid: None, query: None, prompt });
     }
     // Nothing to journal: a closed program can't be reopened in the state it was; the user agreed to that.
     match on_process(c, "Stop-Process -Id $p.Id -Force").map(|s| ps(&s)) {
@@ -434,7 +434,7 @@ fn defender_cpu_limit(c: &mut Ctx, j: &mut Journal) -> FixOutcome {
     }
     if !crate::approved(c.answers.get(DEFENDER_KIND), DEFENDER_KIND, prompt) {
         crate::ask(DEFENDER_KIND, prompt);
-        return NeedsUser(NeedsUser { kind: DEFENDER_KIND.into(), options: vec![], ssid: None, query: None, prompt: prompt.into() });
+        return NeedsUser(NeedsUser { router: None, kind: DEFENDER_KIND.into(), options: vec![], ssid: None, query: None, prompt: prompt.into() });
     }
     let Ok(p) = ps_json("$p = Get-MpPreference; @{load=[int]$p.ScanAvgCPULoadFactor; idle=[bool]$p.ScanOnlyIfIdleEnabled; low=[bool]$p.EnableLowCpuPriority}") else {
         return Failed("Could not read Microsoft Defender's settings.".into());

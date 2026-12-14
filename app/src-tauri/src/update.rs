@@ -72,6 +72,7 @@ pub async fn update_now(app: AppHandle) -> Result<(), String> {
         let update = app.updater_builder().pubkey(key).endpoints(vec![url]).map_err(s)?.build().map_err(s)?.check().await.map_err(s)?;
         // Windows: installing ends this process; the setup starts the new app.
         update.ok_or("no_update")?.download_and_install(|_, _| {}, || {}).await.map_err(s)?;
-        app.restart();
+        crate::a11y::relaunch(app);
+        Ok(())
     }
 }

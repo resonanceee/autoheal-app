@@ -33,7 +33,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
-use windows::Win32::System::Variant::{VARENUM, VT_ARRAY, VT_I4};
+use windows::Win32::System::Variant::{VARENUM, VT_ARRAY, VT_BOOL, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 use windows::Win32::UI::Shell::{
@@ -258,6 +258,7 @@ impl Worker {
                 UIA_ValueIsReadOnlyPropertyId,
                 UIA_RangeValueIsReadOnlyPropertyId,
                 UIA_AriaRolePropertyId,
+                UIA_WindowIsModalPropertyId,
             ] {
                 tree.AddProperty(p)?;
             }
@@ -704,7 +705,11 @@ fn node(
             hint: {
                 let aria = e.CachedAriaRole().map(|b| b.to_string()).unwrap_or_default();
                 let id = e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default();
-                if web && !aria.is_empty() { aria } else { id }
+                // A modal window inside the app's window ("Save changes?", an error box): what `driver::popups` and
+                // `allow::auth_prompt` look in, as AXDialog on a Mac.
+                if ct == UIA_WindowControlTypeId && modal(e) {
+                    "AXDialog".to_string()
+                } else if web && !aria.is_empty() { aria } else { id }
             },
             url: (web && ct == UIA_HyperlinkControlTypeId).then(|| value.as_ref().and_then(|v| v.CurrentValue().ok()).map(|s| s.to_string())).flatten(),
             // Read live, and only after IsPassword said it is not a password field; a web page's fields not at all.
@@ -794,6 +799,14 @@ fn forward(h: isize) {
             let _ = ShowWindow(w, SW_RESTORE);
         }
         let _ = SetForegroundWindow(w);
+    }
+}
+
+/// The cached WindowPattern.IsModal of a window.
+fn modal(e: &IUIAutomationElement) -> bool {
+    unsafe {
+        e.GetCachedPropertyValue(UIA_WindowIsModalPropertyId)
+            .is_ok_and(|v| v.vt() == VT_BOOL && v.Anonymous.Anonymous.Anonymous.boolVal.0 != 0)
     }
 }
 

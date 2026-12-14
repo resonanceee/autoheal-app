@@ -218,7 +218,7 @@ pub fn run<C: Target>(ctx: &mut C, fix: bool, items: Vec<Item>, fixes: &[Fix<C>]
     crate::ask(KIND, &bound(&offer));
     r.status = Status::NeedsUser;
     r.summary = q.clone();
-    r.needs_user = Some(NeedsUser { kind: KIND.into(), ssid: None, query: None, prompt: q, options: vec![] });
+    r.needs_user = Some(NeedsUser { router: None, kind: KIND.into(), ssid: None, query: None, prompt: q, options: vec![] });
     r
 }
 

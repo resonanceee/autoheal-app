@@ -223,6 +223,8 @@ impl<P: Platform + ?Sized> Driver<P> {
         let r = match req["op"].as_str().unwrap_or("") {
             "open" => self.open(req["app"].as_str().unwrap_or(""), req["page"].as_str(), &req["path"]),
             "read" => self.read(req["full"] == true),
+            "popups" => self.popups(req["app"].as_str().unwrap_or("")),
+            "login" => self.login(req["secret"].as_str().unwrap_or("")),
             "act" => self.act(
                 req["ref"].as_str().unwrap_or(""),
                 req["action"].as_str().unwrap_or(""),
@@ -305,7 +307,8 @@ impl<P: Platform + ?Sized> Driver<P> {
                     let what = allow::site_host(&t.page).map_or_else(|| format!("{}'s settings", t.app.label()), String::from);
                     return Err(Fail::new("off_site", format!("{} shows another page than {what}: Autoheal reads only the website the user named and the browser's settings. Open it again or give the user steps.", t.app.label())));
                 }
-                allow::browser_page_allowed(tree.url.as_deref(), &tree.name, &sel)
+                // A router page may be about its Wi-Fi password: what Autoheal may do there is decided per act.
+                allow::router_host(&t.page).is_some() || allow::browser_page_allowed(tree.url.as_deref(), &tree.name, &sel)
             }
             None => allow::page_allowed_on(t, &tree.name, &sel),
         };
@@ -353,6 +356,56 @@ impl<P: Platform + ?Sized> Driver<P> {
         self.last = Some(o);
         self.tree = Some(tree);
         Ok(json!({"ok": true, "app": t.app.name(), "outline": text}))
+    }
+
+    /// The open popups (sheets, dialogs) of `app`, after opening it like `open`: each one's title, text and buttons
+    /// (refs for `act`). `auth`: a password, sign-in or payment popup, which is never pressed (`allow::auth_prompt`).
+    fn popups(&mut self, app: &str) -> Result<Value, Fail> {
+        let auth = match self.open(app, None, &Value::Null) {
+            Ok(_) => false,
+            Err(f) if f.code == "needs_auth" => true,
+            Err(f) => return Err(f),
+        };
+        if auth {
+            return Ok(json!({"ok": true, "popups": [{"auth": true, "title": "", "text": "", "buttons": []}]}));
+        }
+        let tree = self.tree.clone().unwrap_or_default();
+        Ok(json!({"ok": true, "popups": popups_in(&tree, &self.refs)}))
+    }
+
+    /// Types the router's password, which the user gave the app's own window (never the model, the journal or the
+    /// report), into the router page's one password field and presses its login button (issue #41). Only on a router
+    /// page; the answer is the page after it, never the password.
+    fn login(&mut self, secret: &str) -> Result<Value, Fail> {
+        if !self.router() {
+            return Err(Fail::new("not_allowed", "Autoheal types a password only into the home router's login page."));
+        }
+        if secret.is_empty() || secret.len() > 128 {
+            return Err(Fail::new("bad_request", "No router password given."));
+        }
+        let app = self.app.ok_or_else(|| Fail::new("not_open", "Open the router page first (op open)."))?;
+        let (tree, _) = self.look(app, self.settle_timeout)?;
+        let mut fields = vec![];
+        find(&tree, &|n| n.secret, &mut fields);
+        let [field] = fields.as_slice() else {
+            return Err(Fail::new("no_login", "The router page shows no single password field to log in with."));
+        };
+        self.p.act(&field.key, Act::SetValue, Some(secret))?;
+        let mut buttons = vec![];
+        find(&tree, &|n| n.role == Role::Button && allow::router_login_button(&n.name), &mut buttons);
+        if let Some(b) = buttons.first() {
+            self.p.act(&b.key, Act::Invoke, None)?;
+        }
+        std::thread::sleep(self.settle_timeout.min(Duration::from_secs(3)));
+        let (tree, o) = self.look(app, self.settle_timeout)?;
+        let text = o.text.clone();
+        // Logged in once the login field and its button are gone (a settings page may have password fields of its own).
+        let mut left = vec![];
+        find(&tree, &|n| n.key == field.key || (n.role == Role::Button && allow::router_login_button(&n.name)), &mut left);
+        let logged_in = left.is_empty();
+        self.last = Some(o);
+        self.tree = Some(tree);
+        Ok(json!({"ok": true, "logged_in": logged_in, "outline": text}))
     }
 
     fn read(&mut self, full: bool) -> Result<Value, Fail> {
@@ -418,6 +471,11 @@ impl<P: Platform + ?Sized> Driver<P> {
         // Another app's text fields are hidden like a web page's: only a search box takes words.
         if other && act == Act::SetValue && shown.role == Role::TextField && !outline::parse(&shown.line).is_some_and(|l| allow::search_field(&l.label)) {
             return Err(Fail::new("no_typing", "Autoheal types only into an app's search box: messages, documents, names and passwords are the user's."));
+        }
+        // A router page's password field (a new Wi-Fi password): the user types it there, Autoheal asks them to and
+        // waits (issue #41); its login password goes through `login`, never through an act.
+        if shown.secret && matches!(act, Act::SetValue | Act::Focus) && self.router() {
+            return Err(Fail::new("router_password", "The user types this password in the router page: Autoheal asks them to and waits for their Continue."));
         }
         if shown.secret && matches!(act, Act::SetValue | Act::Focus) {
             return Err(Fail::new(
@@ -820,6 +878,11 @@ impl<P: Platform + ?Sized> Driver<P> {
     }
 
     /// Any other app is open (`App::Other`).
+    /// The run operates the home router's own admin page (`allow::router_host`).
+    fn router(&self) -> bool {
+        self.target.as_ref().is_some_and(|t| allow::router_host(&t.page).is_some())
+    }
+
     fn other(&self) -> bool {
         self.target.as_ref().is_some_and(|t| t.app == App::Other)
     }
@@ -899,6 +962,9 @@ impl<P: Platform + ?Sized> Driver<P> {
         let l = outline::parse(&shown.line);
         let (word, label) = l.as_ref().map_or(("", String::new()), |l| (l.word.as_str(), l.label.clone()));
         let label = if label == "[account]" { String::new() } else { label };
+        if self.router() && matches!(act, Act::Invoke | Act::Select | Act::Toggle) && allow::router_denied(&label) {
+            return Err(Fail::new("denied", format!("Autoheal never presses \"{label}\" on a router page: only restarting the router and its Wi-Fi channel and password are Autoheal's. Give the user steps if it is needed.")));
+        }
         if matches!(act, Act::Invoke | Act::Select | Act::Toggle) && allow::denied_control(&label) {
             return Err(Fail::new("denied", format!("Autoheal never presses \"{label}\" in a browser: sending, buying, deleting, signing in or out and the like are the user's. Give the user steps if it is needed.")));
         }
@@ -923,7 +989,7 @@ impl<P: Platform + ?Sized> Driver<P> {
             (Role::Radio, _) | (Role::MenuItem, _) => Some("choose"),
             (Role::ListItem, Act::Select | Act::Invoke) if popup => Some("choose"),
             (Role::Slider | Role::ComboBox, Act::SetValue | Act::Increment | Act::Decrement) => Some("value"),
-            (Role::Button, Act::Invoke) if allow::commits(&label) => Some("click"),
+            (Role::Button, Act::Invoke) if allow::commits(&label) || (self.router() && allow::router_restart(&label)) => Some("click"),
             _ => None,
         };
         let Some(kind) = kind else { return Ok(None) };
@@ -1382,10 +1448,72 @@ impl<P: Platform + ?Sized> Driver<P> {
     }
 }
 
+/// Every node under `n` (itself included) that `is` picks, in tree order.
+fn find<'a>(n: &'a Node, is: &dyn Fn(&Node) -> bool, out: &mut Vec<&'a Node>) {
+    if is(n) {
+        out.push(n);
+    }
+    for c in &n.children {
+        find(c, is, out);
+    }
+}
+
+/// Every sheet or dialog in `tree` (`hint` AXSheet, AXDialog, AXSystemDialog): its title, the text inside it and its
+/// buttons with the refs the last outline gave them (none when the outline left one out).
+fn popups_in(tree: &Node, refs: &Refs) -> Vec<Value> {
+    fn texts(n: &Node, out: &mut Vec<String>, buttons: &mut Vec<Value>, refs: &Refs) {
+        match n.role {
+            Role::Button if !n.name.trim().is_empty() => buttons.push(json!({"name": n.name.trim(), "ref": refs.of_key(&n.key)})),
+            Role::Text if !n.name.trim().is_empty() => out.push(n.name.trim().to_string()),
+            _ => {}
+        }
+        for c in &n.children {
+            texts(c, out, buttons, refs);
+        }
+    }
+    fn walk(n: &Node, refs: &Refs, found: &mut Vec<Value>) {
+        if matches!(n.hint.as_str(), "AXSheet" | "AXDialog" | "AXSystemDialog") {
+            let (mut text, mut buttons) = (vec![], vec![]);
+            for c in &n.children {
+                texts(c, &mut text, &mut buttons, refs);
+            }
+            found.push(json!({"title": n.name.trim(), "text": text.join(" "), "buttons": buttons, "auth": false}));
+            return;
+        }
+        for c in &n.children {
+            walk(c, refs, found);
+        }
+    }
+    let mut found = vec![];
+    walk(tree, refs, &mut found);
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Role, Target};
+
+    #[test]
+    fn popups_found_with_their_text_and_buttons() {
+        let n = |key: &str, role: Role, name: &str, hint: &str, children: Vec<Node>| Node { key: key.into(), role, name: name.into(), hint: hint.into(), children, ..Default::default() };
+        let tree = n("w", Role::Window, "Untitled", "", vec![
+            n("w/t", Role::Text, "Project", "", vec![]),
+            n("w/s", Role::Container, "", "AXSheet", vec![
+                n("w/s/t", Role::Text, "Save changes to Untitled before closing?", "", vec![]),
+                n("w/s/b1", Role::Button, "Save", "", vec![]),
+                n("w/s/b2", Role::Button, "Don't Save", "", vec![]),
+            ]),
+        ]);
+        let mut refs = Refs::default();
+        outline::build(&tree, &mut refs, Limits::default(), &[]);
+        let p = popups_in(&tree, &refs);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0]["text"], "Save changes to Untitled before closing?");
+        assert_eq!(p[0]["buttons"][1]["name"], "Don't Save");
+        assert!(p[0]["buttons"][0]["ref"].is_string(), "{p:?}");
+        assert!(popups_in(&n("w", Role::Window, "x", "", vec![]), &refs).is_empty());
+    }
 
     /// Settings with one toggle; `act` flips it after `lag` more snapshots (the window settling).
     struct Mock {
@@ -1771,6 +1899,64 @@ mod tests {
         fn esc_down(&self) -> bool {
             false
         }
+    }
+
+    /// A router's admin page: a login form until the password is typed and Login pressed, then its menu with Restart,
+    /// Factory reset and the Wi-Fi password field.
+    struct RouterPage {
+        typed: Option<String>,
+        logged_in: bool,
+        acted: Vec<String>,
+    }
+
+    impl Platform for RouterPage {
+        fn launch(&mut self, _: &Target) -> Result<(), Fail> {
+            Ok(())
+        }
+        fn snapshot(&mut self, _: App) -> Result<Node, Fail> {
+            let b = |k: &str, n: &str| Node { key: k.into(), role: Role::Button, name: n.into(), acts: vec![Act::Invoke], ..Node::default() };
+            let pw = |k: &str, n: &str| Node { key: k.into(), role: Role::TextField, name: n.into(), secret: true, acts: vec![Act::SetValue, Act::Focus], ..Node::default() };
+            let kids = if self.logged_in { vec![b("restart", "Restart"), b("reset", "Factory reset"), pw("wifi-pw", "Wi-Fi password"), b("apply", "Apply")] } else { vec![pw("pw", "Password"), b("login", "Login")] };
+            Ok(Node { key: "w".into(), role: Role::Window, name: "Vodafone Station".into(), url: Some("http://192.168.0.1/".into()), children: kids, ..Node::default() })
+        }
+        fn act(&mut self, key: &str, _: Act, value: Option<&str>) -> Result<(), Fail> {
+            self.acted.push(key.into());
+            match key {
+                "pw" => self.typed = value.map(String::from),
+                "login" => self.logged_in = self.typed.as_deref() == Some("sticker-pass"),
+                _ => {}
+            }
+            Ok(())
+        }
+        fn pointer(&self) -> Option<(f64, f64)> {
+            None
+        }
+        fn esc_down(&self) -> bool {
+            false
+        }
+    }
+
+    /// Issue #41: the password the user gave the app is typed into the login field and never comes back; the Wi-Fi
+    /// password field is the user's; Factory reset is refused; Restart is asked first.
+    #[test]
+    fn router_page_login_and_rules() {
+        let mut d = Driver::new(Box::new(RouterPage { typed: None, logged_in: false, acted: vec![] }), "macos");
+        (d.poll, d.settle_timeout, d.open_timeout) = (Duration::ZERO, Duration::ZERO, Duration::from_millis(20));
+        assert_eq!(d.handle(&json!({"op": "login", "secret": "x"}))["error"], "not_allowed", "no router page open");
+        let o = d.handle(&json!({"op": "open", "app": "safari", "page": "router:192.168.0.1"}));
+        assert_eq!(o["ok"], true, "{o}");
+        let r = d.handle(&json!({"op": "login", "secret": "sticker-pass"}));
+        assert_eq!(r["logged_in"], true, "{r}");
+        assert!(!r.to_string().contains("sticker-pass"), "the password never comes back: {r}");
+        let o = d.handle(&json!({"op": "read", "full": true}))["outline"].as_str().unwrap().to_string();
+        let r_of = |label: &str| o.lines().find(|l| l.contains(label)).and_then(|l| l.trim().strip_prefix('[')).and_then(|l| l.split(']').next()).unwrap().to_string();
+        assert_eq!(d.handle(&json!({"op": "act", "ref": r_of("Factory reset"), "action": "invoke"}))["error"], "denied");
+        assert_eq!(d.handle(&json!({"op": "act", "ref": r_of("Wi-Fi password"), "action": "set_value", "value": "new"}))["error"], "router_password");
+        assert_eq!(d.handle(&json!({"op": "act", "ref": r_of("Restart"), "action": "invoke"}))["error"], "needs_confirm");
+        // Not on a site: a password is typed only on a router page.
+        let mut w = web();
+        w.handle(&json!({"op": "open", "app": "safari", "page": "site:discord.com/app"}));
+        assert_eq!(w.handle(&json!({"op": "login", "secret": "x"}))["error"], "not_allowed");
     }
 
     fn web() -> Driver<Web> {

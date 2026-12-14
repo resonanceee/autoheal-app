@@ -137,6 +137,7 @@ export const de: Strings = {
   },
   chatQueued: "In Warteschlange",
   chatUnqueue: "Nicht senden",
+  router: { loggedIn: "Am Router angemeldet.", typed: "Ich habe das neue WLAN-Passwort eingegeben.", cancel: "Das WLAN-Passwort nicht ändern.", wrong: "Der Router hat dieses Passwort nicht angenommen. Prüfen Sie den Aufkleber am Router und versuchen Sie es erneut." },
   chatSecret: "(verborgen)",
   chatWorks: "Jetzt geht es",
   chatGlad: "Gut. Wenn es wieder passiert, sagen Sie es mir einfach.",

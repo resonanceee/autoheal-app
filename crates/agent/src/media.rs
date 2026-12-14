@@ -56,9 +56,15 @@ impl Device {
             ))
             .expect("CAMERA is valid")
         });
+        // Recording in an audio app is the microphone, though no device is named (issue #39: "audacity returns a
+        // problem when I try to record").
+        static AUDIO: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r"(?i)\b(audacity|garageband)\b.*\b(record\w*|registr\w*|aufn(e|a)hm\w*|aufnahme\w*)|(?i)\b(record\w*|registr\w*|aufn(e|a)hm\w*|aufnahme\w*)\b.*\b(audacity|garageband)\b|(?i)(audacity|garageband).*запис|запис.*(audacity|garageband)").expect("AUDIO is valid")
+        });
         match (MIC.is_match(text), CAMERA.is_match(text)) {
             (true, false) => Some(Device::Mic),
             (false, true) => Some(Device::Camera),
+            (false, false) if AUDIO.is_match(text) => Some(Device::Mic),
             _ => None,
         }
     }
@@ -159,6 +165,15 @@ fn mac_paths(want: &str) -> Vec<String> {
 /// The one-line question. On a Mac the app asks only when it next uses the device, not when it starts.
 fn question(os: crate::agent::Os, app: &str, dev: Device, denied: bool) -> String {
     use crate::agent::Os::MacOs;
+    // A recording or other app has no call to end (issue #39); an unsaved project is asked about when it quits.
+    if os == MacOs && !call_app(app) {
+        return match (dev, denied) {
+            (Device::Mic, true) => format!("{app} isn't allowed to use the microphone. Fix it? {app} will restart."),
+            (Device::Mic, false) => format!("{app} may not be allowed to use the microphone. Fix it? {app} will restart."),
+            (Device::Camera, true) => format!("{app} isn't allowed to use the camera. Fix it? {app} will restart."),
+            (Device::Camera, false) => format!("{app} may not be allowed to use the camera. Fix it? {app} will restart."),
+        };
+    }
     match (os, dev, denied) {
         (MacOs, Device::Mic, true) => format!("{app} isn't allowed to use the microphone. Fix it? {app} will restart, ending any call."),
         (MacOs, Device::Mic, false) => format!("{app} may not be allowed to use the microphone. Fix it? {app} will restart, ending any call."),
@@ -173,6 +188,8 @@ fn question(os: crate::agent::Os, app: &str, dev: Device, denied: bool) -> Strin
 /// permission was reset, which asks the next time it uses the device.
 fn works(dev: Device, ask_app: Option<&str>) -> String {
     match (dev, ask_app) {
+        (Device::Mic, Some(app)) if !call_app(app) => format!("Now use the microphone in {app} again. When it asks for the microphone, click Allow. Does it work now?"),
+        (Device::Camera, Some(app)) if !call_app(app) => format!("Now use the camera in {app} again. When it asks for the camera, click Allow. Does it work now?"),
         (Device::Mic, Some(app)) => format!("Now start a call or a mic test in {app}. When it asks for the microphone, click Allow. Can they hear you now?"),
         (Device::Camera, Some(app)) => format!("Now start a video call in {app}. When it asks for the camera, click Allow. Can they see you now?"),
         (Device::Mic, None) => "Can they hear you now?".into(),
@@ -198,6 +215,11 @@ pub fn works_question(dev: Option<Device>, good: bool) -> &'static str {
         (Some(Device::Camera), false) => "Can they see you now?",
         (None, false) => "Does it work now?",
     }
+}
+
+/// A call app (`caps::MEDIA_APPS`): its fix ends any call, and its check is a call.
+fn call_app(app: &str) -> bool {
+    crate::caps::MEDIA_APPS.iter().any(|(_, a)| a.eq_ignore_ascii_case(app))
 }
 
 /// When the user's words name neither device (or both).
@@ -304,10 +326,18 @@ fn mac(want: &str, dev: Device, agreed: bool, exec: &mut Exec, pause: std::time:
     if let Err(e) = exec(&["tccutil".to_string(), "reset".into(), dev.tcc().into(), id.clone()]) {
         return json!({"outcome": "failed", "summary": format!("Autoheal could not reset {app}'s permission."), "details": e});
     }
-    // Quit it so the next start asks; a closed app is opened all the same.
-    let closed = running.is_none() || crate::repair::close_app(&json!({"name": app, "agreed": true}), exec, pause)["outcome"] == "applied";
-    if !closed || exec(&["@open".to_string(), id.clone()]).is_err() {
-        return json!({"outcome": "failed", "summary": format!("Autoheal could not restart {app}. Quit {app}, open it again, start a call and click Allow when it asks."), "verified": false});
+    // Quit it so the next start asks; a closed app is opened all the same. A popup that kept it open (`close_app`
+    // reads it) is said first; the permission is already reset, so the user is told how it asks again.
+    let close = if running.is_none() { json!({"outcome": "applied"}) } else { crate::repair::close_app(&json!({"name": app, "agreed": true}), exec, pause) };
+    if close["outcome"] != "applied" || exec(&["@open".to_string(), id.clone()]).is_err() {
+        let again = match (call_app(&app), dev) {
+            (true, _) => format!("Autoheal could not restart {app}. Quit {app}, open it again, start a call and click Allow when it asks."),
+            (false, Device::Mic) => format!("Autoheal could not restart {app}. Quit {app}, open it again, use the microphone in it and click Allow when it asks."),
+            (false, Device::Camera) => format!("Autoheal could not restart {app}. Quit {app}, open it again, use the camera in it and click Allow when it asks."),
+        };
+        let why = if close.get("popup").is_some() { close["summary"].as_str().unwrap_or("").replace(", then try again.", ".") } else { String::new() };
+        let summary = [why, again].join(" ").trim().to_string();
+        return json!({"outcome": "failed", "summary": summary, "verified": false});
     }
     unsure(dev, Some(&app))
 }
@@ -653,6 +683,18 @@ pub fn flatpak_camera_argv(id: &str, value: Option<&str>) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::agent::Os;
+
+    #[test]
+    fn recording_apps_get_their_own_words() {
+        use crate::agent::Os::MacOs;
+        assert_eq!(Device::named("audacity returns a problem when I try to record"), Some(Device::Mic));
+        assert_eq!(Device::named("GarageBand non registra"), Some(Device::Mic));
+        assert_eq!(Device::named("I want to record a video in audacity"), Some(Device::Camera), "a named device wins");
+        assert_eq!(question(MacOs, "Audacity", Device::Mic, false), "Audacity may not be allowed to use the microphone. Fix it? Audacity will restart.");
+        assert!(question(MacOs, "Zoom", Device::Mic, false).ends_with("ending any call."));
+        assert!(works(Device::Mic, Some("Audacity")).starts_with("Now use the microphone in Audacity again."));
+        assert_eq!(crate::caps::media_candidates("audacity returns a problem when I try to record", Device::Mic), [json!({"app": "Audacity", "device": "mic"})]);
+    }
 
     #[test]
     fn mac_bundle_lookup() {

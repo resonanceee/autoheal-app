@@ -136,6 +136,7 @@ export const it: Strings = {
   },
   chatQueued: "In coda",
   chatUnqueue: "Non inviare",
+  router: { loggedIn: "Accesso al router fatto.", typed: "Ho digitato la nuova password Wi-Fi.", cancel: "Non cambiare la password Wi-Fi.", wrong: "Il router non ha accettato quella password. Controlla l'etichetta sul router e riprova." },
   chatSecret: "(nascosto)",
   chatWorks: "Ora funziona",
   chatGlad: "Bene. Se succede di nuovo, dimmelo.",

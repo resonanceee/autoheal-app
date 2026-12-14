@@ -401,6 +401,9 @@
   /** Answer a needs_user question; in the chat the answer also shows as the user's message (never a secret). */
   async function reply(run: Run, kind: string, value: string, inChat: boolean, shown?: string) {
     if (kind === "confirm_fda") return fdaReply(run, value === "yes", inChat);
+    // The router's password goes only to this window's login (never to the service); then the conversation goes on.
+    if (kind === "router_password") return routerReply(run, value);
+    if (kind === "confirm_router_continue") return ask(value === "yes" ? t.router.typed : t.router.cancel, false);
     // A yes to Autoheal operating Settings needs macOS's Accessibility permission first: without it the guide opens,
     // and "Not now" answers no (the service then gives the steps instead).
     if (kind === "confirm_ui" && value === "yes") {
@@ -417,6 +420,15 @@
     const category = params.category === "freeform" && asker && asker !== "freeform" && kind !== "confirm_data_loss" && kind !== "confirm_ui" ? asker : params.category;
     // `run_id`: the run that asked, so History shows how the question ended instead of "Waiting for you".
     start({ ...params, category, run_id: run.result?.run_id, answer: { [kind]: value } }, inChat, said);
+  }
+
+  /** Logs into the router with the password the user typed; the chat shows it hidden and goes on with "logged in". */
+  async function routerReply(run: Run, secret: string) {
+    const at = run.result?.needs_user?.router;
+    const r = at ? await api.routerLogin(at.app, at.page, secret) : { ok: false, logged_in: false };
+    turns.push({ me: t.chatSecret });
+    if (r.logged_in) ask(t.router.loggedIn, false);
+    else turns.push({ ai: t.router.wrong });
   }
 
   /** Ask Autoheal's file recovery on a Mac without Full Disk Access: yes opens its guide, and once the access is there the

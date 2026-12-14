@@ -161,6 +161,7 @@ export const en = {
   // A message typed while Autoheal is busy waits its turn: the bubble's label, and its remove button (screen readers).
   chatQueued: "Queued",
   chatUnqueue: "Don't send",
+  router: { loggedIn: "Logged in to the router.", typed: "I typed the new Wi-Fi password.", cancel: "Don't change the Wi-Fi password.", wrong: "The router did not accept that password. Check the sticker on the router and try again." },
   chatSecret: "(hidden)",
   chatWorks: "It works now",
   chatGlad: "Good. If it happens again, just tell me.",

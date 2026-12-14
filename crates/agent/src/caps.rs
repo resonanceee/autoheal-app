@@ -202,14 +202,16 @@ pub fn reinstall_candidates(os: Os, text: &str) -> Vec<Value> {
 
 /// Call apps users name when the other side can't hear or see them (`app_media_access`).
 // shortcut: a fixed list of call apps; the model names any other app through app_media_access itself.
-const MEDIA_APPS: &[(&str, &str)] = &[("signal", "Signal"), ("zoom", "Zoom"), ("teams", "Teams"), ("skype", "Skype"), ("discord", "Discord"), ("slack", "Slack"), ("whatsapp", "WhatsApp"), ("telegram", "Telegram"), ("webex", "Webex"), ("facetime", "FaceTime"), ("viber", "Viber")];
+/// Apps that record (no call in them): their permission is checked and offered first all the same (issue #39).
+const RECORDING_APPS: &[(&str, &str)] = &[("audacity", "Audacity"), ("garageband", "GarageBand"), ("obs", "OBS")];
+pub(crate) const MEDIA_APPS: &[(&str, &str)] = &[("signal", "Signal"), ("zoom", "Zoom"), ("teams", "Teams"), ("skype", "Skype"), ("discord", "Discord"), ("slack", "Slack"), ("whatsapp", "WhatsApp"), ("telegram", "Telegram"), ("webex", "Webex"), ("facetime", "FaceTime"), ("viber", "Viber")];
 
 /// `app_media_access` arguments for the call apps `text` names, with the device the user's own words name
 /// (`media::Device::said`): never guessed from the model's or Autoheal's words, which echo whatever was offered.
 pub fn media_candidates(text: &str, device: crate::media::Device) -> Vec<Value> {
     let lower = text.to_lowercase();
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).collect();
-    MEDIA_APPS.iter().filter(|(w, _)| words.contains(w)).map(|(_, app)| json!({"app": app, "device": device.arg()})).collect()
+    MEDIA_APPS.iter().chain(RECORDING_APPS).filter(|(w, _)| words.contains(w)).map(|(_, app)| json!({"app": app, "device": device.arg()})).collect()
 }
 
 fn flatpak_id(app: &str) -> Option<String> {

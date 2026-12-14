@@ -561,7 +561,7 @@ pub fn run_app() {
             recover_search, recover_restore, recover_preview, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,
             helper::helper_needed, helper::helper_install, helper::helper_uninstall, helper::helper_menu,
-            a11y::a11y_status, a11y::a11y_open_privacy, a11y::relaunch,
+            a11y::a11y_status, a11y::a11y_open_privacy, a11y::relaunch, a11y::router_login,
             update::version_info, update::update_now
         ])
         .on_window_event(|window, event| {

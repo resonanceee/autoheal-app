@@ -65,6 +65,9 @@ pub struct Scenario {
     /// from count from it, not from the real clock. Only scenarios carry it, so no real machine reads it.
     #[serde(default)]
     pub now: Option<String>,
+    /// The default gateway (the home router), for router pages (issue #41).
+    #[serde(default)]
+    pub gateway: Option<std::net::Ipv4Addr>,
     /// Low Data Mode on the network the machine uses (`Machine::low_data`); unset: it can't tell.
     #[serde(default)]
     pub low_data: Option<bool>,
@@ -905,6 +908,10 @@ impl Machine for Sim<'_> {
 
     fn low_data(&mut self) -> Option<bool> {
         self.s.low_data
+    }
+
+    fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
+        self.s.gateway
     }
 
     /// The scenario's colour mode, or what its Colors page's list boxes show now, as the registry follows Settings: the
