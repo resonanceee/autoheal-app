@@ -1,0 +1,4 @@
+<resources>
+    <string name="a11y_label">"Autoheal: für mich erledigen"</string>
+    <string name="a11y_description">"Damit kann Autoheal eine Einstellung für Sie ändern, etwa das WLAN einschalten, aber erst nachdem Sie in Autoheal auf Ja getippt haben. Dabei liest es den Einstellungsbildschirm, um den richtigen Schalter zu finden. Es liest oder sendet nie, was Sie eingeben, und tut nichts von sich aus."</string>
+</resources>

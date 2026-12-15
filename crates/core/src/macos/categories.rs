@@ -4,7 +4,7 @@
 //! (`quick::categories`), and the GUI shows exactly those rows. How to add one: docs/DESIGN.md
 //! (same shape; lab faults go in `lab/macos/cat-<category>.sh`, see docs/DESIGN.md).
 
-use super::{Ctx, audio, battery, bluetooth, camera, display, driver, keyboard, pointer, printer, slow};
+use super::{Ctx, audio, battery, bluetooth, camera, display, driver, keyboard, phone, pointer, printer, slow};
 use crate::Finding;
 use crate::engine::{Engine, Fix, Probe, Progress, Rules};
 use crate::journal::Journal;
@@ -12,7 +12,7 @@ use crate::quick::Flag;
 use std::collections::HashMap;
 
 /// In the GUI's order (its rows and number keys follow app/src/routes/+page.svelte `allTiles`).
-pub const CATEGORIES: &[&str] = &["slow", "audio", "printer", "pointer", "bluetooth", "battery", "display", "keyboard", "driver", "camera"];
+pub const CATEGORIES: &[&str] = &["slow", "audio", "printer", "pointer", "bluetooth", "battery", "display", "keyboard", "driver", "camera", "phone"];
 
 /// Rules, probes, fixes, and the quick check (read-only findings, well under 1 s).
 type Parts = (&'static str, &'static [Probe<Ctx>], &'static [Fix<Ctx>], fn(&mut Ctx) -> Vec<Finding>);
@@ -29,6 +29,7 @@ pub fn parts(category: &str) -> Option<Parts> {
         "keyboard" => (keyboard::RULES, keyboard::PROBES, keyboard::FIXES, keyboard::quick),
         "driver" => (driver::RULES, driver::PROBES, driver::FIXES, driver::quick),
         "camera" => (camera::RULES, camera::PROBES, camera::FIXES, camera::quick),
+        "phone" => (phone::RULES, phone::PROBES, phone::FIXES, phone::quick),
         _ => return None,
     })
 }
@@ -170,11 +171,14 @@ mod tests {
 
     /// Categories no lab fault can be made for on a daily Mac, with why (their rules are still checked against the
     /// module's findings).
-    const NO_LAB: &[(&str, &str, &str)] = &[(
-        "driver",
-        include_str!("driver.rs"),
-        "approving device software happens in System Settings only; a fault needs third-party driver software installed",
-    )];
+    const NO_LAB: &[(&str, &str, &str)] = &[
+        (
+            "driver",
+            include_str!("driver.rs"),
+            "approving device software happens in System Settings only; a fault needs third-party driver software installed",
+        ),
+        ("phone", include_str!("phone.rs"), "it needs an iPhone plugged in; phone.rs tests run on a redacted real phone instead"),
+    ];
 
     /// Quoted ids after `marker` in Rust source, e.g. `Finding::bad("x"` -> x.
     fn ids_after(src: &str, marker: &str) -> Vec<String> {

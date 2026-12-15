@@ -1,0 +1,66 @@
+# iPhone (category "phone"), macOS: an iPhone plugged into this Mac over USB, read only. Probe: crates/core/src/macos/phone.rs.
+# No lab fault (it needs a phone); the redacted real phone is the test fixture. Hardware outcomes end with the user.
+healthy = "The iPhone looks healthy"
+healthy_tips = [
+  "If the battery runs out quickly, check what uses it on the iPhone: Settings, Battery.",
+]
+
+[[rule]]
+id = "phone.none"
+os_limit = false
+title = "No iPhone found"
+status = "needs_user"
+problem = "No iPhone is plugged into this Mac."
+steps = ["Plug the iPhone into this Mac with a USB cable, unlock it, and check again."]
+
+[[rule]]
+id = "phone.not_trusted"
+os_limit = false
+title = "The iPhone doesn't trust this Mac"
+status = "needs_user"
+problem = "The iPhone hasn't been told to trust this Mac, so it doesn't share its details."
+steps = [
+    "Unlock the iPhone. When it asks \"Trust This Computer?\", tap Trust and enter your passcode, then check again.",
+    "If the iPhone doesn't ask, open Finder and click the iPhone in the sidebar.",
+]
+
+[[rule]]
+id = "phone.locked"
+os_limit = false
+title = "The iPhone is locked"
+status = "needs_user"
+problem = "The iPhone is locked, so it doesn't share its details."
+steps = ["Unlock the iPhone, keep it unlocked, and check again."]
+
+[[rule]]
+id = "phone.panics"
+os_limit = false
+title = "Your iPhone keeps restarting by itself"
+status = "needs_user"
+problem = "Your {model} has restarted by itself {panics} times in the last 30 days. Restarts like these usually mean a hardware fault, often the battery. Autoheal can't fix hardware."
+steps = [
+    "Update the iPhone: Settings, General, Software Update.",
+    "If the iPhone keeps restarting, have it checked by Apple (book at an Apple Store) or an Apple Authorised Service Provider.",
+]
+
+[[rule]]
+id = "phone.battery_worn"
+os_limit = false
+title = "Your iPhone's battery is worn"
+status = "needs_user"
+problem = "Your {model}'s battery holds only {health} of its original charge, which is why it runs out quickly. Autoheal can't fix hardware."
+steps = [
+    "A new battery fixes this: have it replaced by Apple (book at an Apple Store) or an Apple Authorised Service Provider.",
+    "The iPhone shows the same number in Settings, Battery, Battery Health.",
+]
+
+[[rule]]
+id = "phone.storage_full"
+os_limit = false
+title = "Your iPhone's storage is almost full"
+status = "needs_user"
+problem = "Your {model}'s storage is {used} full. A nearly full iPhone gets slow, and apps and updates fail."
+steps = [
+    "On the iPhone, open Settings, General, iPhone Storage: it shows what takes the most space and offers to remove what you don't use.",
+    "Move photos and videos to iCloud or to this Mac, then remove them from the iPhone.",
+]

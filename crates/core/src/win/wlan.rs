@@ -162,6 +162,20 @@ impl Wlan {
         Ok(out)
     }
 
+    /// The current connection's BSSID, link quality (0-100 %) and transmit rate (kbps). Location-gated like
+    /// `current_bssid`.
+    pub fn connection(&self, g: &GUID) -> Result<([u8; 6], u32, u32), u32> {
+        let (mut size, mut data) = (0u32, std::ptr::null_mut());
+        check(unsafe { WlanQueryInterface(self.0, g, wlan_intf_opcode_current_connection, None, &mut size, &mut data, None) })?;
+        let out = unsafe {
+            let a = &(*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes;
+            let v = (a.dot11Bssid, a.wlanSignalQuality, a.ulTxRate);
+            WlanFreeMemory(data);
+            v
+        };
+        Ok(out)
+    }
+
     pub fn profiles(&self, g: &GUID) -> Result<Vec<String>, u32> {
         let mut list: *mut WLAN_PROFILE_INFO_LIST = std::ptr::null_mut();
         check(unsafe { WlanGetProfileList(self.0, g, None, &mut list) })?;
@@ -213,6 +227,18 @@ impl Wlan {
     pub fn is_connected(&self, g: &GUID) -> bool {
         self.interfaces().map(|v| v.iter().any(|i| i.guid == *g && i.connected)).unwrap_or(false)
     }
+}
+
+/// The Wi-Fi link for the watch (`watch::Link`): associated from the interface state (never gated), quality, BSSID and
+/// rate when Location consent lets the current connection be read. None: no Wi-Fi interface.
+pub fn link() -> Option<crate::watch::Link> {
+    let w = Wlan::open().ok()?;
+    let i = w.interfaces().ok()?.into_iter().next()?;
+    let mut l = crate::watch::Link { associated: i.connected, ..Default::default() };
+    if let Some((bssid, quality, tx)) = i.connected.then(|| w.connection(&i.guid).ok()).flatten() {
+        (l.bssid, l.signal, l.tx_mbps) = (Some(bssid), Some(quality.min(100) as u8), Some(f64::from(tx) / 1000.0));
+    }
+    Some(l)
 }
 
 /// WLAN_REASON_CODE in the MSM security range = authentication/key failure.

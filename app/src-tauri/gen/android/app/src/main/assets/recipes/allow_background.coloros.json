@@ -1,0 +1,111 @@
+{
+  "recipe": "allow_background",
+  "variant": "coloros",
+  "note": "Undo of restrict_background (ColorOS 13): App info > Battery usage > Allow background activity, switched on again. Tested on the Oppo A74. ColorOS asks \"Allow ... in the background?\" first: its Allow is tapped, then the switch is read again.",
+  "match": {
+    "skin": [
+      "coloros"
+    ]
+  },
+  "verify": "steps",
+  "steps": [
+    {
+      "open": "app_details",
+      "timeout_ms": 5000
+    },
+    {
+      "click": {
+        "scroll": true,
+        "texts": {
+          "en": [
+            "Battery usage",
+            "Battery"
+          ],
+          "it": [
+            "Utilizzo batteria",
+            "Batteria"
+          ],
+          "de": [
+            "Akkunutzung",
+            "Akkuverbrauch",
+            "Akku"
+          ],
+          "ru": [
+            "Использование батареи",
+            "Батарея"
+          ]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "toggle": {
+        "want": true,
+        "role": "switch",
+        "texts": {
+          "en": [
+            "Allow background activity"
+          ],
+          "it": [
+            "Consenti attività in background"
+          ],
+          "de": [
+            "Hintergrundaktivität zulassen"
+          ],
+          "ru": [
+            "Разрешить работу в фоновом режиме"
+          ]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "click": {
+        "role": "any",
+        "texts": {
+          "en": [
+            "Allow"
+          ],
+          "it": [
+            "Consenti"
+          ],
+          "de": [
+            "Zulassen"
+          ],
+          "ru": [
+            "Разрешить"
+          ]
+        }
+      },
+      "optional": true,
+      "timeout_ms": 2500
+    },
+    {
+      "check": {
+        "want": true,
+        "role": "switch",
+        "texts": {
+          "en": [
+            "Allow background activity"
+          ],
+          "it": [
+            "Consenti attività in background"
+          ],
+          "de": [
+            "Hintergrundaktivität zulassen"
+          ],
+          "ru": [
+            "Разрешить работу в фоновом режиме"
+          ]
+        }
+      },
+      "timeout_ms": 3000
+    },
+    {
+      "back": true
+    },
+    {
+      "back": true
+    }
+  ]
+}

@@ -16,7 +16,9 @@ python3 -I - "$1" "$2" "${AUTOHEAL_UPDATE_BASE:-https://autoheal.app}" <<'EOF'
 import base64, datetime, json, os, sys
 version, folder, base = sys.argv[1:]
 packages = {
+    # One universal app (tools/build-macos.sh): Apple silicon and Intel Macs ask for their own key.
     "darwin-aarch64": f"Autoheal-{version}.app.tar.gz",
+    "darwin-x86_64": f"Autoheal-{version}.app.tar.gz",
     "windows-x86_64": f"Autoheal_{version}_x64-setup.exe",
     "linux-x86_64-deb": f"Autoheal_{version}_amd64.deb",
     "linux-aarch64-deb": f"Autoheal_{version}_arm64.deb",

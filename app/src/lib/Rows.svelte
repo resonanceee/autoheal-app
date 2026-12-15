@@ -13,6 +13,7 @@
   // A grouped list (Windows 11 settings style): status tile, text, optional right-hand note.
   import Icon from "./Icon.svelte";
   import UiText from "./UiText.svelte";
+  import { t } from "./strings.svelte";
   /** `current`: the step shown right now (a guide playing along), highlighted. */
   let { rows, small = false, label, current }: { rows: Row[]; small?: boolean; label?: string; current?: number } = $props();
 </script>
@@ -30,7 +31,7 @@
         {:else}<span class="spin"></span>{/if}
       </span>
       <span class="text">
-        {#if r.state === "ok" || r.state === "bad"}<span class="sr-only">{r.state === "ok" ? "OK:" : "Problem:"}</span>{/if}
+        {#if r.state === "ok" || r.state === "bad"}<span class="sr-only">{r.state === "ok" ? t.rowOk : t.rowProblem}</span>{/if}
         <UiText text={r.text} />
       </span>
       {#if r.end}<span class="end">{r.end}</span>{/if}
@@ -44,13 +45,17 @@
   .row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 48px; }
   .row + .row { border-top: 1px solid var(--hair); }
   .small .row { padding: 8px 12px; min-height: 40px; font-size: 15px; }
-  .text { min-width: 0; }
-  .end { margin-left: auto; color: var(--chev); font-size: 14px; text-align: right; }
+  .text { min-width: 0; flex: 1 1 0; }
+  /* At most half the row: a long note (speed "0.5 Mbps, was 15 Mbps" at large text) wraps, never runs over the label. */
+  .end { margin-left: auto; color: var(--chev); font-size: 14px; text-align: right; flex: 0 1 auto; max-width: 50%; }
   /* Quiet: a text link, never a button shape. */
   .act {
     margin-left: auto; flex: none; background: none; border: 0; padding: 6px 8px; border-radius: 8px;
     color: var(--acc); font-size: 14px; font-weight: 600;
   }
+  /* A phone at large text: the link (Undo) goes under the line, never squeezing it to a word per line. */
+  :global([data-phone]) .row:has(.act) { flex-wrap: wrap; }
+  :global([data-phone]) .row:has(.act) .text { flex-basis: calc(100% - 40px); }
   .act:hover:not(:disabled) { background: var(--row-hover); }
   .act:disabled { color: var(--w-sub); cursor: not-allowed; }
   .tile {

@@ -1,7 +1,7 @@
 // Fake engine for demos and UI work. Pick a scenario with ?scenario=<name> (and ?offline, ?stepMs=),
 // VITE_AUTOHEAL_SCENARIO / VITE_AUTOHEAL_OFFLINE=1, or the dev panel at the bottom of the window.
 // Every scenario has content for every category; confirm_* scenarios are Slow-computer questions.
-import type { Account, Action, Finding, Flag, Found, Known, NeedsUser, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, ServiceStatus, Status } from "./api";
+import type { Account, Action, Finding, Flag, Found, Known, NeedsUser, PhoneResult, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, ServiceStatus, Status } from "./api";
 import { lang } from "./strings.svelte";
 import { demoRecover } from "./demo-content";
 
@@ -872,3 +872,36 @@ export function backgroundFix(): Result {
   past.unshift(r);
   return r;
 }
+
+// The phone check (PhoneCheck.svelte): `?phone=wait` never finds a phone, `?phone=seen` finds a locked iPhone, else
+// nothing twice and then a phone is read. `?link=ios|android`: a phone asks for a check a moment after the window opens
+// (`&expire=1`: it already gave up, so the view closes at its first report).
+let phoneCalls = 0;
+export async function phoneCheck(): Promise<PhoneResult> {
+  await wait(500);
+  const n = phoneCalls++;
+  const mode = q.get("phone");
+  const f = (id: string, ok: boolean, summary: string): Finding => ({ id, layer: "local", ok, summary });
+  const base = { run_id: `mock-phone-${n}`, category: "phone", actions: [], needs_user: null, steps_for_user: [] };
+  if (mode === "wait" || (mode !== "seen" && n < 2)) {
+    const s = "No phone is plugged into this Mac.";
+    return { ...base, status: "needs_user", phone: "none", summary: s, root_cause: "phone.none", findings: [f("phone.none", false, s)] };
+  }
+  if (mode === "seen") {
+    const s = "The iPhone is locked, so it can't be read.";
+    return { ...base, status: "needs_user", phone: "seen", summary: s, root_cause: "phone.locked", findings: [f("phone.locked", false, s)] };
+  }
+  return {
+    ...base, status: "needs_user", phone: "read", root_cause: "phone.battery_worn",
+    summary: "The iPhone's battery is worn: 76% of its original capacity.",
+    findings: [f("phone.battery_worn", false, "Battery: 76% of its original capacity, 812 charge cycles."), f("phone.storage", true, "Storage: 41% used."), f("phone.panics", true, "No restarts from crashes in the last 30 days.")],
+    steps_for_user: ["Ask Apple or an authorized repair shop about a new battery."],
+  };
+}
+export async function linkReport(r: { id: string; state: string }): Promise<{ ok?: true; error?: string }> {
+  console.info("link_report", r);
+  await wait(100);
+  return q.get("expire") ? { error: "closed" } : { ok: true };
+}
+const link = q.get("link");
+if (link) setTimeout(() => emit({ event: "phone_link", id: "mockmockmockmock0001", platform: link === "android" ? "android" : "ios", model: link === "android" ? "Pixel 8" : "iPhone 15" }), 800);

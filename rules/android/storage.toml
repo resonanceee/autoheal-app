@@ -1,0 +1,37 @@
+# Storage overview, Android: texts only (crates/android/src/apps.rs builds the result). Free space from the data
+# partition; the biggest apps only with usage access. The way to free space is Android's own storage settings.
+
+healthy = "There is enough free space"
+healthy_tips = [
+  "To free space anyway, delete videos and apps you no longer need, or move photos to a cloud backup.",
+]
+
+[[rule]]
+id = "storage.low"
+title = "The phone is almost full"
+status = "needs_user"
+problem = "The phone is almost full: {free} free of {total}."
+ask = "The phone is almost full. Open the storage settings to free up space?"
+maybe_deliberate = true
+steps = ["Tap \"Free up space\" and follow the suggestions, or delete videos and apps you no longer need."]
+
+[[rule]]
+id = "storage.free"
+status = "healthy"
+problem = "{free} free of {total}."
+
+[[rule]]
+id = "storage.app"
+status = "healthy"
+problem = "{app}: {size}."
+
+[[rule]]
+id = "storage.opened"
+status = "needs_user"
+problem = "Autoheal opened the storage settings."
+steps = ["Tap \"Free up space\" and follow the suggestions, or delete videos and apps you no longer need."]
+
+[[rule]]
+id = "storage.kept"
+status = "healthy"
+problem = "Autoheal left the storage as it is."

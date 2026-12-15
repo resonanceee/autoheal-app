@@ -1,0 +1,48 @@
+# Italian texts of rules/macos/phone.toml. Machine-translated: needs native review.
+
+healthy = "L'iPhone sembra in buono stato"
+healthy_tips = [
+  "Se la batteria si scarica in fretta, guarda cosa la consuma sull'iPhone: Impostazioni, Batteria.",
+]
+
+[rule."phone.none"]
+title = "Nessun iPhone trovato"
+problem = "Nessun iPhone è collegato a questo Mac."
+steps = ["Collega l'iPhone a questo Mac con un cavo USB, sbloccalo e controlla di nuovo."]
+
+[rule."phone.not_trusted"]
+title = "L'iPhone non ha autorizzato questo Mac"
+problem = "L'iPhone non ha ancora autorizzato questo Mac, quindi non condivide i suoi dati."
+steps = [
+  "Sblocca l'iPhone. Quando chiede \"Autorizzare questo computer?\", tocca Autorizza e inserisci il codice, poi controlla di nuovo.",
+  "Se l'iPhone non lo chiede, apri il Finder e fai clic sull'iPhone nella barra laterale.",
+]
+
+[rule."phone.locked"]
+title = "L'iPhone è bloccato"
+problem = "L'iPhone è bloccato, quindi non condivide i suoi dati."
+steps = ["Sblocca l'iPhone, tienilo sbloccato e controlla di nuovo."]
+
+[rule."phone.panics"]
+title = "L'iPhone si riavvia da solo"
+problem = "Il tuo {model} si è riavviato da solo {panics} volte negli ultimi 30 giorni. Riavvii come questi di solito indicano un guasto hardware, spesso la batteria. Autoheal non può riparare l'hardware."
+steps = [
+  "Aggiorna l'iPhone: Impostazioni, Generali, Aggiornamento software.",
+  "Se l'iPhone continua a riavviarsi, fallo controllare da Apple (prenota in un Apple Store) o da un fornitore di servizi autorizzato Apple.",
+]
+
+[rule."phone.battery_worn"]
+title = "La batteria dell'iPhone è consumata"
+problem = "La batteria del tuo {model} mantiene solo il {health} della carica originale, ed è per questo che si scarica in fretta. Autoheal non può riparare l'hardware."
+steps = [
+  "Una batteria nuova risolve il problema: falla sostituire da Apple (prenota in un Apple Store) o da un fornitore di servizi autorizzato Apple.",
+  "L'iPhone mostra lo stesso numero in Impostazioni, Batteria, Stato batteria.",
+]
+
+[rule."phone.storage_full"]
+title = "Lo spazio dell'iPhone è quasi esaurito"
+problem = "Lo spazio del tuo {model} è pieno al {used}. Un iPhone quasi pieno diventa lento, e app e aggiornamenti non funzionano."
+steps = [
+  "Sull'iPhone apri Impostazioni, Generali, Spazio iPhone: mostra cosa occupa più spazio e propone di rimuovere ciò che non usi.",
+  "Sposta foto e video su iCloud o su questo Mac, poi rimuovili dall'iPhone.",
+]

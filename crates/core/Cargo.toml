@@ -29,6 +29,10 @@ objc2-system-configuration = "0.3"
 objc2-core-audio = "0.3"
 # Network.framework's path monitor handler (net::low_data_mode); already in the tree through objc2-foundation.
 block2 = "0.6"
+# Category "phone": a USB iPhone read through macOS's usbmuxd and the Mac's existing pair record (macos/phone.rs).
+# ring, not the default aws-lc: ring is already in the tree.
+idevice = { version = "=0.1.68", default-features = false, features = ["ring", "usbmuxd", "afc", "diagnostics_relay", "crashreportcopymobile"] }
+tokio = { version = "1", features = ["rt"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # setfsuid/setfsgid: browser files in the user's home are changed with the user's own file rights (linux/browser.rs).

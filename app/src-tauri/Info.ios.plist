@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Autoheal</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>it</string>
+		<string>de</string>
+		<string>ru</string>
+	</array>
+	<!-- autoheal://signed-in: the sign-in page's "Open Autoheal" brings the app back (SignIn.svelte polls at once). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.autoheal.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>autoheal</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Only HTTPS and the OS's own crypto: no export compliance paperwork per build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>

@@ -1,0 +1,48 @@
+# German texts of rules/macos/phone.toml. Machine-translated: needs native review.
+
+healthy = "Das iPhone scheint in Ordnung zu sein"
+healthy_tips = [
+  "Wenn der Akku schnell leer ist, sehen Sie auf dem iPhone nach, was ihn verbraucht: Einstellungen, Batterie.",
+]
+
+[rule."phone.none"]
+title = "Kein iPhone gefunden"
+problem = "An diesen Mac ist kein iPhone angeschlossen."
+steps = ["Schließen Sie das iPhone mit einem USB-Kabel an diesen Mac an, entsperren Sie es und prüfen Sie erneut."]
+
+[rule."phone.not_trusted"]
+title = "Das iPhone vertraut diesem Mac nicht"
+problem = "Das iPhone vertraut diesem Mac noch nicht und gibt daher keine Daten heraus."
+steps = [
+  "Entsperren Sie das iPhone. Wenn es fragt „Diesem Computer vertrauen?“, tippen Sie auf „Vertrauen“ und geben Sie Ihren Code ein, dann prüfen Sie erneut.",
+  "Wenn das iPhone nicht fragt, öffnen Sie den Finder und klicken Sie in der Seitenleiste auf das iPhone.",
+]
+
+[rule."phone.locked"]
+title = "Das iPhone ist gesperrt"
+problem = "Das iPhone ist gesperrt und gibt daher keine Daten heraus."
+steps = ["Entsperren Sie das iPhone, lassen Sie es entsperrt und prüfen Sie erneut."]
+
+[rule."phone.panics"]
+title = "Ihr iPhone startet immer wieder von selbst neu"
+problem = "Ihr {model} hat sich in den letzten 30 Tagen {panics}-mal von selbst neu gestartet. Solche Neustarts deuten meist auf einen Hardwarefehler hin, oft den Akku. Autoheal kann keine Hardware reparieren."
+steps = [
+  "Aktualisieren Sie das iPhone: Einstellungen, Allgemein, Softwareupdate.",
+  "Wenn das iPhone weiter neu startet, lassen Sie es von Apple (Termin in einem Apple Store) oder einem autorisierten Apple Service Provider prüfen.",
+]
+
+[rule."phone.battery_worn"]
+title = "Der Akku Ihres iPhone ist verschlissen"
+problem = "Der Akku Ihres {model} fasst nur noch {health} seiner ursprünglichen Ladung, deshalb ist er so schnell leer. Autoheal kann keine Hardware reparieren."
+steps = [
+  "Ein neuer Akku behebt das: Lassen Sie ihn von Apple (Termin in einem Apple Store) oder einem autorisierten Apple Service Provider tauschen.",
+  "Das iPhone zeigt denselben Wert unter Einstellungen, Batterie, Batteriezustand.",
+]
+
+[rule."phone.storage_full"]
+title = "Der Speicher Ihres iPhone ist fast voll"
+problem = "Der Speicher Ihres {model} ist zu {used} voll. Ein fast volles iPhone wird langsam, und Apps und Updates schlagen fehl."
+steps = [
+  "Öffnen Sie auf dem iPhone Einstellungen, Allgemein, iPhone-Speicher: Dort sehen Sie, was am meisten Platz belegt, und können Ungenutztes entfernen.",
+  "Verschieben Sie Fotos und Videos in iCloud oder auf diesen Mac und entfernen Sie sie dann vom iPhone.",
+]

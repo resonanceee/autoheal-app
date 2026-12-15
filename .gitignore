@@ -3,7 +3,11 @@ node_modules/
 dist/
 *.log
 secrets.local.toml
-app/src-tauri/gen/
+app/src-tauri/gen/*
+# The Android Gradle project holds Autoheal's own Kotlin, manifest and recipes; its .gitignore skips build output.
+!app/src-tauri/gen/android/
+# The Xcode project (tauri ios init) with Autoheal's settings: iPhone only, portrait; its .gitignore skips build output.
+!app/src-tauri/gen/apple/
 .env
 .playwright-mcp/
 .claude/worktrees/

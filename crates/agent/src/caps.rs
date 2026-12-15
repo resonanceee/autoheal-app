@@ -124,6 +124,10 @@ pub static CAPS: &[Cap] = &[
     cap!("apply_fix:use_public_dns", ALL, &["internet"], "use public name lookup (DNS) servers when the network's don't answer",
         r"\bdns\b",
         Args::Fixed(r#"{"name":"use_public_dns"}"#), Offer::Question("Website names can't be looked up. Use public name servers?")),
+    // Issue #45: "contact your provider" with no evidence, or a connection that comes and goes: watch it first.
+    cap!("watch_connection", ALL, &["internet"], "watch the connection for up to an hour in the background and tell what drops (the Wi-Fi, the router, its internet line), after the user's yes",
+        r"(contact|call|ask) (your|the) (internet )?(service )?provider|\bisp\b|comes and goes|on and off|intermittent|keeps (dropping|disconnecting|cutting out)|(chiama|contatta|rivolgersi al|rivolgiti al)\w* (il tuo |al tuo |il )?(gestore|operatore|provider)|va e viene|a intermittenza|(ihren|den|ihrem|dem) (internet)?anbieter|immer wieder ab|провайдер|то есть,? то нет",
+        Args::Fixed("{}"), Offer::Asks),
     // Offered only by the rules, for a find the user saw (`recover`): no steps' words call for it.
     cap!("restore_deleted", ALL, &["recover"], "copy a deleted file or folder Autoheal found back to the Desktop, after the user's yes",
         r"\brestore_deleted\b", Args::Model, Offer::Asks),
@@ -319,7 +323,7 @@ mod tests {
     /// the registry is the one list of what Autoheal can do.
     #[test]
     fn registry_covers_every_changing_tool_on_every_os() {
-        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted", "wifi_speed"];
+        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted", "wifi_speed", "watch_result"];
         for os in [Windows, Linux, MacOs] {
             let have = names(os);
             for n in have.iter().filter(|n| !READ_ONLY.contains(&n.as_str())) {

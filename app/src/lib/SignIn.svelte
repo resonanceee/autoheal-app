@@ -6,6 +6,7 @@
   // answer's language (issue #29); else the app's.
   import { onDestroy, tick } from "svelte";
   import * as api from "./api";
+  import EmailSignIn from "./EmailSignIn.svelte";
   import { lang, languages, t as appT, type Lang } from "./strings.svelte";
 
   let { other = false, language, ondone }: { other?: boolean; language?: Lang; ondone: () => void | Promise<void> } = $props();
@@ -16,7 +17,14 @@
   // Bumped by Cancel and on leaving: a poll loop that sees another number stops.
   let gen = 0;
   onDestroy(() => gen++);
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Coming back to the app (the phones' autoheal://signed-in link, or switching back from the browser) polls at once.
+  const wait = (ms: number) =>
+    new Promise<void>((r) => {
+      const back = () => document.visibilityState === "visible" && done();
+      const done = () => (clearTimeout(timer), document.removeEventListener("visibilitychange", back), r());
+      const timer = setTimeout(done, ms);
+      document.addEventListener("visibilitychange", back);
+    });
   // The clicked button goes away: focus moves to this piece's first button, unless the user is elsewhere by then.
   async function show(s: typeof state) {
     const here = root.contains(document.activeElement) || document.activeElement === document.body;
@@ -58,6 +66,9 @@
 </script>
 
 <div class="signin" bind:this={root}>
+  {#if document.documentElement.dataset.os === "ios"}
+    <EmailSignIn {other} {language} {ondone} />
+  {:else}
   {#if other && state === ""}<p>{t.account.codeDisabled}</p>{/if}
   {#if state === "wait"}
     <p role="status">{t.account.waiting}</p>
@@ -72,6 +83,7 @@
         {state === "expired" || state === "unreachable" ? t.tryAgain : other ? t.account.other : t.account.signIn}
       </button>
     </div>
+  {/if}
   {/if}
 </div>
 

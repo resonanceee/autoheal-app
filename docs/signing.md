@@ -174,3 +174,20 @@ removing the row with − and adding the app again does (the guide says so after
   treats anything but `Accepted` as a failure.
 - Signing over ssh: SimplySign Desktop is a tray app in the logged-in session. Whether signtool reaches it from ssh or
   a scheduled task is untested, hence the sign script at the laptop.
+
+## Phones
+
+**Android (sideloaded APK on autoheal.app, Google Play later).** The release key is
+`~/.config/autoheal/android-release.jks` (PKCS12, alias `autoheal`, RSA 4096, 10000 days), its password in
+`~/.config/autoheal/android-keystore.properties` (`password`, `keyAlias`, `storeFile`); both outside the repo, mode
+600. `app/src-tauri/gen/android/app/build.gradle.kts` reads that file (or the one `AUTOHEAL_ANDROID_SIGNING` names);
+without it the release APK is unsigned. Back both files up offline: an APK signed with another key can't update an
+installed one, so losing them means every tester reinstalls. Build: `cd app && pnpm tauri android build --apk --target
+aarch64` (needs `JAVA_HOME` of JDK 17, `ANDROID_HOME`, `NDK_HOME`); check with `apksigner verify --print-certs`. For
+Google Play, enroll this key as the upload key (Play App Signing).
+
+**iPhone (App Store).** Automatic signing with the App Store Connect API key (Team 8986PYU3W7): `APPLE_API_ISSUER`,
+`APPLE_API_KEY` (Key ID) and `APPLE_API_KEY_PATH` (`~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8`), then
+`pnpm tauri ios build --export-method app-store-connect --build-number <n>` and `xcrun altool --upload-app --type ios
+--file src-tauri/gen/apple/build/arm64/Autoheal.ipa --apiKey <KEYID> --apiIssuer <ISSUER>`. Every upload needs a new
+build number.

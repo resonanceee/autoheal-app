@@ -1,0 +1,146 @@
+# Italian texts of rules/android/internet.toml. Machine-translated: needs native review.
+
+healthy = "Internet funziona"
+healthy_tips = [
+  "Se non va solo un'app o un sito, chiudi l'app e riaprila. Quel sito potrebbe avere problemi.",
+  "Se usi il Wi-Fi, avvicinati al router.",
+  "Se Internet ancora non va, riavvia il telefono: tieni premuto il tasto di accensione e tocca Riavvia.",
+]
+
+[rule."net.airplane"]
+title = "La modalità aereo è attiva"
+problem = "La modalità aereo è attiva, quindi il telefono non ha né Wi-Fi né dati mobili."
+steps = ["Disattiva la modalità aereo nel pannello Internet, oppure scorri dall'alto dello schermo verso il basso e tocca Modalità aereo."]
+
+[rule."wlan.radio_off_helper"]
+title = "Il Wi-Fi è spento"
+ask = "Accendo il Wi-Fi? Autoheal ha bisogno una volta di \"Fallo per me\"."
+problem = "Il Wi-Fi è spento e non ci sono nemmeno i dati mobili."
+steps = ["Attiva \"Autoheal: fallo per me\" e torna qui.", "Oppure scorri dall'alto e tocca {ui:wifi} Wi-Fi."]
+
+[rule."wlan.radio_off_go"]
+title = "Il Wi-Fi è spento"
+wait = "Aspetto che il Wi-Fi si colleghi…"
+problem = "Il Wi-Fi è spento e non ci sono nemmeno i dati mobili."
+fixed = "Ho acceso il Wi-Fi."
+resolved = "Il Wi-Fi era spento · acceso"
+steps = ["Accendi il Wi-Fi nel pannello Wi-Fi, oppure scorri dall'alto dello schermo verso il basso e tocca {ui:wifi} Wi-Fi."]
+
+[rule."wlan.radio_off"]
+title = "Il Wi-Fi è spento"
+ask = "Il Wi-Fi è spento. Lo accendo?"
+wait = "Aspetto che il Wi-Fi si colleghi…"
+problem = "Il Wi-Fi è spento e non ci sono nemmeno i dati mobili."
+fixed = "Ho acceso il Wi-Fi."
+resolved = "Il Wi-Fi era spento · acceso"
+steps = ["Accendi il Wi-Fi nel pannello Wi-Fi, oppure scorri dall'alto dello schermo verso il basso e tocca {ui:wifi} Wi-Fi."]
+
+[rule."wlan.not_connected"]
+title = "Non collegato al Wi-Fi"
+wait = "Aspetto che il Wi-Fi si colleghi…"
+problem = "Il Wi-Fi è acceso, ma il telefono non è collegato a nessuna rete Wi-Fi."
+steps = [
+  "Scegli la tua rete Wi-Fi nel pannello Wi-Fi e inserisci la password se richiesta.",
+  "Se la tua rete non è nell'elenco, controlla che il router sia collegato alla corrente e che le sue luci siano accese.",
+]
+
+[rule."ip.dhcp_failed"]
+problem = "Il telefono è collegato al Wi-Fi, ma il router non gli dà un indirizzo di rete. Il telefono è a posto."
+steps = ["Riavvia il router: staccalo dalla corrente, aspetta 30 secondi, ricollegalo e aspetta 2 minuti."]
+
+[rule."ip.gateway_unreachable"]
+problem = "Il telefono è sul Wi-Fi, ma il router non risponde. Il telefono è a posto."
+steps = ["Riavvia il router: staccalo dalla corrente, aspetta 30 secondi, ricollegalo e aspetta 2 minuti."]
+
+[rule."dns.private_broken"]
+problem = "Il DNS privato è impostato su \"{name}\", che non risponde, quindi i siti non si aprono."
+steps = ["Apri {ui:settings} Impostazioni, cerca \"DNS privato\" e scegli Automatico."]
+
+[rule."dns.unreachable"]
+problem = "Il servizio della rete che trasforma i nomi dei siti in indirizzi (DNS) non risponde, ma Internet funziona. Il telefono è a posto."
+steps = [
+  "Riavvia il router: staccalo dalla corrente, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se i siti ancora non si aprono su questo Wi-Fi, apri {ui:settings} Impostazioni, cerca \"DNS privato\" e inserisci dns.google come provider.",
+]
+
+[rule."internet.captive_portal"]
+problem = "Questo Wi-Fi chiede prima di accedere o di accettare delle condizioni su una pagina web."
+steps = ["Scorri dall'alto dello schermo verso il basso e tocca la notifica \"Accedi alla rete Wi-Fi\"."]
+
+[rule."ip.vpn_blocking"]
+problem = "Un'app VPN su questo telefono prende il traffico Internet e non lo fa passare."
+steps = [
+  "Apri l'app VPN e disconnettila, poi riprova.",
+  "Se ti serve la VPN, accedi di nuovo o chiedi a chi te l'ha data.",
+]
+
+[rule."internet.unreachable"]
+title = "Internet dietro il router non funziona"
+problem = "Il Wi-Fi e il router funzionano, ma Internet dietro il router non va. Il telefono è a posto."
+steps = [
+  "Riavvia il router: staccalo dalla corrente, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se Internet ancora non funziona, il tuo fornitore Internet potrebbe avere un problema. Controlla la sua pagina di stato o chiamalo.",
+  "Nel frattempo, spegni il Wi-Fi per usare i dati mobili.",
+]
+
+[rule."internet.unreachable_mobile"]
+title = "Niente Internet sulla rete mobile"
+problem = "Il telefono è collegato alla rete mobile, ma Internet non passa. Il telefono è a posto."
+steps = [
+  "Aspetta qualche minuto e riprova: qui la rete mobile potrebbe essere sovraccarica.",
+  "Controlla che la tua offerta comprenda i dati mobili e che non siano finiti.",
+  "Se Internet continua a non andare, chiama il tuo operatore mobile.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Qui il segnale Wi-Fi è debole"
+problem = "Il segnale Wi-Fi del router è debole dove si trova il telefono, quindi Internet può essere lento o interrompersi."
+steps = ["Avvicinati al router, oppure metti il router più in alto in un punto aperto, lontano da muri spessi e metallo."]
+
+[rule."net.airplane_off"]
+problem = "La modalità aereo è disattivata."
+
+[rule."wlan.on"]
+problem = "Il Wi-Fi è acceso."
+
+[rule."wlan.off_mobile"]
+problem = "Il Wi-Fi è spento e il telefono usa i dati mobili."
+
+[rule."net.wifi"]
+problem = "Il telefono è collegato al Wi-Fi."
+
+[rule."net.cellular"]
+problem = "Il telefono è collegato alla rete mobile."
+
+[rule."net.other"]
+problem = "Il telefono è collegato a una rete."
+
+[rule."ip.ok"]
+problem = "Il telefono ha un indirizzo di rete."
+
+[rule."ip.gateway"]
+problem = "Il router risponde."
+
+[rule."internet.by_ip"]
+problem = "I server su Internet rispondono."
+
+[rule."dns.ok"]
+problem = "I nomi dei siti vengono trovati."
+
+[rule."internet.ok"]
+problem = "I siti si aprono."
+
+[rule."recipe.done"]
+problem = "Autoheal l'ha attivato nelle impostazioni del telefono e ha controllato che sia acceso."
+
+[rule."recipe.fallback"]
+problem = "Su questo telefono l'attivazione automatica non funziona, quindi Autoheal ti ha aperto l'impostazione."
+
+[rule."recipe.helper_opened"]
+problem = "Attiva \"Autoheal: fallo per me\" e torna qui: Autoheal accende il Wi-Fi."
+
+[rule."recipe.no_service"]
+problem = "L'aiutante di Autoheal per il telefono è spento, quindi ti ha aperto l'impostazione."
+
+[rule."panel.opened"]
+problem = "Autoheal ti ha aperto l'impostazione."

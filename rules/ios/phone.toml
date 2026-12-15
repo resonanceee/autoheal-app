@@ -1,0 +1,56 @@
+# Storage, battery and the computer check, iPhone: texts only (crates/android/src/ios.rs builds the results). iOS lets
+# an app read free space, the battery's charge and whether it charges; never the battery's health or other apps. So
+# these results say what was read and where in Settings the rest is.
+
+healthy = "There is enough free space"
+healthy_tips = [
+  "To free space anyway, open Settings, then General, then iPhone Storage, and follow the suggestions there.",
+]
+
+[[rule]]
+id = "storage.low"
+title = "The iPhone is almost full"
+status = "needs_user"
+problem = "The iPhone is almost full: {free} free of {total}."
+steps = [
+  "Open {ui:settings} Settings, then General, then iPhone Storage, and follow the suggestions there.",
+  "Delete videos and apps you no longer need, or move photos to a cloud backup.",
+]
+
+[[rule]]
+id = "storage.free"
+status = "healthy"
+problem = "{free} free of {total}."
+
+[[rule]]
+id = "battery.level"
+status = "healthy"
+problem = "The battery is at {level}%."
+
+[[rule]]
+id = "battery.charging"
+status = "healthy"
+problem = "The battery is at {level}% and charging."
+
+[[rule]]
+id = "battery.read"
+title = "Battery"
+status = "healthy"
+problem = "iOS shows apps only the battery's charge. Its health is in Settings."
+steps = ["Battery health: {ui:settings} Settings, Battery, Battery Health."]
+
+[[rule]]
+id = "battery.unknown"
+status = "healthy"
+problem = "iOS does not say how charged the battery is."
+
+[[rule]]
+id = "computer.deeper"
+title = "A deeper check on a computer"
+status = "healthy"
+problem = "On your Mac, Autoheal checks battery wear and crashes. Read only."
+steps = [
+  "Install Autoheal on your Mac from autoheal.app.",
+  "Connect the iPhone to the Mac with a cable, unlock it and tap Trust if it asks.",
+  "Open Autoheal on the Mac and choose the iPhone.",
+]

@@ -123,9 +123,12 @@ if ($Sign) {
     }
     if ($Check) { Write-Host 'Ready to sign: run the same without -Check.'; exit 0 }
 
-    # autoheal.exe first (Tauri leaves resources that are already signed alone), then the bundle, which signs the rest.
-    & $signtool sign /sha1 $cert.Thumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 /d Autoheal /v $exe
-    if ($LASTEXITCODE) { throw "signtool sign $exe failed ($LASTEXITCODE)" } # 2 = no timestamp: not good enough
+    # Both exes first (Tauri leaves files that are already signed alone, and its own signing of the main binary did not
+    # reach target\release in the 0.8.7 run), then the bundle, which signs the rest (uninstaller, plugins, setup).
+    foreach ($f in $exe, $gui) {
+        & $signtool sign /sha1 $cert.Thumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 /d Autoheal /v $f
+        if ($LASTEXITCODE) { throw "signtool sign $f failed ($LASTEXITCODE)" } # 2 = no timestamp: not good enough
+    }
     $extra.bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = $TimestampUrl; tsp = $true } }
     $setup = Invoke-Tauri 'bundle', '--ci', '--bundles', 'nsis'
 
@@ -134,7 +137,7 @@ if ($Sign) {
         & $signtool verify /pa /tw /v $f
         $verified[(Split-Path -Leaf $f)] = $LASTEXITCODE -eq 0
     }
-    if (-not $verified[$setup.Name]) { throw "signtool verify $($setup.FullName) failed" }
+    if ($verified.Values -contains $false) { throw "signtool verify failed: $(($verified.GetEnumerator() | Where-Object { -not $_.Value }).Key -join ', ')" }
     $result = [ordered]@{
         version = $v
         setup = $setup.FullName

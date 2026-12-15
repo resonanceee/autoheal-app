@@ -179,6 +179,11 @@ pub fn measure(bind: Bind) -> Result<Speed, String> {
     measure_with(bind, &SERVERS, v4)
 }
 
+/// On whatever network the system routes through (the phones: no interface to pin).
+pub fn measure_default() -> Result<Speed, String> {
+    measure(&|t, p| socket2::Socket::new(socket2::Domain::IPV4, t, Some(p)))
+}
+
 /// The answer key that asks the internet check to measure the speed too (the GUI's Wi-Fi speed, Ask Autoheal's tool).
 pub const ASK: &str = "speed";
 

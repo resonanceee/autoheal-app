@@ -253,6 +253,10 @@ static ACCOUNT_LABEL: LazyLock<regex::Regex> = LazyLock::new(|| {
 static NUMBER: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"\+?\d[\d \u{a0}().-]{7,}\d").expect("valid"));
 
+/// A date with the hour after it ("15.12.2026 14", from a router log's "15.12.2026 14:02:11"): no phone number.
+static DATE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^\d{1,4}([./-])\d{1,2}[./-]\d{2,4}( \d{1,2})?$").expect("valid"));
+
 /// A web page's tree as the model may read it (a browser's page, never Settings): conversation content (by its role,
 /// or a group named as messages, chat, mail, comments) is left out with all it holds; every text field's value is
 /// hidden and never typed into (`secret`) but the settings search box's; payment fields are hidden too; the user's
@@ -281,7 +285,7 @@ fn web_in(mut n: Node, private: &mut Vec<String>, after_label: &mut bool) -> Nod
             *after_label = false;
         }
         for t in [Some(&c.name), c.value.as_ref()].into_iter().flatten() {
-            private.extend(NUMBER.find_iter(t).map(|m| m.as_str().to_string()));
+            private.extend(NUMBER.find_iter(t).map(|m| m.as_str()).filter(|m| !DATE.is_match(m)).map(String::from));
         }
         let mut c = web_in(c, private, after_label);
         if c.role == Role::TextField && !crate::allow::search_field(&c.name) {
@@ -1149,5 +1153,20 @@ mod tests {
                 .map(|i| format!("[b{i}] button \"B{i}\"\n"))
                 .collect::<String>();
         assert!(diff(&on, &other).starts_with("the window changed:\nwindow \"Settings\"\n[b0]"));
+    }
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::*;
+
+    /// A router log's time stamps stay readable; a phone number is still masked.
+    #[test]
+    fn dates_are_no_phone_numbers() {
+        let t = |name: &str| Node { role: Role::Text, name: name.into(), ..Node::default() };
+        let page = Node { role: Role::Window, children: vec![t("15.12.2026 14:01:58 Critical (3) No Ranging Response received - T3 time-out"), t("2026-12-15 14:02:05 GPON: LOS"), t("Call +39 06 1234 5678")], ..Node::default() };
+        let mut private = vec![];
+        web(page, &mut private);
+        assert_eq!(private, ["+39 06 1234 5678"], "{private:?}");
     }
 }

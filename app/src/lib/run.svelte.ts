@@ -47,6 +47,8 @@ export class Run {
     return this.result?.actions.filter((a) => a.status === "applied" || a.status === "pending") ?? [];
   }
   get canUndo() {
+    // The phones: only a change Autoheal made itself and can switch back (Android's background restriction).
+    if (typeof document !== "undefined" && "phone" in document.documentElement.dataset) return this.applied.some((a) => !!a.journal_id) && this.undo !== "done";
     // A change made in Settings through the ui tool can be undone only when it was journaled (a reversible control).
     return this.applied.some((a) => a.fix !== "ui" || !!a.journal_id) && this.undo !== "done";
   }
@@ -54,6 +56,8 @@ export class Run {
     const r = this.result;
     if (!r) return this.error ? "bad" : "working";
     if (this.calm || this.undo === "done") return "calm";
+    // Nothing wrong, but nothing this phone allows either ("YouTube can't be limited on this phone."): neutral.
+    if (r.status === "healthy" && r.steps_reason === "os_forbids") return "calm";
     // A free-text request the AI couldn't solve is not an alarm: amber, not red.
     if (r.status === "failed" && r.category === "freeform") return "warn";
     return toneOf[r.status];

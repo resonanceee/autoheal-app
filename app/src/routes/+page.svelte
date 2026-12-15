@@ -29,28 +29,61 @@
   import Logo from "$lib/Logo.svelte";
   import HelperSetup from "$lib/HelperSetup.svelte";
   import SignIn from "$lib/SignIn.svelte";
+  import { consent } from "$lib/consent.svelte";
+  import { DESKTOP_PHONE_CHECK, nudge } from "$lib/nudge";
+  import LinkCheck from "$lib/LinkCheck.svelte";
   import SignInDialog from "$lib/SignInDialog.svelte";
   import ReportDialog from "$lib/ReportDialog.svelte";
   import { chatReport } from "$lib/reportabout";
   import Recover from "$lib/Recover.svelte";
   import { SPEED, measured, speedOf, speedRows } from "$lib/speed";
   import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
+  import PhoneSetup from "$lib/PhoneSetup.svelte";
+  import PhoneCheck from "$lib/PhoneCheck.svelte";
+  import { invoke } from "@tauri-apps/api/core";
   import { demoRecover } from "$lib/demo-content";
 
   type Nav = "fix" | "chat" | "past" | "settings";
-  const allTiles = ["internet", "slow", "audio", "printer", "pointer", "bluetooth"] as const;
+  // The phones: their own rows (crates/android), a phone layout (bottom bar); Android's setup (PhoneSetup).
+  const android = document.documentElement.dataset.os === "android";
+  const ios = document.documentElement.dataset.os === "ios";
+  const phone = android || ios;
+  type Tile = "internet" | "slow" | "audio" | "printer" | "pointer" | "bluetooth" | "hogs" | "storage" | "battery" | "computer";
+  const allTiles: readonly Tile[] = android ? ["internet", "hogs", "storage"] : ios ? ["internet", "storage", "battery", ...(DESKTOP_PHONE_CHECK ? (["computer"] as const) : [])] : ["internet", "slow", "audio", "printer", "pointer", "bluetooth"];
+  const PHONE_KEY = "autoheal.phoneOffer";
+  // The home screen's one-time offer to set up "Do it for me", while it is off and not declined.
+  let phoneOffer = $state(false);
+  /** Android hides the accessibility switch of an app from outside the Play Store until "Allow restricted settings". */
+  let restricted = $state(false);
+  /** The offer's second stage: the disclosure and the way to Android's switch. */
+  let phoneSteps = $state(false);
+  /** The phone to computer link's sheet (LinkCheck.svelte). */
+  let linkOpen = $state(false);
+  function checkPhone() {
+    if (!android) return;
+    try {
+      if (localStorage.getItem(PHONE_KEY) === "no") return void (phoneOffer = false);
+    } catch {}
+    invoke<{ helper: boolean; restricted: boolean }>("phone_setup").then((s) => ((phoneOffer = !s.helper), (restricted = s.restricted)), () => {});
+  }
+  /** One of Android's own screens (the Kotlin plugin): coming back re-checks (`shown`). */
+  const phoneOpen = (target: string) => invoke("phone_open", { target }).catch(console.error);
   // Linux: the assistant is new there, so Ask Autoheal and "Still not working" only show while the service says it can
   // run (`status.online`: key set up, internet up) rather than shown and then refused. Never used to pick rows.
   const linux = document.documentElement.dataset.os === "linux";
   // Rows: the main categories the service supports (`status.categories`), in this fixed order, so their number keys
   // 1-N never change. Until the service answers (or an older one without the field): Linux internet only, else all.
-  let tiles = $state<readonly (typeof allTiles)[number][]>(linux ? ["internet"] : allTiles);
+  let tiles = $state<readonly Tile[]>(linux ? ["internet"] : allTiles);
   const LONG_RUN_MS = 30_000;
   // The website's demo (lib/Demo.svelte): no tour; the rows and the result's buttons work, and with no visitor it plays
   // itself. Whatever would leave the scripted fixes (sidebar, chat, saving a file) is out; Recover searches made-up files.
   const demo = import.meta.env.VITE_AUTOHEAL_DEMO === "1";
-  // Recover a deleted file: the service has it on Windows, macOS and Linux; the website demo's made-up files are Windows ones.
-  const recoverTile = !demo || document.documentElement.dataset.os === "windows";
+  // Recover a deleted file: the service has it on Windows, macOS and Linux (not the phones); the website demo's made-up files are Windows ones.
+  const recoverTile = (!demo && !phone) || document.documentElement.dataset.os === "windows";
+  // Check a phone over USB (PhoneCheck.svelte): macOS and Windows. `link`: a phone signed in to the same account asked
+  // for it (the service's link.rs); `gone`: that request is no longer open.
+  const phoneTile = !demo && !phone && !linux;
+  let phoneView = $state<{ link?: api.PhoneLinkEvent; gone?: boolean } | null>(null);
   if (demo) demoSetup();
 
   let nav = $state<Nav>("fix");
@@ -151,7 +184,9 @@
   let lastSpeed: number | null = null;
   // Wi-Fi speed: only where the service runs the internet check; never in the website demo (no real measurement).
   const speedTile = $derived(!demo && tiles.includes("internet"));
-  let banner = $state<{ tone: "ok" | "calm"; text: string } | null>(null);
+  let banner = $state<{ tone: "ok" | "calm"; text: string; run?: api.Result } | null>(null);
+  /** The connection watch running in the service (issue #45), with its Stop. */
+  let watching = $state<api.WatchState | null>(null);
   // The first scan (once per machine, read-only): asked the first time the service answers, while the tour may still
   // be open; its one line waits on the home screen until answered or dismissed.
   let scan = $state<api.Result | null>(null);
@@ -285,7 +320,7 @@
   // Number keys pick a tile on the home screen: someone whose touchpad is dead can reach it in one key press.
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
-    if (tour || e.ctrlKey || e.altKey || e.metaKey || nav !== "fix" || fixRun || recover || active || el?.closest("input, textarea, select, [contenteditable]")) return;
+    if (tour || e.ctrlKey || e.altKey || e.metaKey || nav !== "fix" || fixRun || recover || phoneView || active || el?.closest("input, textarea, select, [contenteditable]")) return;
     const c = tiles[Number(e.key) - 1];
     if (c) {
       e.preventDefault();
@@ -296,14 +331,19 @@
   function go(n: Nav) {
     nav = n;
     pastFocus = null;
+    phoneView = null;
     if (n === "fix") recover = false;
     if (n === "settings") checkHelper();
     if (n === "fix" && fixRun && !fixRun.active) fixRun = null;
     focusHeading();
   }
 
+  // The QA hook of the phones' debug builds (qa.js) starts a row with given answers through the page itself, so the
+  // screens it shows are the real ones.
+  if (phone) (window as unknown as { __qaStart?: typeof start }).__qaStart = (p, inChat, said) => start(p, inChat, said);
   async function start(p: api.RunParams, inChat = p.category === "freeform", said?: string): Promise<Run | undefined> {
     if (active) return;
+    if (p.category === "freeform" && !consent.agreed) return void go("chat");
     const run = new Run(p);
     if (inChat) {
       if (said) turns.push({ me: said });
@@ -312,6 +352,7 @@
     } else {
       fixRun = run;
       recover = false;
+      phoneView = null;
       nav = "fix";
       answer = "";
       showAnswer = false;
@@ -601,6 +642,7 @@
       // before it (the macOS app sets its helper up after starting, a login item can start before the service).
       if (!prefs) loadPrefs();
       flags = st.flagged ?? [];
+      watching = st.watch ?? null;
       if (st.categories) tiles = allTiles.filter((c) => st.categories!.includes(c));
       showAllSpawned = false;
       checkedAt = Date.now();
@@ -627,7 +669,26 @@
       online = false;
     }
   }
-  const shown = () => document.visibilityState === "visible" && recheck();
+  const shown = () => {
+    if (document.visibilityState !== "visible") return;
+    recheck();
+    checkPhone();
+    // Back from the Android screen a result opened, that row checks again by itself (usage access: the list of apps;
+    // storage: the free space now). Not after an app's own page: its result stays.
+    const r = fixRun?.result;
+    // Back from switching on "Do it for me" for Wi-Fi: the check runs again and switches it on, no second question.
+    if (android && r && !active && r.actions.some((a) => a.fix === "helper_first")) return void start({ category: "internet", answer: { resume: "wifi_on" } });
+    if (android && r && !active && r.status === "needs_user" && ((r.category === "hogs" && r.steps_reason === "os_forbids") || (r.category === "storage" && r.steps_reason === "user_choice"))) {
+      // The same run again without its yes to opening the screen; an app whose change waited for "Do it for me" goes on
+      // to that change by itself.
+      const answer = Object.fromEntries(
+        Object.entries(fixRun!.params.answer ?? {}).flatMap(([k, v]) =>
+          k.startsWith("confirm_helper:") ? [[`hog_action:${k.slice(15)}`, "hogs.restrict"]] : k.startsWith("confirm_") ? [] : [[k, v]],
+        ),
+      );
+      start({ category: r.category, ...(Object.keys(answer).length && r.category === "hogs" ? { answer } : {}) });
+    }
+  };
 
   /** Settings asks the service again each time it opens: the state shown is what the service answers now. */
   async function checkHelper() {
@@ -644,7 +705,7 @@
     }
   }
 
-  const refreshRecent = () => api.history().then((h) => (recent = h.slice(0, 3)), () => {});
+  const refreshRecent = () => (phone ? undefined : api.history().then((h) => (recent = h.slice(0, 3)), () => {}));
 
   /** The health card's "show me": go home and put focus on the first flagged row (temporary rows come first). */
   async function showFlag() {
@@ -696,6 +757,8 @@
     accountBusy = true;
     await api.signOut().catch(console.error);
     accountBusy = false;
+    // The account's conversation goes with it (a shared phone or computer: the next person never sees it).
+    clearChat();
     await accountDone();
   }
   async function deleteAccount() {
@@ -704,6 +767,7 @@
     accountBusy = false;
     if (r.error) return void (deleting = "failed");
     deleting = "";
+    clearChat();
     await accountDone();
   }
   async function askDelete(ask: boolean) {
@@ -747,6 +811,7 @@
       settled = true;
       refreshRecent();
     });
+    checkPhone();
     api.onTrayFix((c) => start({ category: c }));
     // Left click on the tray icon: the window is open; with something flagged, show it.
     api.onTrayOpen(() => unpicked(showFlag));
@@ -762,6 +827,28 @@
       }
       if (e.event === "cleared") {
         clearFlags(e.category, e.root_cause);
+        return;
+      }
+      // A phone asks for a check: its view, unless it is already up (the service repeats it until the view reports).
+      if (e.event === "phone_link") {
+        if (phoneView?.link?.id === e.id || !phoneTile) return;
+        go("fix");
+        phoneView = { link: e };
+        return;
+      }
+      if (e.event === "phone_link_closed") {
+        if (phoneView?.link?.id === e.id) phoneView = { ...phoneView, gone: true };
+        return;
+      }
+      if (e.event === "watch") {
+        watching = e.watch;
+        return;
+      }
+      if (e.event === "watch_done") {
+        watching = null;
+        banner = { tone: e.result.status === "healthy" ? "ok" : "calm", text: e.result.summary, run: e.result };
+        api.notify(t.watchDoneTitle, e.result.summary);
+        refreshRecent();
         return;
       }
       const r = e.result;
@@ -782,7 +869,8 @@
       { id: "fix", icon: "wrench", label: t.nav.fix },
       { id: "chat", icon: "chat", label: t.nav.chat },
       { id: "past", icon: "clock", label: t.nav.past },
-    ].filter((n) => assistant || n.id !== "chat") as { id: Nav; icon: "wrench" | "chat" | "clock"; label: string }[],
+    // The phones: no History (owner's choice: less to read on a small screen), so nothing leads there.
+    ].filter((n) => (assistant || n.id !== "chat") && (!phone || n.id !== "past")) as { id: Nav; icon: "wrench" | "chat" | "clock"; label: string }[],
   );
 </script>
 
@@ -792,7 +880,7 @@
 <!-- "Not what you needed? Tell Autoheal" on a result; until it was used once, a second line says what happens. -->
 {#snippet tell(run: Run)}
   <button class="btn tell" onclick={() => stillBroken(run, false)}>
-    <span>{t.tellAutoheal}{#if firstTell}<small>{t.describeLabel}</small>{/if}</span>
+    <span>{t.tellAutoheal}{#if firstTell && !phone}<small>{t.describeLabel}</small>{/if}</span>
   </button>
 {/snippet}
 
@@ -806,7 +894,7 @@
 
 <!-- A result's quiet way to its long explanation and checks (History); none when it has neither, or in the demo. -->
 {#snippet details(r: api.Result)}
-  {#if !demo && (r.details || r.findings.length)}<button class="link to-details" onclick={() => showDetails(r)}>{t.details}</button>{/if}
+  {#if !demo && !phone && (r.details || r.findings.length)}<button class="link to-details" onclick={() => showDetails(r)}>{t.details}</button>{/if}
 {/snippet}
 
 <div class="app" class:demo inert={tour || required || !!a11y || !!signInAsk}>
@@ -848,12 +936,24 @@
   <main class="pane">
     {#if nav === "fix" && recover}
       <Recover onback={() => { recover = false; focusHeading(); }} start={demo ? demoRecover[lang.current].query : recoverAsk} auto={!!recoverAsk} />
+    {:else if nav === "fix" && phoneView}
+      {#key phoneView.link?.id}
+        <PhoneCheck link={phoneView.link} gone={phoneView.gone} onback={() => { phoneView = null; focusHeading(); }} />
+      {/key}
     {:else if nav === "fix" && !fixRun}
       <div class="scroll">
+        {#if watching}
+          <div class="banner calm" role="status">
+            <Lamp tone="working" size={30} />
+            <p>{watching.summary}</p>
+            <button class="btn" onclick={() => api.watchStop()}>{t.watchStop}</button>
+          </div>
+        {/if}
         {#if banner}
           <div class="banner {banner.tone}" role="status">
             <Lamp tone={banner.tone} size={30} />
             <p>{banner.text}</p>
+            {#if banner.run}<button class="link" onclick={() => showDetails(banner!.run!)}>{t.details}</button>{/if}
             <button class="btn" onclick={() => (banner = null)}>{t.dismiss}</button>
           </div>
         {/if}
@@ -877,6 +977,24 @@
           <div class="banner calm hid" role="status" transition:slide={motion}>
             <p>{hid.error ?? t.hidden(hid.forGood)}</p>
             {#if !hid.error}<button class="btn" onclick={() => showAgain(hid!.f)}>{t.undoHide}</button>{/if}
+          </div>
+        {/if}
+        {#if phoneOffer && !active && !tour}
+          <div class="banner calm" role="status" transition:slide={motion}>
+            <!-- Set up: the disclosure (Play's AccessibilityService policy), then straight to Android's switch. -->
+            {#if !phoneSteps}
+              <p>{t.phone.offer}</p>
+              <button class="btn primary" onclick={() => (phoneSteps = true)}>{t.phone.setUp}</button>
+            {:else}
+              <p>{t.phone.disclosure}</p>
+              {#if restricted}
+                <p>{t.phone.restricted}</p>
+                <button class="btn" onclick={() => phoneOpen("app_info")}>{t.phone.openAppInfo}</button>
+              {/if}
+              <p>{t.phone.helperStep}</p>
+              <button class="btn primary" onclick={() => phoneOpen("accessibility")}>{t.phone.agree}</button>
+            {/if}
+            <button class="btn" onclick={() => { phoneOffer = false; try { localStorage.setItem(PHONE_KEY, "no"); } catch {} }}>{t.phone.later}</button>
           </div>
         {/if}
         <h1 tabindex="-1">{t.homeTitle}</h1>
@@ -935,7 +1053,7 @@
         <!-- Wi-Fi speed and Recover sit in their own group under the main list, not in it: they aren't problems to
              fix, and the main rows and their number keys 1-6 never move. No number keys. The speed is measured only
              here, when the user asks (it uses about 20 MB of data), never in the background. -->
-        {#if speedTile || recoverTile}
+        {#if speedTile || recoverTile || phoneTile}
           <div class="group cats">
             {#if speedTile}
               <button class="cat" onclick={() => start({ category: "internet", answer: { [SPEED]: "1" } }, false)} disabled={!!active}>
@@ -947,6 +1065,12 @@
               <button class="cat" onclick={() => { recoverAsk = ""; recover = true; focusHeading(); }} disabled={!!active}>
                 <span class="tile"><Icon name="recover" /></span>
                 <span class="what"><b>{t.recover.title}</b></span>
+              </button>
+            {/if}
+            {#if phoneTile}
+              <button class="cat" onclick={() => { phoneView = {}; focusHeading(); }} disabled={!!active}>
+                <span class="tile"><Icon name="phone" /></span>
+                <span class="what"><b>{t.phoneCheck.tile}</b></span>
               </button>
             {/if}
           </div>
@@ -981,9 +1105,9 @@
       <!-- Healthy with tips: the short line is the heading (a longer answer goes under the usual one), the tips fold under it.
            A fixed result's tips (what advisory rules found: a weak WiFi signal) fold under it the same way. -->
       {@const tips = (r?.status === "healthy" || r?.status === "fixed") && r.tips?.length ? r.tips : null}
-      {@const head = !!tips && r!.status === "healthy" && shortLine(r!.summary)}
+      {@const head = (!!tips || phone) && r?.status === "healthy" && shortLine(r.summary)}
       <!-- Room under the content for the buttons, also when their labels wrap onto more lines (narrow window). -->
-      <div class="scroll" style:--below-capsule={footH > 58 ? `${footH + 18}px` : null}>
+      <div class="scroll" style:--below-capsule={footH > 58 ? `max(${footH + 18}px, var(--below-capsule-min, 0px))` : null}>
         <div class="result" class:solo={userSteps}>
           {#if !userSteps}<div class="hero">
             <Lamp tone={run.tone} />
@@ -1000,7 +1124,8 @@
               {:else if r.status === "needs_reboot"}{t.rebootTitle}
               {:else}{t.failedTitle}{/if}
             </h1>
-            {#if !head && !offer}<p>
+            <!-- A question whose card already says the same words: said once. -->
+            {#if !head && !offer && !(r?.needs_user && !run.calm && r.summary === r.needs_user.prompt)}<p>
               {#if run.error}{t.errorHint}
               {:else if !r}{run.longRun ? t.workingLong : t.workingLead}
               {:else if run.undo === "done"}{t.undone}
@@ -1091,7 +1216,10 @@
                   <Icon name="printer" />{t.otherPrinter}
                 </button>
               {/if}
-              {#if r.status === "healthy" && !tips}<p class="hint">{t.healthyHint}</p>{/if}
+              {#if r.status === "healthy" && !tips && !phone}<p class="hint">{t.healthyHint}</p>{/if}
+            {/if}
+            {#if r && !run.calm && r.category !== "computer" && nudge(r, run.params.text, run.params.conversation_id)}
+              <p class="hint nudge">{ios ? t.mobile.nudgeIos : t.mobile.nudgeAndroid} <button class="link" onclick={() => (linkOpen = true)}>{ios ? t.mobile.link.buttonIos : t.mobile.link.button}</button></p>
             {/if}
             {#if run.note && run.undo !== "done"}<p class="note" role="status">{run.note}{#if run.saved} <button class="btn" onclick={() => api.revealFile(run.saved).catch(console.error)}>{t.showIn(osName)}</button>{/if}</p>{/if}
           </div>
@@ -1109,14 +1237,16 @@
             <button class="btn" onclick={done}>{t.later}</button>
             <button class="btn primary" onclick={() => restart(run)}>{t.restartNow}</button>
           {:else if r.status === "not_your_fault" || userSteps}
-            {#if assistant}{@render tell(run)}{/if}
-            <button class="btn" onclick={done}>{t.done}</button>
-            <button class="btn" class:primary={!assistable} onclick={() => start({ category: run.category, text: run.params.text }, false)}>{t.checkAgain}</button>
+            {#if assistant && !phone}{@render tell(run)}{/if}
+            <!-- An explainer (the Mac or computer check, the iPhone's battery) has nothing to check again: Done only. -->
+            {@const explainer = phone && (run.category === "computer" || run.category === "battery")}
+            <button class="btn" class:primary={explainer} onclick={done}>{t.done}</button>
+            {#if !explainer}<button class="btn" class:primary={!assistable} onclick={() => start({ category: run.category, text: run.params.text }, false)}>{t.checkAgain}</button>{/if}
           {:else}
             <!-- Done first in weight; then the way on when this wasn't what the user needed; Undo sits with the changes.
                  The website demo has no "Tell Autoheal" (`assistant` is false there) and no Save report. -->
-            {#if !demo}<button class="link" onclick={() => saveRun(run)}>{t.saveReport}</button>{/if}
-            {#if !run.calm && run.undo !== "done" && assistant && !tips}{@render tell(run)}{/if}
+            {#if !demo && !phone}<button class="link" onclick={() => saveRun(run)}>{t.saveReport}</button>{/if}
+            {#if !run.calm && run.undo !== "done" && assistant && !tips && !phone}{@render tell(run)}{/if}
             <!-- Measure again after a change (another band, closer to the router): the card shows the one before. -->
             {#if measured(r)}<button class="btn" onclick={() => start(run.params, false)}>{t.checkAgain}</button>{/if}
             <button class="btn primary" onclick={done}>{t.done}</button>
@@ -1156,9 +1286,10 @@
         }}
         onstill={(run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
         onlist={() => go("fix")}
-        ondetails={demo ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
+        ondetails={demo || phone ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
         onrecover={openRecover}
-        onreport={demo ? undefined : reportChat}
+        onreport={demo || phone ? undefined : reportChat}
+        onnudge={phone ? () => (linkOpen = true) : undefined}
       />
     {:else if nav === "past"}
       <div class="scroll">
@@ -1174,7 +1305,7 @@
               <div><dt>{t.account.label}</dt><dd class="license">{account.email}<button class="btn" onclick={signOut} disabled={accountBusy}>{t.account.signOut}</button></dd></div>
               <div>
                 <dt>{t.account.plan}</dt>
-                <dd class="license">{t.account.plans[account.plan] ?? account.plan}<button class="btn" disabled={!account.upgrade_url} onclick={() => api.openAccountPage(account!.upgrade_url!).catch(console.error)}>{t.account.upgrade}</button></dd>
+                <dd class="license">{t.account.plans[account.plan] ?? account.plan}<!-- Not on the iPhone: a purchase outside the App Store (guideline 3.1.1). -->{#if !ios}<button class="btn" disabled={!account.upgrade_url} onclick={() => api.openAccountPage(account!.upgrade_url!).catch(console.error)}>{t.account.upgrade}</button>{/if}</dd>
               </div>
               <div><dt>{t.chatTitle}</dt><dd>{t.account.usage(account.used, account.limit, resetsOn)}</dd></div>
               {#if account.computer_used}<div><dt>{t.account.computer}</dt><dd>{t.account.usage(account.computer_used, account.limit, resetsOn)}</dd></div>{/if}
@@ -1197,10 +1328,12 @@
             {/if}
           </dl>
         {/if}
+        {#if android}<PhoneSetup onstate={(s) => s.helper && (phoneOffer = false)} />{/if}
         <dl class="group settings">
-          <div><dt>{t.settingsHelper}</dt><dd>{t.helperState[helper]}</dd></div>
-          {#if assistant}<div><dt>{t.settingsInternet}</dt><dd>{t.internetState(online)}</dd></div>{/if}
+          {#if !phone}<div><dt>{t.settingsHelper}</dt><dd>{t.helperState[helper]}</dd></div>{/if}
+          {#if assistant && !phone}<div><dt>{t.settingsInternet}</dt><dd>{t.internetState(online)}</dd></div>{/if}
           {#if prefs}
+            {#if !phone}
             <div>
               <dt><label for="auto-brightness">{t.settingsBrightness}</label></dt>
               <dd>
@@ -1209,6 +1342,7 @@
                 <span id="brightness-hint" hidden>{t.settingsBrightnessHint}</span>
               </dd>
             </div>
+            {/if}
             {#if prefs.warn_bluetooth !== undefined && tiles.includes("bluetooth")}
               <div>
                 <dt><label for="warn-bluetooth">{t.settingsBluetooth}</label></dt>
@@ -1302,12 +1436,13 @@
       <button class="link" onclick={() => api.openDownload(release?.url ?? api.DOWNLOAD)}>{t.download}</button>
     {/if}
   </div>
-{:else if tour}<Tour count={tiles.length} chat={assistant} speed={speedTile} brightness={!!prefs} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={document.documentElement.dataset.os} signIn={needsSignIn} onsignedin={refreshStatus} onclose={closeTour} />{/if}
+{:else if tour}<Tour count={tiles.length} chat={assistant} speed={speedTile} brightness={!!prefs && !phone} bluetooth={prefs?.warn_bluetooth !== undefined && tiles.includes("bluetooth")} sharing={prefs?.share_chats} onprefs={() => (loadPrefs(), refreshStatus())} tray={phone ? "" : document.documentElement.dataset.os} signIn={needsSignIn} onsignedin={refreshStatus} onclose={closeTour} />{/if}
 <HelperSetup bind:this={setup} onchange={refreshStatus} />
 {#if a11y}<A11yGuide status={a11y.status} ondone={a11yDone} />{/if}
 {#if fdaFor}<FdaGuide check={fdaCheck} onlater={fdaLater} />{/if}
 {#if reportAbout}<ReportDialog about={reportAbout} onclose={() => (reportAbout = null)} />{/if}
 {#if signInAsk}<SignInDialog other={!!account && why === "code_disabled"} onsignedin={refreshStatus} ondone={signInDone} />{/if}
+{#if linkOpen}<LinkCheck signedIn={!!account} onsteps={() => ((linkOpen = false), start({ category: "computer" }, false))} onclose={() => (linkOpen = false)} />{/if}
 {#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
 
 <style>
@@ -1454,6 +1589,8 @@
     left: 24px; justify-content: flex-end;
   }
   .float.end > :global(*) { flex: 0 1 auto; min-width: 0; }
+  /* A plain button floats over the list as it scrolls: near-opaque glass, so the rows under it never show through its label. */
+  .float.end > :global(.btn:not(.primary)) { background: var(--glass-strong); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
   .tell span { display: grid; text-align: left; line-height: 1.25; padding: 4px 0; }
   .tell small { font-weight: 400; font-size: 13px; color: var(--w-sub); }
 
@@ -1516,6 +1653,40 @@
   @media (max-width: 900px) {
     .result { grid-template-columns: 1fr; min-height: 0; }
   }
+  /* The phones: the pane fills the phone, the sections are a bottom bar (Settings is its last item); no number keys, no
+     health card or update link (the phone's own store updates it). Edge to edge: the insets keep clear of the system bars. */
+  :global([data-phone]) .app {
+    grid-template-columns: 1fr; grid-template-rows: 1fr auto; min-width: 0; height: calc(100dvh - var(--kb, 0px));
+    padding-top: env(safe-area-inset-top, 24px);
+  }
+  :global([data-phone]) .pane { grid-area: 1 / 1; margin: 6px 8px 0; }
+  :global([data-phone]) .side {
+    grid-area: 2 / 1; flex-direction: row; align-items: stretch; gap: 0; padding: 4px 4px max(14px, env(safe-area-inset-bottom, 0px));
+  }
+  /* A result's buttons wrap onto two lines at phone width, as in the website demo. */
+  :global([data-phone]) .app { --below-capsule: calc(2 * 44px + 10px + 18px); --below-capsule-min: calc(2 * 44px + 10px + 18px); }
+  :global([data-phone]) .float.end { left: 12px; right: 12px; flex-wrap: wrap; justify-content: flex-end; }
+  /* Its two sections (Fix, Ask Autoheal; no History on the phones) and Settings: equal thirds. */
+  :global([data-phone]) .side nav { display: flex; flex: 2; }
+  :global([data-softkb]) .side { display: none; }
+  :global([data-phone]) .nav {
+    flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 6px 2px; font-size: 12px;
+    text-align: center; line-height: 1.2;
+  }
+  :global([data-phone]) .side > .nav { flex: 1; }
+  :global([data-phone]) :is(.spacer, .health, .update) { display: none; }
+  :global([data-phone]) .cat kbd { display: none; }
+  :global([data-phone]) .banner { flex-wrap: wrap; }
+  :global([data-phone]) .banner p { flex-basis: 100%; }
+  /* Settings at phone width (large text too): a long value (an email) breaks, a value with its button wraps under it. */
+  :global([data-phone]) .settings div { flex-wrap: wrap; }
+  :global([data-phone]) .settings dd { min-width: 0; margin-left: auto; overflow-wrap: anywhere; }
+  :global([data-phone]) .settings .btn { white-space: nowrap; }
+  /* Touch targets: 44 px at least on the phones. */
+  :global([data-phone]) :is(.settings .btn, .settings select, .banner .btn) { min-height: 44px; }
+  :global([data-phone]) .license { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+  :global([data-phone]) .license .btn { margin-left: 0; }
+
   /* The website demo on a phone: the pane alone, at the phone's own width. */
   @media (max-width: 600px) {
     .app.demo { grid-template-columns: 1fr; min-width: 0; --top: 0px; }

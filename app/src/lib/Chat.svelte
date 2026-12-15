@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import type { Run } from "./run.svelte";
   import { sttAvailable, revealFile, sttModel, sttStart, sttStop, type Result } from "./api";
+  import * as api from "./api";
   /** `prior`: the earlier result a "Still not working" conversation starts from, shown as context. */
   export type Turn = { me: string } | { ai: string } | { run: Run } | { prior: Result };
 </script>
@@ -18,10 +19,13 @@
   import Logo from "./Logo.svelte";
   import Preview from "./Preview.svelte";
   import SignIn from "./SignIn.svelte";
+  import { agree, consent } from "./consent.svelte";
+  import { nudge } from "./nudge";
+  const phone = "phone" in document.documentElement.dataset;
   import { metaText } from "./found";
 
   let {
-    turns, queued, online, why, note, busy, signedIn, onsignedin, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover, onreport,
+    turns, queued, online, why, note, busy, signedIn, onsignedin, onnew, onsend, onunqueue, onreply, onstop, onundo, onsave, onrestart, onretry, onworks, onstill, onlist, ondetails, onrecover, onreport, onnudge,
   }: {
     turns: Turn[];
     /** Messages sent while a run was going; the page sends them one by one, in order, as runs end. */
@@ -59,6 +63,8 @@
     onrecover?: (query: string) => void;
     /** "Report a problem" about this conversation; missing: no button (website demo). */
     onreport?: () => void;
+    /** The phones: the steps for a deeper check from a computer (nudge.ts says when). */
+    onnudge?: () => void;
   } = $props();
 
   let text = $state("");
@@ -150,6 +156,9 @@
 
 {#snippet details(run: Run)}
   {@const r = run.result!}
+  {#if onnudge && nudge(r, run.params.text, run.params.conversation_id)}
+    <p class="sub nudge">{document.documentElement.dataset.os === "ios" ? t.mobile.nudgeIos : t.mobile.nudgeAndroid} <button class="link" onclick={onnudge}>{document.documentElement.dataset.os === "ios" ? t.mobile.link.buttonIos : t.mobile.link.button}</button></p>
+  {/if}
   {#if ondetails && (r.details || r.findings.length)}<button class="to-details" onclick={() => ondetails(run)}>{answerStrings(r).details}</button>{/if}
 {/snippet}
 
@@ -158,7 +167,7 @@
   <div class="head">
     <h1 tabindex="-1">{t.chatTitle}</h1>
     <!-- The service's own sentence (questions used up, paused, unreachable) is said once, in the thread below. -->
-    {#if !signIn && (online || !note)}<small id="chat-why">{online ? t.chatNeedsNet : why === "not_set_up" ? t.chatNotSetUp : t.chatOffline}</small>{/if}
+    {#if !signIn && (online || !note) && !(phone && online)}<small id="chat-why">{online ? t.chatNeedsNet : why === "not_set_up" ? t.chatNotSetUp : t.chatOffline}</small>{/if}
     {#if turns.length && onreport}<button class="new report" onclick={onreport}>{t.report.action}</button>{/if}
     {#if turns.length}<button class="new" onclick={onnew} disabled={busy}><Icon name="plus" />{t.chatNew}</button>{/if}
   </div>
@@ -169,7 +178,7 @@
       {/if}
       {#each turns as turn}
         {#if "me" in turn}
-          <div class="me"><span class="sr-only">You: </span>{turn.me}</div>
+          <div class="me"><span class="sr-only">{t.chatYou} </span>{turn.me}</div>
         {:else if "ai" in turn}
           <div class="ai"><span class="logo" aria-hidden="true"><Logo size={24} /></span><div class="stack"><p>{turn.ai}</p></div></div>
         {:else if "prior" in turn}
@@ -222,6 +231,10 @@
                   {#if (r.status === "healthy" || r.status === "fixed") && r.tips?.length}<Tips category={r.category} tips={r.tips} small {s} />{/if}
                 {/if}
                 {#if r.steps_for_user.length && !run.calm && !userSteps && !offer}<Rows rows={stepRows(r.steps_for_user)} label={s.notYourFaultSteps} />{/if}
+                <!-- The phones: a deeper check from a computer under a plain answer too (steps, healthy); a brief one has it under Details. -->
+                {#if onnudge && !run.calm && !brief && nudge(r, run.params.text, run.params.conversation_id)}
+                  <p class="sub nudge">{document.documentElement.dataset.os === "ios" ? t.mobile.nudgeIos : t.mobile.nudgeAndroid} <button class="link" onclick={onnudge}>{document.documentElement.dataset.os === "ios" ? t.mobile.link.buttonIos : t.mobile.link.button}</button></p>
+                {/if}
                 <!-- What it changed, with Undo as a quiet link there (on the latest answer only). -->
                 {#if run.changes.length && run.undo !== "done"}
                   <Changes {run} small onundo={isLast && !run.calm && r.status !== "needs_reboot" ? () => onundo(run) : undefined} />
@@ -269,34 +282,34 @@
                   <!-- Steps to follow: the replies a user gives after trying them, so the conversation never stops there. -->
                   {@const replies = r.steps_for_user.length > 0 && !run.calm && r.status !== "needs_reboot" && run.undo !== "done"}
                   {@const info = r.category === "info"}
+                  <!-- Only a question back ("what do you mean?"): nothing was checked or done, so nothing to confirm or save. -->
+                  {@const asked = !r.findings.length && !r.actions.length && !r.steps_for_user.length && !r.tips?.length}
                   <!-- What an app is (and how to remove it): nothing was broken, so no "it works" replies. -->
                   {#if replies}
                     <div class="chips" role="group" aria-label={s.userStepsTitle(r.steps_for_user.length)}>
                       {#if !info}
                         <button class="chip big yes" onclick={() => onworks(run)}>{r.order ? s.orderWorks : s.replyDone}</button>
-                        <button class="chip big" onclick={() => onsend(s.replyNoHelp)}>{s.replyNoHelp}</button>
+                        {#if !phone}<button class="chip big" onclick={() => onsend(s.replyNoHelp)}>{s.replyNoHelp}</button>{/if}
                       {/if}
                       <button class="chip big" onclick={() => onsend(s.replyCantFind)}>{s.replyCantFind}</button>
                     </div>
                   {/if}
-                  <div class="chips">
+                  {#if !asked}<div class="chips">
                     {#if info && r.status !== "failed"}
                       <!-- only "Save report": a follow-up question goes in the box -->
                     {:else if (r.status === "fixed" || r.status === "healthy") && !replies}
                       <button class="chip big yes" onclick={() => onworks(run)}>{r.order ? s.orderWorks : s.chatWorks}</button>
                     {:else if r.status === "not_your_fault" || userSteps}
-                      <button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{s.checkAgain}</button>
+                      {#if !(phone && replies)}<button class={replies ? "chip" : "chip big yes"} onclick={() => onretry(run)}>{s.checkAgain}</button>{/if}
                       {#if userSteps && !replies}<button class="chip" onclick={() => onworks(run)}>{r.order ? s.orderWorks : s.chatWorks}</button>{/if}
                     {:else if r.status === "needs_reboot" && !run.calm}
                       <button class="chip" onclick={() => onrestart(run)}>{s.restartNow}</button>
                     {:else if r.status === "failed" && !run.calm}
                       <button class="chip" onclick={() => onretry(run)}>{s.tryAgain}</button>
                     {/if}
-                    {#if r.status !== "needs_reboot" && !run.calm && run.undo !== "done" && !replies && !info}
-                      <button class="chip big" onclick={() => onstill(run)}>{s.tellAutoheal}</button>
-                    {/if}
-                    <button class="chip" onclick={() => onsave(run)}>{s.saveReport}</button>
-                  </div>
+                    <!-- The phones save no files. -->
+                    {#if !phone}<button class="chip" onclick={() => onsave(run)}>{s.saveReport}</button>{/if}
+                  </div>{/if}
                 {/if}
                 {#if run.note && run.undo !== "done"}<p class="sub" role="status">{run.note}{#if run.saved} <button class="chip" onclick={() => revealFile(run.saved).catch(console.error)}>{t.showIn(osName)}</button>{/if}</p>{/if}
               {/if}
@@ -309,6 +322,15 @@
         <section class="signin" aria-labelledby="signin-label">
           <h2 id="signin-label">{languages[signInLang].strings.account.title}</h2>
           <SignIn language={signInLang} other={signedIn && why === "code_disabled"} ondone={async () => { await onsignedin(); await tick(); document.getElementById("reply")?.focus(); }} />
+        </section>
+      {:else if online && !consent.agreed}
+        <section class="signin" aria-labelledby="consent-label">
+          <h2 id="consent-label">{t.mobile.consentTitle}</h2>
+          <p>{t.mobile.consent}</p>
+          <div class="chips">
+            <button class="btn primary" onclick={async () => { agree(); await tick(); document.getElementById("reply")?.focus(); }}>{t.mobile.consentYes}</button>
+            <button class="btn" onclick={() => api.openDownload(api.PRIVACY).catch(console.error)}>{t.mobile.privacy}</button>
+          </div>
         </section>
       {:else if !online}
         <div class="ai" role="status">
@@ -330,14 +352,14 @@
 </div>
 
 <!-- No box while the assistant can't run: a disabled one only invites typing (the thread says why, and the way on). -->
-{#if online}
+{#if online && consent.agreed}
   <form class="float glass" class:under bind:this={capsule} onsubmit={submit}>
     <label class="sr-only" for="reply">{pending ? pending.prompt : t.chatPlaceholder}</label>
     <input
       id="reply"
       type={secret ? "password" : "text"}
       bind:value={text}
-      placeholder={pending ? t.chatAnswerPlaceholder : t.chatPlaceholder}
+      placeholder={pending ? t.chatAnswerPlaceholder : lastRun?.result && (lastRun.result.findings.length || (phone && lastRun.result.steps_for_user.length)) && !busy ? t.chatNotSolved : t.chatPlaceholder}
       autocomplete="off"
       aria-describedby="chat-why"
     />
@@ -393,6 +415,7 @@
   .logo { display: grid; width: 24px; height: 24px; margin-top: 3px; }
   .stack { display: grid; gap: 10px; min-width: 0; }
   .stack p { margin: 0; }
+  .nudge .link { background: none; border: 0; padding: 0; font: inherit; color: var(--acc); text-decoration: underline; cursor: pointer; }
   .sub { color: var(--w-sub); }
   .signin { display: grid; gap: 10px; }
   .signin h2 { font-size: 16px; font-weight: 600; }

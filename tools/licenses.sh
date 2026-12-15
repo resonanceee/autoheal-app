@@ -50,6 +50,13 @@ section() { printf '\n%s\n%s\n' "===============================================
   echo "first use (ggml-base-q5_1.bin, OpenAI's Whisper weights converted by whisper.cpp) is MIT licensed too, Copyright (c) 2022 OpenAI."
   echo
   cat "$root/tools/licenses/whisper.cpp-LICENSE.txt"
+  # Built from C sources inside libusb1-sys (whose own license, MIT, is listed above), linked into the service.
+  section "libusb"
+  echo "libusb 1.0.27 (Android phones over USB, built into the service from libusb1-sys's copy): GNU Lesser General Public"
+  echo "License 2.1. Its source is in the libusb1-sys crate (https://crates.io/crates/libusb1-sys) and libusb.info; Autoheal's"
+  echo "own source is public under the AGPL, so the service can be rebuilt with a changed libusb."
+  echo
+  cat "$root/tools/licenses/libusb-COPYING.txt"
 } > "$out.new"
 mv "$out.new" "$out"
 cp "$root/LICENSE" "$root/app/static/LICENSE.txt"

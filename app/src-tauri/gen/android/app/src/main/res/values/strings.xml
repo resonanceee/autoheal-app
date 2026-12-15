@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">"Autoheal"</string>
+    <string name="main_activity_title">"Autoheal"</string>
+    <string name="a11y_label">"Autoheal: do it for me"</string>
+    <string name="a11y_description">"Lets Autoheal change a setting for you, such as switching Wi-Fi on, but only after you tap Yes in Autoheal. While it does that, it reads the Settings screen to find the right switch. It never reads or sends what you type, and it does nothing on its own."</string>
+</resources>

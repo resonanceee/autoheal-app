@@ -1,0 +1,26 @@
+{
+  "recipe": "wifi_on",
+  "variant": "aosp",
+  "note": "AOSP and Pixel, Android 10+: Settings > Internet (or Wi-Fi), the Wi-Fi row's switch. Tested on the API 36 emulator.",
+  "match": {},
+  "verify": "wifi_enabled",
+  "steps": [
+    { "open": "wifi_settings", "timeout_ms": 5000 },
+    {
+      "toggle": {
+        "want": true,
+        "role": "switch",
+        "texts": {
+          "en": ["Use Wi‑Fi", "Use Wi-Fi"],
+          "it": ["Usa Wi‑Fi", "Usa Wi-Fi"],
+          "de": ["WLAN verwenden", "WLAN"],
+          "ru": ["Использовать Wi‑Fi", "Использовать Wi-Fi"],
+          "*": ["Wi‑Fi", "Wi-Fi", "WLAN"]
+        },
+        "ids": ["com.android.settings:id/switchWidget", "com.android.settings:id/switch_widget", "android:id/switch_widget", "com.android.settings:id/switch_bar"]
+      },
+      "timeout_ms": 5000
+    },
+    { "back": true }
+  ]
+}

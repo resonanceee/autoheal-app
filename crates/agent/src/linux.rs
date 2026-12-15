@@ -372,6 +372,8 @@ impl Machine for LinuxMachine<'_> {
             "resync_clock" => self.resync_clock(),
             "reinstall_package" | "repair_package_system" | "restart_service" => self.repair(name, args),
             "check_updates" => crate::updates::report(&update_state()),
+            "watch_connection" => crate::watch_call(args, || autoheal_core::watch::start(autoheal_core::run_user())),
+            "watch_result" => crate::watch_result(),
             "wifi_speed" => linux::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
             "start_updates" => {
                 let agreed = args["agreed"] == true;

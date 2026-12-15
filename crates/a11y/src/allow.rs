@@ -253,6 +253,21 @@ pub fn router_restart(label: &str) -> bool {
     R.is_match(label)
 }
 
+/// A Refresh button (the router log reader may press it).
+pub fn refresh(label: &str) -> bool {
+    static R: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^\W*(refresh|reload|aggiorna|ricarica|aktualisieren|neu laden|обновить)\W*$").expect("valid"));
+    R.is_match(label)
+}
+
+/// What the read-only router log reader never presses, even as a link: clearing the log, saving, logging out,
+/// restarting, resetting or updating the router, starting a test.
+pub fn read_only_denied(label: &str) -> bool {
+    static R: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)clear|empty|erase|cancella|svuota|elimina|löschen|leeren|entfernen|очист|удал|sav|speicher|salva|сохран|apply|übernehmen|applica|применить|logout|log out|abmelden|esci|выход|start|avvia|ping|traceroute|factory|reset|firmware|upgrade|werks|zurücksetz|ripristin|fabbrica|сброс|прошивк").expect("valid")
+    });
+    (router_restart(label) || R.is_match(label)) && !refresh(label)
+}
+
 /// A router login page's button that logs in.
 pub fn router_login_button(label: &str) -> bool {
     static R: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^\W*(log ?in|sign ?in|ok|submit|continue|accedi|entra|anmelden|einloggen|weiter|войти|вход|продолжить)\W*$").expect("valid"));

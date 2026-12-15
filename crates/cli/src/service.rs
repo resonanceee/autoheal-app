@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 mod pipe;
 #[cfg(windows)]
 use pipe as transport;
+mod link;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -85,8 +86,12 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         "report_problem" => return crate::telemetry::report(p, only),
         // Accounts: sign-in in the browser, handed back by polling; the session token stays in the service.
         "sign_in" | "sign_in_poll" | "sign_out" | "delete_account" => return Ok(account(method, p)),
+        // The phone view's states and result for the phone that asked (service/link.rs).
+        "link_report" => return Ok(link::report(p, |path, body| autoheal_agent::provider::session_call(&Config::load().api_url, "POST", path, Some(body)))),
         // Linux "Update now": installs the newest signed .deb (update.rs). Never asked for in the background.
         "update" => return crate::update::install(),
+        // The connection watch's Stop (issue #45): it ends now and saves what it saw.
+        "watch_stop" => return Ok(json!({"stopped": autoheal_core::watch::stop()})),
         "dismiss" | "undismiss" => return dismiss(p, owner, method == "undismiss", &crate::prefs::dir(), &mut flag::flags()),
         // Once per machine, the GUI's first look after setup (`first_scan`); every later ask answers at once.
         "first_scan" if !first_scan_due(&autoheal_core::data_dir()) => return Ok(json!({"skipped": true})),
@@ -107,6 +112,8 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         _ => {}
     }
     let _one = RUN.lock().unwrap_or_else(|e| e.into_inner());
+    // What a run does to the Wi-Fi is no drop the connection watch should count.
+    let _quiet = autoheal_core::watch::pause();
     autoheal_core::CANCEL.store(false, Ordering::SeqCst);
     *autoheal_core::RUN_USER.lock().unwrap_or_else(|e| e.into_inner()) = client.map(|c| c.1.sid.clone());
     if method == "first_scan" {
@@ -117,6 +124,9 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
     // `diagnose --category updates`: the assistant's read-only update check, no rules; starting them stays the assistant's.
     if p["category"] == "updates" {
         return if method == "diagnose" { Ok(OsMachine::new(None)?.call("check_updates", &json!({}))) } else { Err("Autoheal only checks for updates here. Install them in Ask Autoheal.".into()) };
+    }
+    if method == "phone_check" {
+        return phone_check(&reports);
     }
     // The GUI can operate Settings for the agent's `ui` tool (it says so with `ui`): it answers on this connection.
     let gui = client.filter(|_| p["ui"] == true && cfg!(any(windows, target_os = "macos"))).and_then(|(pipe, _)| pipe.try_clone().ok());
@@ -157,6 +167,48 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
     })
 }
 
+/// The GUI's phone view and Phone tile: the agent's phone check (`run_rules phone`: an iPhone, else an Android phone),
+/// with `phone`: "none" (nothing plugged in), "seen" (there but not readable yet: locked, not trusted, not allowed) or
+/// "read". The view asks every few seconds while it waits, so a run that read no phone stays out of History.
+fn phone_check(reports: &std::path::Path) -> Result<Value, String> {
+    let since = autoheal_core::file_id(&autoheal_core::new_run_id())[..18].to_string(); // this second: 2026-12-15T120000Z
+    let mut r = OsMachine::new(None)?.run_rules("phone", false);
+    let phone = phone_state(&r);
+    if phone != "read" {
+        for p in std::fs::read_dir(reports).into_iter().flatten().flatten().map(|e| e.path()) {
+            let new = p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.get(..18)).is_some_and(|t| t >= since.as_str());
+            if new && std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Report>(&t).ok()).is_some_and(|x| x.category == "phone") {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+    r["phone"] = json!(phone);
+    Ok(r)
+}
+
+fn phone_state(r: &Value) -> &'static str {
+    let bad = r["findings"].as_array().into_iter().flatten().filter(|f| f["ok"] == false).filter_map(|f| f["id"].as_str());
+    let mut ids = r["root_cause"].as_str().into_iter().chain(bad);
+    match ids.find(|id| ["phone.none", "phone.not_found", "phone.not_allowed", "phone.locked", "phone.not_trusted"].contains(id)) {
+        Some("phone.none" | "phone.not_found") => "none",
+        Some(_) => "seen",
+        // No phone rules here (Linux), or the check broke: nothing read.
+        None if r["status"] == "failed" && r["findings"].as_array().is_none_or(|f| f.is_empty()) => "none",
+        None => "read",
+    }
+}
+
+/// The phone to computer link's polling (service/link.rs): events to the GUIs, the app started when none listens.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn links() {
+    let gui = || {
+        let mut s = SUBS.lock().unwrap_or_else(|e| e.into_inner());
+        s.retain(|s| connected(&s.0));
+        !s.is_empty()
+    };
+    link::poll(|| Config::load().api_url, gui, push, link::launch);
+}
+
 /// `version` / `build`: the macOS app sets up the service again when it is older than the app or another build (DMG
 /// installs, helper.rs; `build` is set by tools/build-macos.sh, null elsewhere).
 fn status(owner: &str) -> Value {
@@ -171,7 +223,7 @@ fn status(owner: &str) -> Value {
     // `account`: the signed-in account (`{email, plan, used, limit, resets, upgrade_url?}`) as the proxy last said, else null.
     let account = ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     json!({"online": a.is_ok(), "assistant": a.as_ref().err().map_or("ready", |e| e.0.trim_start_matches("assistant.")), "limit": limit, "account": account, "flagged": flagged, "categories": autoheal_core::quick::categories(),
-        "version": env!("CARGO_PKG_VERSION"), "build": option_env!("AUTOHEAL_BUILD"), "test_build": cfg!(feature = "baked-key")})
+        "version": env!("CARGO_PKG_VERSION"), "build": option_env!("AUTOHEAL_BUILD"), "test_build": cfg!(feature = "baked-key"), "watch": autoheal_core::watch::status()})
 }
 
 /// A request line has this long to arrive: a client that connects and stays silent must not hold a thread and a
@@ -761,40 +813,14 @@ fn assistant() -> Result<Box<dyn Provider>, Unavailable> {
 /// The signed-in account as the proxy last said (`status`), Null when signed out or on a local key.
 static ACCOUNT: Mutex<Value> = Mutex::new(Value::Null);
 
-/// `sign_in {lang}` -> `{flow, url}`; `sign_in_poll {flow}` -> `{status: "pending" | "done" | "expired"}`;
-/// `sign_out` -> `{ok}`; `delete_account` -> `{ok}`. A failure the user can't fix here is `{"error": "unreachable"}`
-/// (or the proxy's own code). The session token never leaves the service.
+/// The account commands (`provider::account_call`); a sign-out or deleted account also drops the account `status` shows.
 fn account(method: &str, p: &Value) -> Value {
-    use autoheal_agent::provider as pr;
     let url = if cfg!(test) { "http://127.0.0.1:9".into() } else { Config::load().api_url };
-    let err = |e: String| json!({"error": if e.contains(' ') || e.is_empty() { "unreachable".into() } else { e }});
-    let forget = || *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Value::Null;
-    match method {
-        "sign_in" => {
-            let lang: String = p["lang"].as_str().unwrap_or("en").chars().take(8).collect();
-            pr::sign_in_start(&url, &lang).map(|v| json!({"flow": v["flow"], "url": v["url"]})).unwrap_or_else(err)
-        }
-        "sign_in_poll" => {
-            let flow: String = p["flow"].as_str().unwrap_or("").chars().take(128).collect();
-            match pr::sign_in_poll(&url, &flow) {
-                Ok(v) => json!({"status": v["status"]}),
-                Err(e) if e == "expired" => json!({"status": "expired"}),
-                Err(e) => err(e),
-            }
-        }
-        "sign_out" => {
-            pr::sign_out(&url);
-            forget();
-            json!({"ok": true})
-        }
-        _ => match pr::delete_account(&url) {
-            Ok(()) => {
-                forget();
-                json!({"ok": true})
-            }
-            Err(e) => err(e),
-        },
+    let v = autoheal_agent::provider::account_call(&url, method, p);
+    if matches!(method, "sign_out" | "delete_account") && v["ok"] == true {
+        *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Value::Null;
     }
+    v
 }
 
 /// `earlier`: the conversation so far; `still_broken`: the user says `rules` did not solve it.
@@ -1240,6 +1266,10 @@ fn watch() {
             continue;
         }
         push(&flag::set(internet_down(), None));
+        // The connection watch is looking at exactly this (issue #45): a repair now would hide what drops.
+        if autoheal_core::watch::running() {
+            continue;
+        }
         // Lab Linux boxes reach SSH over the default-route link, the lab Mac is someone's daily machine: flag only;
         // repair only an `allow-watcher` interface.
         #[cfg(all(feature = "lab", any(target_os = "linux", target_os = "macos")))]
@@ -1287,6 +1317,28 @@ fn watch() {
     }
 }
 
+/// The connection watch (issue #45) to the GUIs: `{"event": "watch", "watch": {running, minutes, drops, summary}}` when
+/// its line changes, and `{"event": "watch_done", "result": <report>}` once when it ends (also to a GUI opened later:
+/// `status.watch`, History). Its owner's GUIs only for the result.
+fn watch_events() {
+    let mut last = Value::Null;
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if let Some(r) = autoheal_core::watch::take_done() {
+            push_to(&json!({"event": "watch_done", "result": r}), r.user.as_deref());
+            last = Value::Null;
+            continue;
+        }
+        let now = autoheal_core::watch::status();
+        if now["summary"] != last["summary"] {
+            if !now.is_null() {
+                push(&json!({"event": "watch", "watch": now}));
+            }
+            last = now;
+        }
+    }
+}
+
 /// Use detection while offline (`usedetect`): watches for a browser trying to open a website; online again ends the
 /// episode and clears its flag.
 #[cfg(windows)]
@@ -1316,6 +1368,19 @@ fn tried(browser: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phone_view_waits_until_a_phone_is_read() {
+        let r = |root: &str, status: &str| json!({"root_cause": root, "status": status, "findings": [{"id": root, "ok": false, "summary": "x"}]});
+        for (root, want) in [("phone.none", "none"), ("phone.not_found", "none"), ("phone.locked", "seen"), ("phone.not_trusted", "seen"), ("phone.not_allowed", "seen"), ("phone.battery_worn", "read"), ("phone.busy", "read")] {
+            assert_eq!(phone_state(&r(root, "needs_user")), want, "{root}");
+        }
+        // The iPhone's report names no root cause for "no iPhone", only its finding.
+        assert_eq!(phone_state(&json!({"status": "needs_user", "findings": [{"id": "phone.none", "ok": false}]})), "none");
+        assert_eq!(phone_state(&json!({"status": "healthy", "findings": [{"id": "phone.battery", "ok": true}]})), "read");
+        // No phone rules on this OS: nothing read.
+        assert_eq!(phone_state(&json!({"status": "failed", "summary": "unknown category", "findings": []})), "none");
+    }
 
     #[test]
     fn an_answered_question_shows_how_it_ended() {

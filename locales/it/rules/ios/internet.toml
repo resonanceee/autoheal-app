@@ -1,0 +1,63 @@
+# Italian texts of rules/ios/internet.toml. Machine-translated: needs native review.
+
+healthy = "Internet funziona"
+healthy_tips = [
+  "Se non va solo un'app o un sito, chiudi l'app e riaprila. Quel sito potrebbe avere problemi.",
+  "Se usi il Wi-Fi, avvicinati al router.",
+  "Se Internet ancora non va, riavvia l'iPhone.",
+]
+
+[rule."net.offline"]
+title = "Nessuna rete"
+problem = "L'iPhone non è collegato né al Wi-Fi né alla rete mobile."
+steps = [
+  "Apri {ui:settings} Impostazioni e controlla che la modalità aereo sia disattivata.",
+  "Tocca Wi-Fi e scegli la tua rete, oppure attiva i dati mobili.",
+]
+
+[rule."dns.unreachable"]
+problem = "Il servizio della rete che trasforma i nomi dei siti in indirizzi (DNS) non risponde, ma Internet funziona. L'iPhone è a posto."
+steps = [
+  "Riavvia il router: staccalo dalla corrente, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se su questo Wi-Fi i siti ancora non si aprono, apri {ui:settings} Impostazioni, tocca Wi-Fi, poi il pulsante informazioni accanto alla rete, poi Configura DNS, e scegli Automatico.",
+]
+
+[rule."internet.captive_portal"]
+problem = "Questo Wi-Fi chiede prima di accedere o di accettare delle condizioni su una pagina web."
+steps = ["Apri {ui:settings} Impostazioni, tocca Wi-Fi e tocca il nome di questa rete: si apre la sua pagina di accesso."]
+
+[rule."internet.unreachable"]
+title = "Niente Internet su questo Wi-Fi"
+problem = "L'iPhone è collegato al Wi-Fi, ma Internet non passa. L'iPhone è a posto."
+steps = [
+  "Riavvia il router: staccalo dalla corrente, aspetta 30 secondi, ricollegalo e aspetta 2 minuti.",
+  "Se Internet ancora non funziona, il tuo fornitore Internet potrebbe avere un problema. Controlla la sua pagina di stato o chiamalo.",
+  "Nel frattempo, spegni il Wi-Fi per usare i dati mobili.",
+]
+
+[rule."internet.unreachable_mobile"]
+title = "Niente Internet sulla rete mobile"
+problem = "L'iPhone è collegato alla rete mobile, ma Internet non passa. L'iPhone è a posto."
+steps = [
+  "Aspetta qualche minuto e riprova: qui la rete mobile potrebbe essere sovraccarica.",
+  "Controlla che la tua offerta comprenda i dati mobili e che non siano finiti.",
+  "Se Internet continua a non andare, chiama il tuo operatore mobile.",
+]
+
+[rule."net.wifi"]
+problem = "L'iPhone è collegato al Wi-Fi."
+
+[rule."net.cellular"]
+problem = "L'iPhone è collegato alla rete mobile."
+
+[rule."ip.ok"]
+problem = "L'iPhone ha un indirizzo di rete."
+
+[rule."internet.by_ip"]
+problem = "I server su Internet rispondono."
+
+[rule."dns.ok"]
+problem = "I nomi dei siti vengono trovati."
+
+[rule."internet.ok"]
+problem = "I siti si aprono."

@@ -179,7 +179,10 @@ pub fn serve() -> Result<(), String> {
         std::thread::spawn(super::watch);
         std::thread::spawn(super::quick_rounds);
         std::thread::spawn(super::auto_brightness);
+        #[cfg(target_os = "macos")]
+        std::thread::spawn(super::links);
     }
+    std::thread::spawn(super::watch_events);
     serve_at(l, MAX_INSTANCES);
     Ok(())
 }

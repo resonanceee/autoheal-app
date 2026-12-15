@@ -126,11 +126,13 @@ fn wide(s: &str) -> Vec<u16> {
 /// Accepts clients forever, one thread each.
 pub fn serve() -> Result<(), String> {
     let pipe_name = pipe();
+    std::thread::spawn(super::watch_events);
     // A dev run beside the installed service (lab `AUTOHEAL_PIPE`) leaves the background repairs and checks to it.
     if pipe_name == PIPE {
         std::thread::spawn(super::watch);
         std::thread::spawn(super::quick_rounds);
         std::thread::spawn(super::auto_brightness);
+        std::thread::spawn(super::links);
     } else if cfg!(feature = "lab") && std::env::var_os("AUTOHEAL_LAB_WATCH").is_some() {
         // Lab: the watcher on a dev pipe, to test use detection (`use-offline` in LAB_LOCK).
         std::thread::spawn(super::watch);

@@ -1,0 +1,40 @@
+# German texts of rules/ios/phone.toml. Machine-translated: needs native review.
+
+healthy = "Es ist genug Speicher frei"
+healthy_tips = [
+  "Um trotzdem Platz zu schaffen, öffnen Sie Einstellungen, dann Allgemein, dann iPhone-Speicher, und folgen Sie den Vorschlägen dort.",
+]
+
+[rule."storage.low"]
+title = "Das iPhone ist fast voll"
+problem = "Das iPhone ist fast voll: {free} frei von {total}."
+steps = [
+  "Öffnen Sie {ui:settings} Einstellungen, dann Allgemein, dann iPhone-Speicher, und folgen Sie den Vorschlägen dort.",
+  "Löschen Sie Videos und Apps, die Sie nicht mehr brauchen, oder sichern Sie Fotos in der Cloud.",
+]
+
+[rule."storage.free"]
+problem = "{free} frei von {total}."
+
+[rule."battery.level"]
+problem = "Die Batterie ist zu {level} % geladen."
+
+[rule."battery.charging"]
+problem = "Die Batterie ist zu {level} % geladen und lädt gerade."
+
+[rule."battery.read"]
+title = "Batterie"
+problem = "iOS zeigt Apps nur den Ladestand der Batterie. Ihr Zustand steht in den Einstellungen."
+steps = ["Batteriezustand: {ui:settings} Einstellungen, Batterie, Batteriezustand."]
+
+[rule."battery.unknown"]
+problem = "iOS sagt nicht, wie voll die Batterie ist."
+
+[rule."computer.deeper"]
+title = "Eine gründlichere Prüfung am Computer"
+problem = "Auf Ihrem Mac prüft Autoheal Batterieabnutzung und Abstürze. Nur lesend."
+steps = [
+  "Installieren Sie Autoheal auf Ihrem Mac von autoheal.app.",
+  "Verbinden Sie das iPhone mit einem Kabel mit dem Mac, entsperren Sie es und tippen Sie auf Vertrauen, wenn es fragt.",
+  "Öffnen Sie Autoheal auf dem Mac und wählen Sie das iPhone.",
+]

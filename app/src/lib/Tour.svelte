@@ -36,7 +36,7 @@
   const steps = $derived<Step[]>([
     { icon: "globe", title: t.tour.language.title, body: "", lang: true },
     ...(askSignIn ? [{ icon: "lock", title: t.account.title, body: "", account: true as const }] : []),
-    ...t.tour.steps.filter((s) => (chat || s.icon !== "chat") && (speed || s.icon !== "speed")),
+    ...("phone" in document.documentElement.dataset ? t.mobile.tourSteps : t.tour.steps).filter((s) => (chat || s.icon !== "chat") && (speed || s.icon !== "speed")),
     // Beta: a notice that Ask Autoheal conversations are shared (on by default), with the switch to turn it off.
     ...(chat && sharing !== undefined ? [{ icon: "chat", title: t.tour.share.title, body: t.tour.share.body, share: true as const }] : []),
     ...(brightness ? [{ icon: "sun", title: t.tour.brightness.title, body: "", pref: "auto_brightness" as const }] : []),
@@ -199,8 +199,12 @@
     position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px;
     background: rgba(0, 0, 0, 0.42);
   }
+  /* The phones: clear of the notch and the home bar. */
+  :global([data-phone]) .scrim { padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  /* minmax(0, 1fr): a long word or a button row never widens the card past a phone's screen; taller than the window
+     (a phone with large text, a short window): the card scrolls instead of losing its buttons. */
   .tour {
-    width: min(480px, 100%); padding: 22px 24px 20px; display: grid; gap: 14px;
+    width: min(480px, 100%); max-height: 100%; overflow-y: auto; padding: 22px 24px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
     background: var(--surface); color: var(--w-fg); border: 1px solid var(--card-stroke);
     border-radius: calc(var(--r) + 4px); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
   }
@@ -221,9 +225,11 @@
   .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--hair); }
   .dots i.on { background: var(--acc); }
   /* One row on every step, in every language, at the smallest window: Skip is a small text link on the left. */
-  .actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 4px; }
   .actions .btn { white-space: nowrap; padding: 6px 18px; }
   .grow { flex: 1; }
+  /* The phones (large text too): the main button takes the row's room and wraps its words instead of running off. */
+  :global([data-phone]) .actions .primary { flex: 1 1 auto; min-width: 0; white-space: normal; }
   .actions .quiet { background: none; border-color: transparent; box-shadow: none; color: var(--w-sub); padding: 6px 2px; font-weight: 500; font-size: 14px; }
   @media (prefers-reduced-motion: no-preference) {
     .scrim { animation: fade 0.18s ease-out; }

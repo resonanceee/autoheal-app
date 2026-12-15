@@ -158,6 +158,12 @@ pub fn restore_question(id: &str, name: &str) -> Value {
 /// The real computer's `find_deleted` / `restore_deleted`, for the person the service runs this conversation for
 /// (`autoheal_core::RUN_USER`); ids are theirs only (`recover::found`). The copy is journaled in the run's journal `j`
 /// and listed in `actions`, so the answer's Undo removes it.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub fn os_call(_: &str, _: &Value, _: &mut Journal, _: &mut Vec<Action>, _: &mut dyn FnMut(&str, Option<u8>)) -> Value {
+    json!({"error": "Recovering a file works only through the Autoheal app."})
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub fn os_call(name: &str, args: &Value, j: &mut Journal, actions: &mut Vec<Action>, progress: &mut dyn FnMut(&str, Option<u8>)) -> Value {
     #[cfg(unix)]
     use autoheal_core::recover_unix as rec;

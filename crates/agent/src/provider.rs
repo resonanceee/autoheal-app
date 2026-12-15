@@ -337,6 +337,19 @@ pub fn post_with_pass(base: &str, path: &str, body: &Value) -> Result<Value, Str
     Hosted { base: base.trim_end_matches('/').into(), pass, question: String::new(), http, usage: Value::Null }.call("POST", path, Some(body))
 }
 
+/// An account session is saved here (the service's link polling runs only then).
+pub fn signed_in() -> bool {
+    read_env(&session_file(), "AUTOHEAL_SESSION").is_some()
+}
+
+/// `method` `path` with the signed-in account's session (never the bare device pass): the phone to computer link.
+/// Err("signed_out") when this device has no session.
+pub fn session_call(base: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    let pass = read_env(&session_file(), "AUTOHEAL_SESSION").ok_or(SIGNED_OUT)?;
+    let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).http_status_as_error(false).build().into();
+    Hosted { base: base.trim_end_matches('/').into(), pass, question: String::new(), http, usage: Value::Null }.call(method, path, body)
+}
+
 impl Provider for Hosted {
     fn chat(&self, body: &Value) -> Result<Value, String> {
         self.call("POST", "/v1/chat", Some(body))
@@ -356,12 +369,6 @@ impl Provider for Hosted {
 /// problem report from a computer that never asked the assistant).
 pub fn post_registered(base: &str, path: &str, body: &Value) -> Result<Value, String> {
     Hosted::connect(base)?.call("POST", path, Some(body))
-}
-
-/// Sign-in: `{flow, url}` to open in the browser (registers a device pass first when there is none).
-pub fn sign_in_start(base: &str, lang: &str) -> Result<Value, String> {
-    let h = Hosted::connect(base)?;
-    h.call("POST", "/v1/auth/start", Some(&serde_json::json!({ "lang": lang })))
 }
 
 /// `{status: "pending"}`, or `{status: "done", account}` with the session saved; Err("expired") when it timed out.
@@ -394,6 +401,52 @@ pub fn delete_account(base: &str) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(session_file());
     Ok(())
+}
+
+/// The GUI's account commands, as the desktop service and the phone app answer them: `sign_in {lang}` -> `{flow, url}`;
+/// `sign_in_poll {flow}` -> `{status: "pending" | "done" | "expired"}`; `sign_out` -> `{ok}`; `delete_account` -> `{ok}`.
+/// In the app instead of the browser (the iPhone): `sign_in_email {flow, email}` -> `{ok}`; `sign_in_code {flow, code}`
+/// -> `{status: "done"}` with the session saved. A failure the user can't fix here is `{"error": "unreachable"}` (or
+/// the proxy's own code: bad_code, code_expired...). The token never leaves.
+pub fn account_call(base: &str, method: &str, p: &Value) -> Value {
+    let err = |e: String| serde_json::json!({"error": if e.contains(' ') || e.is_empty() { "unreachable".into() } else { e }});
+    match method {
+        "sign_in" => {
+            let lang: String = p["lang"].as_str().unwrap_or("en").chars().take(8).collect();
+            // Registers a device pass first when there is none.
+            let start = Hosted::connect(base).and_then(|h| h.call("POST", "/v1/auth/start", Some(&serde_json::json!({ "lang": lang }))));
+            start.map(|v| serde_json::json!({"flow": v["flow"], "url": v["url"]})).unwrap_or_else(err)
+        }
+        "sign_in_email" | "sign_in_code" => {
+            let flow: String = p["flow"].as_str().unwrap_or("").chars().take(128).collect();
+            let (path, body) = match method {
+                "sign_in_email" => ("/v1/auth/email", serde_json::json!({ "flow": flow, "email": p["email"].as_str().unwrap_or("") })),
+                _ => ("/v1/auth/code", serde_json::json!({ "flow": flow, "code": p["code"].as_str().unwrap_or("") })),
+            };
+            match post_with_pass(base, path, &body) {
+                Ok(_) if method == "sign_in_email" => serde_json::json!({"ok": true}),
+                // Signed in: the poll hands over the session and saves it.
+                Ok(_) => account_call(base, "sign_in_poll", &serde_json::json!({ "flow": flow })),
+                Err(e) => err(e),
+            }
+        }
+        "sign_in_poll" => {
+            let flow: String = p["flow"].as_str().unwrap_or("").chars().take(128).collect();
+            match sign_in_poll(base, &flow) {
+                Ok(v) => serde_json::json!({"status": v["status"]}),
+                Err(e) if e == "expired" => serde_json::json!({"status": "expired"}),
+                Err(e) => err(e),
+            }
+        }
+        "sign_out" => {
+            sign_out(base);
+            serde_json::json!({"ok": true})
+        }
+        _ => match delete_account(base) {
+            Ok(()) => serde_json::json!({"ok": true}),
+            Err(e) => err(e),
+        },
+    }
 }
 
 fn save_env(path: &std::path::Path, key: &str, value: &str) -> Result<(), String> {

@@ -1,0 +1,14 @@
+[package]
+name = "autoheal-android"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+autoheal-core = { path = "../core" }
+autoheal-agent = { path = "../agent" }
+serde.workspace = true
+serde_json.workspace = true
+# The iPhone's network checks (ios.rs): interfaces, Apple's captive portal page. Both already in the tree.
+libc = "0.2"
+ureq = "3"

@@ -1,0 +1,81 @@
+# Italian texts of rules/android/apps.toml. Machine-translated: needs native review.
+
+healthy = "Nessuna app spicca"
+healthy_tips = [
+  "Se la batteria si scarica ancora in fretta, abbassa la luminosità dello schermo e spegni quello che non usi, come il Bluetooth o la posizione.",
+]
+
+[rule."hogs.no_access"]
+problem = "Per vedere quali app usano più batteria e dati, Autoheal ha bisogno dell'accesso ai dati di utilizzo."
+ask = "Per vedere quali app usano più batteria e dati, Autoheal ha bisogno dell'accesso ai dati di utilizzo. Apro quell'impostazione?"
+steps = [
+  "Trova Autoheal nell'elenco e attiva \"Consenti accesso ai dati di utilizzo\".",
+  "Se l'interruttore è grigio: apri {ui:settings} Impostazioni, poi App, poi Autoheal, tocca i tre puntini in alto a destra e scegli \"Consenti impostazioni con limitazioni\". Poi riprova.",
+  "Poi torna in Autoheal e tocca di nuovo Batteria e dati.",
+]
+
+[rule."hogs.app"]
+problem = "{app}: {time} di schermo, {data} di dati in 7 giorni."
+
+[rule."hogs.app_screen"]
+problem = "{app}: {time} di schermo in 7 giorni."
+
+[rule."hogs.pick"]
+problem = "Queste app usano il telefono più di tutte. Ne limito una?"
+
+[rule."hogs.what"]
+problem = "Cosa vuoi fare con {app}?"
+
+[rule."hogs.restrict"]
+problem = "Fermarla in background"
+
+[rule."hogs.uninstall"]
+problem = "Disinstallarla"
+
+[rule."hogs.keep"]
+problem = "Lasciarla com'è"
+
+[rule."hogs.restrict_opened"]
+problem = "Autoheal ha aperto le impostazioni di {app}."
+steps = ["Tocca Utilizzo batteria e disattiva Consenti attività in background (o scegli Con limitazioni).", "Le app preinstallate spesso non ce l'hanno."]
+
+[rule."hogs.uninstall_opened"]
+problem = "Android chiede se disinstallare {app}."
+steps = ["Tocca OK per disinstallare {app}, oppure Annulla per tenere l'app."]
+
+[rule."hogs.kept"]
+problem = "Autoheal ha lasciato {app} com'è."
+
+[rule."computer.deeper"]
+title = "Un controllo più approfondito sul computer"
+problem = "Su Mac o PC, Autoheal controlla salute della batteria e crash delle app. Sola lettura."
+steps = [
+  "Installa Autoheal sul tuo Mac o PC da autoheal.app.",
+  "Sul telefono attiva il debug USB: apri {ui:settings} Impostazioni, poi Info telefono, tocca sette volte Numero build, poi attiva Debug USB nelle Opzioni sviluppatore.",
+  "Collega il telefono al Mac o PC con un cavo e tocca Consenti quando il telefono lo chiede.",
+  "Apri Autoheal sul Mac o PC e scegli il telefono.",
+]
+
+[rule."hogs.need_helper"]
+problem = "Per farlo, Autoheal ha bisogno di \"Fallo per me\"."
+ask = "Attivi \"Fallo per me\" così Autoheal lo fa?"
+
+[rule."hogs.helper_opened"]
+problem = "Autoheal ha aperto le impostazioni di accessibilità di Android."
+steps = [
+  "Attiva \"Autoheal: fallo per me\".",
+  "Interruttore grigio? Info app, ⋮, Consenti impostazioni con limitazioni.",
+  "Torna qui: Autoheal va avanti da solo.",
+]
+
+[rule."hogs.restricted"]
+problem = "{app} non funziona più in background."
+
+[rule."hogs.allowed"]
+problem = "Autoheal ha di nuovo permesso a {app} di funzionare in background."
+
+[rule."hogs.none_limitable"]
+problem = "Le app più usate non si possono limitare qui."
+
+[rule."hogs.cant"]
+problem = "{app} non si può limitare su questo telefono."

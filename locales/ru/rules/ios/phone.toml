@@ -1,0 +1,40 @@
+# Russian texts of rules/ios/phone.toml. Machine-translated: needs native review.
+
+healthy = "Свободного места достаточно"
+healthy_tips = [
+  "Чтобы всё же освободить место, откройте Настройки, затем Основные, затем «Хранилище iPhone» и следуйте подсказкам.",
+]
+
+[rule."storage.low"]
+title = "iPhone почти заполнен"
+problem = "iPhone почти заполнен: свободно {free} из {total}."
+steps = [
+  "Откройте {ui:settings} Настройки, затем Основные, затем «Хранилище iPhone» и следуйте подсказкам.",
+  "Удалите видео и приложения, которые больше не нужны, или перенесите фото в облачную копию.",
+]
+
+[rule."storage.free"]
+problem = "Свободно {free} из {total}."
+
+[rule."battery.level"]
+problem = "Аккумулятор заряжен на {level}%."
+
+[rule."battery.charging"]
+problem = "Аккумулятор заряжен на {level}% и заряжается."
+
+[rule."battery.read"]
+title = "Аккумулятор"
+problem = "iOS показывает приложениям только заряд аккумулятора. Его состояние можно увидеть в Настройках."
+steps = ["Состояние: {ui:settings} Настройки, «Аккумулятор», «Состояние аккумулятора»."]
+
+[rule."battery.unknown"]
+problem = "iOS не сообщает, насколько заряжен аккумулятор."
+
+[rule."computer.deeper"]
+title = "Более глубокая проверка на компьютере"
+problem = "На Mac Autoheal проверит износ аккумулятора и сбои. Только чтение."
+steps = [
+  "Установите Autoheal на Mac с сайта autoheal.app.",
+  "Подключите iPhone к Mac кабелем, разблокируйте его и нажмите «Доверять», если он спросит.",
+  "Откройте Autoheal на Mac и выберите iPhone.",
+]

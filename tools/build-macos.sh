@@ -42,8 +42,13 @@ AUTOHEAL_BUILD="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo loca
 # CFBundleVersion grows with every build (date.time, two integers as Apple wants), so LaunchServices sees a new app and
 # Finder, the Dock and the app switcher pick up a changed icon; CFBundleShortVersionString stays the version.
 bundle_version="${now:0:8}.$((10#${now:8}))"
-cargo build --release -p autoheal --manifest-path "$root/Cargo.toml"
-exe="$target/release/autoheal"
+# Universal: both slices of the service, then lipo (the app is built universal by Tauri below).
+for t in aarch64-apple-darwin x86_64-apple-darwin; do
+  cargo build --release -p autoheal --target $t --manifest-path "$root/Cargo.toml"
+done
+mkdir -p "$target/universal-apple-darwin/release"
+exe="$target/universal-apple-darwin/release/autoheal"
+lipo -create -output "$exe" "$target/aarch64-apple-darwin/release/autoheal" "$target/x86_64-apple-darwin/release/autoheal"
 # Release gate: a lab build lets the lab pause the watcher with a LAB_LOCK file and serve other sockets.
 for bad in LAB_LOCK autoheal-lab AUTOHEAL_PIPE; do
   if LC_ALL=C grep -q -a -F "$bad" "$exe"; then echo "$exe contains '$bad': that is a lab build, refusing to ship it" >&2; exit 1; fi
@@ -96,10 +101,10 @@ AUTOHEAL_HELPER_SHA256=$(sha "$stage/autoheal")
 AUTOHEAL_UNINSTALL_SHA256=$(sha "$root/tools/macos/uninstall.sh")
 
 # tauri.conf.json's beforeBuildCommand builds the frontend (pnpm build).
-(cd "$root/app" && pnpm install --frozen-lockfile && pnpm tauri build --ci --bundles app --no-sign \
+(cd "$root/app" && pnpm install --frozen-lockfile && pnpm tauri build --ci --bundles app --no-sign --target universal-apple-darwin \
   --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"$bundle_version\"}}$plugins}")
-app="$root/app/src-tauri/target/release/bundle/macos/Autoheal.app"
-[ -n "${CARGO_TARGET_DIR:-}" ] && app="$CARGO_TARGET_DIR/release/bundle/macos/Autoheal.app"
+app="$root/app/src-tauri/target/universal-apple-darwin/release/bundle/macos/Autoheal.app"
+[ -n "${CARGO_TARGET_DIR:-}" ] && app="$CARGO_TARGET_DIR/universal-apple-darwin/release/bundle/macos/Autoheal.app"
 cp "$stage/autoheal" "$app/Contents/MacOS/autoheal"
 cp "$root/tools/macos/uninstall.sh" "$app/Contents/Resources/uninstall.sh"
 chmod 755 "$app/Contents/MacOS/autoheal" "$app/Contents/Resources/uninstall.sh"

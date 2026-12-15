@@ -17,5 +17,14 @@ regex = "1"
 flate2 = "1"
 ureq = { version = "3", features = ["json"] }
 
+# Phones over USB (phone_android.rs): the adb protocol straight over USB (rusb, vendored libusb), no Google adb.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+adb_client = { version = "4.0.1", default-features = false, features = ["usb"] }
+# The key the phone remembers ("Always allow"): adb_client only reads it. Same versions adb_client already uses.
+rsa = { version = "0.10", default-features = false, features = ["encoding"] }
+rand = { version = "0.10", default-features = false, features = ["sys_rng"] }
+# Its errors say what the user must do (no driver, another adb holds the phone).
+rusb = "0.9"
+
 [dev-dependencies]
 toml = "1"

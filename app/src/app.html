@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>Autoheal</title>
     <script>
@@ -11,16 +11,36 @@
       (function () {
         var q = new URLSearchParams(location.search).get("os");
         var ua = navigator.userAgent;
-        var os = q || (/Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : "linux");
+        // Android's user agent says "Linux" too, the iPhone's "like Mac OS X": both are checked first.
+        var os = q || (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : "linux");
         var d = document.documentElement;
         d.dataset.os = os;
+        // The phones' layout (bottom bar, no tray, no undo): data-phone.
+        if (os === "android" || os === "ios") d.dataset.phone = "";
+        // The iPhone's keyboard covers the page instead of shrinking it: --kb is how much it covers, so the app (and the
+        // chat box at its bottom) ends above it.
+        if (os === "ios" && window.visualViewport) {
+          var vv = window.visualViewport;
+          var kb = function () {
+            var h = Math.max(0, Math.round(window.innerHeight - vv.height));
+            d.style.setProperty("--kb", h + "px");
+            // The keyboard is up: the bottom bar steps aside for the text being typed.
+            if (h > 80) d.dataset.softkb = ""; else delete d.dataset.softkb;
+            window.scrollTo(0, 0);
+          };
+          // WebKit reports the new height late: read it again while the keyboard slides in or out.
+          var soon = function () { kb(); setTimeout(kb, 100); setTimeout(kb, 350); setTimeout(kb, 700); };
+          vv.addEventListener("resize", soon);
+          addEventListener("focusin", soon);
+          addEventListener("focusout", soon);
+        }
         // Light or dark before the first paint: the Settings choice (theme.svelte.ts keeps it), else the system's.
         var th = null;
         try { th = localStorage.getItem("autoheal.theme"); } catch (e) {}
         d.dataset.theme = th === "light" || th === "dark" ? th : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         // Inside the Tauri window (native caption / overlay title bar). Which material is behind the page comes
         // later from lib.rs as data-effect; until then the tinted base is the safe default.
-        if ("__TAURI_INTERNALS__" in window && os !== "linux") d.dataset.material = "";
+        if ("__TAURI_INTERNALS__" in window && os !== "linux" && !("phone" in d.dataset)) d.dataset.material = "";
         // How the user moves around: data-kbd from Tab or an arrow key until the next pointer press. Text fields match
         // :focus-visible on a click too, so their ring (and the chat capsule's) shows only under data-kbd.
         addEventListener("keydown", function (e) { var k = e.key || ""; if (k === "Tab" || k.indexOf("Arrow") === 0) d.dataset.kbd = ""; }, true);
@@ -172,6 +192,18 @@
       [data-os="macos"] {
         --f-text: -apple-system, "SF Pro Text", "Inter Variable", sans-serif;
         --f-display: -apple-system, "SF Pro Display", "Inter Variable", sans-serif;
+      }
+      /* The iPhone zooms into a text field under 16 px when it gets focus. */
+      [data-os="ios"] :is(input, textarea, select) { font-size: max(16px, 1em); }
+      [data-os="ios"] {
+        --f-text: -apple-system, "SF Pro Text", "Inter Variable", sans-serif;
+        --f-display: -apple-system, "SF Pro Display", "Inter Variable", sans-serif;
+        --r: 14px;
+      }
+      [data-os="android"] {
+        --f-text: Roboto, "Google Sans Text", "Inter Variable", sans-serif;
+        --f-display: "Google Sans", Roboto, "Inter Variable", sans-serif;
+        --r: 16px;
       }
       /* Readability guards: reduce transparency or more contrast turns every glass layer solid. */
       @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

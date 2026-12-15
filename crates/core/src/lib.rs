@@ -18,11 +18,13 @@ pub mod macos;
 pub mod net;
 pub mod quick;
 pub mod recover;
-#[cfg(unix)]
+// Not on the phones: no other users there, nothing of theirs to recover.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod recover_unix;
 pub mod router;
 pub mod speed;
 pub mod usedetect;
+pub mod watch;
 #[cfg(windows)]
 pub mod win;
 pub mod winlogic;

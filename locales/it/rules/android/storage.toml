@@ -1,0 +1,25 @@
+# Italian texts of rules/android/storage.toml. Machine-translated: needs native review.
+
+healthy = "C'è abbastanza spazio libero"
+healthy_tips = [
+  "Per liberare spazio comunque, elimina i video e le app che non usi più, oppure sposta le foto in un backup sul cloud.",
+]
+
+[rule."storage.low"]
+title = "Il telefono è quasi pieno"
+problem = "Il telefono è quasi pieno: {free} liberi su {total}."
+ask = "Il telefono è quasi pieno. Apro le impostazioni della memoria per liberare spazio?"
+steps = ["Tocca \"Libera spazio\" e segui i suggerimenti, oppure elimina i video e le app che non usi più."]
+
+[rule."storage.free"]
+problem = "{free} liberi su {total}."
+
+[rule."storage.app"]
+problem = "{app}: {size}."
+
+[rule."storage.opened"]
+problem = "Autoheal ha aperto le impostazioni della memoria."
+steps = ["Tocca \"Libera spazio\" e segui i suggerimenti, oppure elimina i video e le app che non usi più."]
+
+[rule."storage.kept"]
+problem = "Autoheal ha lasciato la memoria com'è."

@@ -13,6 +13,13 @@ export const icons = {
   keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10",
   driver: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
   battery: "M3 7h15a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM22 10.5v3M6 10v4",
+  // Android rows: battery and data hogs (a battery with a bolt), storage (a stack of disks).
+  hogs: "M3 7h15a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM22 10.5v3M11 9l-2 3h3l-2 3",
+  // iPhone row: a deeper check from a computer (a monitor).
+  computer: "M3 4h18v12H3zM8 20h8M12 16v4",
+  // The desktop's Phone tile.
+  phone: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
+  storage: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   check: "M5 12l5 5 9-10",
   x: "M6 6l12 12M18 6L6 18",
   stop: "M7 7h10v10H7z",

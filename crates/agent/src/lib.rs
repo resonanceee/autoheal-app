@@ -6,13 +6,16 @@ pub mod agent;
 pub mod appinfo;
 pub mod claims;
 pub mod convo;
+pub mod intermittent;
 pub mod judge;
 pub mod media;
 pub mod provider;
 pub mod caps;
+pub mod phone_android;
 pub mod psfilter;
 pub mod recover;
 pub mod repair;
+pub mod routerlog;
 pub mod shfilter;
 pub mod sim;
 pub mod ui;
@@ -165,6 +168,49 @@ fn speed_spec() -> Value {
     )
 }
 
+/// `watch_connection` and `watch_result`, on every OS (issue #45, `autoheal_core::watch`).
+fn watch_specs() -> [Value; 2] {
+    [
+        spec(
+            WATCH,
+            "Read-only: watch the internet connection in the background for up to an hour (every 5 s: the Wi-Fi link, the router, the internet line, name lookups, and the router's own status when it shares one) to find what drops when it comes and goes, or when the checks find nothing now but the user says it keeps failing. Not when the user asks for something else (restart the router): do that. Called without the user's yes it only asks them in one line (the run ends with that question; never answer it yourself). The result comes later: a notification and a report in History; watch_result reads it.".into(),
+            json!({"type": "object", "properties": {}}),
+        ),
+        spec(
+            "watch_result",
+            "Read-only: what the connection watch saw (watch_connection): still running (how long, drops so far), or its result: what dropped (the Wi-Fi, the router hanging or restarting itself, its internet line), a timeline, and what to tell the provider. Use it before any advice about a connection that comes and goes once a watch ran.".into(),
+            json!({"type": "object", "properties": {}}),
+        ),
+    ]
+}
+
+pub const WATCH: &str = "watch_connection";
+
+/// `watch_connection` on a machine: with the user's yes (`agreed`) `start` starts the watch; without it, Autoheal's
+/// one-line question (`agent::ACTION_OFFER`) whose yes calls it again with `agreed`.
+pub fn watch_call(args: &Value, start: impl FnOnce() -> bool) -> Value {
+    if args["agreed"] != true {
+        let q = autoheal_core::watch::OFFER;
+        return json!({"outcome": "needs_user", "summary": q, "needs_user": {"kind": crate::agent::ACTION_OFFER, "prompt": q, "offer": {"tool": WATCH, "args": {}}}});
+    }
+    if start() {
+        json!({"outcome": "skipped", "summary": WATCHING})
+    } else {
+        json!({"outcome": "skipped", "summary": "I'm already watching the connection. I'll tell you what drops."})
+    }
+}
+
+pub const WATCHING: &str = "I'm watching the connection now. Leave the computer on: I'll tell you what drops.";
+
+/// `watch_result` on a real machine: the running watch, else the newest watch report of the user running this turn.
+pub fn watch_result() -> Value {
+    let s = autoheal_core::watch::status();
+    if !s.is_null() {
+        return s;
+    }
+    autoheal_core::watch::latest(autoheal_core::run_user().as_deref()).and_then(|r| serde_json::to_value(r).ok()).unwrap_or_else(|| json!({"running": false, "result": null}))
+}
+
 /// The request `wifi_speed` runs: the internet diagnosis with the speed answer (`autoheal_core::speed::ASK`).
 pub fn speed_request(iface: &Option<String>) -> Value {
     json!({"category": "internet", "iface": iface, "answer": {"speed": "1"}})
@@ -185,6 +231,7 @@ pub fn linux_tools() -> Vec<Value> {
         .chain(LINUX_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
         .chain(linux_repairs())
         .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
+        .chain(watch_specs())
         .chain(update_specs())
         .collect()
 }
@@ -212,6 +259,7 @@ pub fn macos_tools() -> Vec<Value> {
         ])
         .chain(MACOS_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
         .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
+        .chain(watch_specs())
         .chain(update_specs())
         .collect()
 }
@@ -258,6 +306,8 @@ pub fn tool_step(name: &str) -> &'static str {
         "find_deleted" => "Looking among deleted files and earlier copies",
         "restore_deleted" => "Copying it to your Desktop",
         "wifi_speed" => "Measuring the internet speed",
+        "watch_connection" => "Starting to watch the connection",
+        "watch_result" => "Reading what the connection watch saw",
         "check_updates" => "Checking for updates",
         "start_updates" => "Starting the updates",
         "ui" => "Changing the setting for you",
@@ -318,6 +368,7 @@ pub fn typed_tools() -> Vec<Value> {
     ])
     .chain(ONE_SHOT.iter().map(|(n, d)| f(n, d.to_string(), json!({"type": "object", "properties": {}}))))
     .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
+    .chain(watch_specs())
     .chain(update_specs())
     .collect()
 }
@@ -413,7 +464,7 @@ mod tests {
         assert!(!p.is_empty() && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::macos_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "watch_connection", "watch_result", "check_updates", "start_updates"]);
         for n in &names[2..] {
             assert_ne!(super::tool_step(n), "Working on the problem", "{n} has no progress line");
         }
@@ -437,7 +488,7 @@ mod tests {
         assert!(p.iter().any(|(n, _)| n == "dns") && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::linux_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "watch_connection", "watch_result", "check_updates", "start_updates"]);
         let fixes = &tools[1]["function"]["parameters"]["properties"]["name"]["enum"];
         assert!(fixes.as_array().unwrap().iter().any(|n| n == "use_public_dns") && !fixes.as_array().unwrap().iter().any(|n| n == "enable_location"), "Linux fixes only");
         for n in &names[2..] {

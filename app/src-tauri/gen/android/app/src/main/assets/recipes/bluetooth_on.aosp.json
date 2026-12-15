@@ -1,0 +1,26 @@
+{
+  "recipe": "bluetooth_on",
+  "variant": "aosp",
+  "note": "AOSP and Pixel: Settings > Connected devices > Bluetooth, the \"Use Bluetooth\" switch. Not wired to a row yet.",
+  "match": {},
+  "verify": "bluetooth_enabled",
+  "steps": [
+    { "open": "bluetooth_settings", "timeout_ms": 5000 },
+    {
+      "toggle": {
+        "want": true,
+        "role": "switch",
+        "texts": {
+          "en": ["Use Bluetooth"],
+          "it": ["Usa Bluetooth"],
+          "de": ["Bluetooth verwenden"],
+          "ru": ["Использовать Bluetooth"],
+          "*": ["Bluetooth"]
+        },
+        "ids": ["com.android.settings:id/switch_widget", "android:id/switch_widget"]
+      },
+      "timeout_ms": 5000
+    },
+    { "back": true }
+  ]
+}

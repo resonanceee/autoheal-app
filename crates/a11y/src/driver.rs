@@ -72,6 +72,8 @@ pub struct Driver<P: Platform + ?Sized> {
     applied: Option<App>,
     /// Set when the user takes back control (mouse moved, Esc): every later request is refused.
     pub stop: Arc<AtomicBool>,
+    /// The router log reader's session (issue #45, `open` with `read_only`): links, menu items, tabs and Refresh only.
+    read_only: bool,
     /// Between two looks while waiting for a window or for it to settle.
     pub poll: Duration,
     pub open_timeout: Duration,
@@ -201,6 +203,7 @@ impl<P: Platform + ?Sized> Driver<P> {
             menus: vec![],
             applied: None,
             stop: Arc::new(AtomicBool::new(false)),
+            read_only: false,
             poll: Duration::from_millis(200),
             open_timeout: Duration::from_secs(10),
             settle_timeout: Duration::from_secs(3),
@@ -221,7 +224,15 @@ impl<P: Platform + ?Sized> Driver<P> {
             ));
         }
         let r = match req["op"].as_str().unwrap_or("") {
-            "open" => self.open(req["app"].as_str().unwrap_or(""), req["page"].as_str(), &req["path"]),
+            "open" => {
+                // Read-only: only for the router's own pages, and it stays on until another open.
+                self.read_only = req["read_only"] == true;
+                if self.read_only && !req["page"].as_str().is_some_and(|p| p.starts_with("router:")) {
+                    Err(Fail::new("not_allowed", "Read-only pages are the home router's own (router:<its address>)."))
+                } else {
+                    self.open(req["app"].as_str().unwrap_or(""), req["page"].as_str(), &req["path"])
+                }
+            }
             "read" => self.read(req["full"] == true),
             "popups" => self.popups(req["app"].as_str().unwrap_or("")),
             "login" => self.login(req["secret"].as_str().unwrap_or("")),
@@ -456,6 +467,14 @@ impl<P: Platform + ?Sized> Driver<P> {
                 _ => by_role,
             }
         });
+        // The router log reader (issue #45): it goes from page to page and reads, nothing else.
+        if self.read_only {
+            let label = outline::parse(&shown.line).map(|l| l.label).unwrap_or_default();
+            let nav = matches!(shown.role, Role::Link | Role::MenuItem | Role::Tab | Role::TreeItem) || (shown.role == Role::Button && allow::refresh(&label));
+            if !matches!(act, Act::Invoke | Act::Select) || !nav || allow::read_only_denied(&label) {
+                return Err(Fail::new("read_only", format!("Autoheal only reads the router's pages here: it never presses \"{label}\".")));
+            }
+        }
         let action = act.name();
         let other = self.other();
         // The button that opened the sheet still open (macOS keeps the window under a sheet in its tree: Wi-Fi's
@@ -962,7 +981,8 @@ impl<P: Platform + ?Sized> Driver<P> {
         let l = outline::parse(&shown.line);
         let (word, label) = l.as_ref().map_or(("", String::new()), |l| (l.word.as_str(), l.label.clone()));
         let label = if label == "[account]" { String::new() } else { label };
-        if self.router() && matches!(act, Act::Invoke | Act::Select | Act::Toggle) && allow::router_denied(&label) {
+        // The log reader's links ("Ereignisprotokoll" has "isp" in it) were checked by `read_only_denied` already.
+        if self.router() && !self.read_only && matches!(act, Act::Invoke | Act::Select | Act::Toggle) && allow::router_denied(&label) {
             return Err(Fail::new("denied", format!("Autoheal never presses \"{label}\" on a router page: only restarting the router and its Wi-Fi channel and password are Autoheal's. Give the user steps if it is needed.")));
         }
         if matches!(act, Act::Invoke | Act::Select | Act::Toggle) && allow::denied_control(&label) {
@@ -985,6 +1005,8 @@ impl<P: Platform + ?Sized> Driver<P> {
         let popup = combo.is_some() || ups.iter().rev().skip(1).any(|n| POPUP.is_match(&n.hint));
         let kind = match (shown.role, act) {
             (_, Act::Expand | Act::Collapse | Act::Focus | Act::Scroll) => None,
+            // The log reader's menu items and refresh only move between the router's pages (`read_only_denied`).
+            _ if self.read_only => None,
             (Role::Toggle, _) => Some("toggle"),
             (Role::Radio, _) | (Role::MenuItem, _) => Some("choose"),
             (Role::ListItem, Act::Select | Act::Invoke) if popup => Some("choose"),
@@ -1957,6 +1979,73 @@ mod tests {
         let mut w = web();
         w.handle(&json!({"op": "open", "app": "safari", "page": "site:discord.com/app"}));
         assert_eq!(w.handle(&json!({"op": "login", "secret": "x"}))["error"], "not_allowed");
+    }
+
+    /// Issue #45: the router log reader's session only goes from page to page (links, menu items, tabs) and presses
+    /// Refresh; every other press, a link that clears the log or restarts, and typing are refused.
+    struct LogPages {
+        acted: Vec<String>,
+    }
+
+    impl Platform for LogPages {
+        fn launch(&mut self, _: &Target) -> Result<(), Fail> {
+            Ok(())
+        }
+        fn snapshot(&mut self, _: App) -> Result<Node, Fail> {
+            let n = |k: &str, role: Role, name: &str, acts: Vec<Act>| Node { key: k.into(), role, name: name.into(), acts, ..Node::default() };
+            let kids = vec![
+                n("menu", Role::MenuItem, "Status & Hilfe", vec![Act::Invoke]),
+                n("log", Role::Link, "Ereignisprotokoll", vec![Act::Invoke]),
+                n("tab", Role::Tab, "DOCSIS-Status", vec![Act::Select]),
+                n("clear", Role::Link, "Protokoll löschen", vec![Act::Invoke]),
+                n("reboot", Role::Link, "Neustart", vec![Act::Invoke]),
+                n("refresh", Role::Button, "Aktualisieren", vec![Act::Invoke]),
+                n("save", Role::Button, "Speichern", vec![Act::Invoke]),
+                n("sw", Role::Toggle, "WLAN", vec![Act::Toggle]),
+                n("q", Role::TextField, "Ping-Adresse", vec![Act::SetValue]),
+            ];
+            Ok(Node { key: "w".into(), role: Role::Window, name: "Vodafone Station".into(), url: Some("http://192.168.0.1/".into()), children: kids, ..Node::default() })
+        }
+        fn act(&mut self, key: &str, _: Act, _: Option<&str>) -> Result<(), Fail> {
+            self.acted.push(key.into());
+            Ok(())
+        }
+        fn pointer(&self) -> Option<(f64, f64)> {
+            None
+        }
+        fn esc_down(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn the_router_log_reader_can_only_move_between_pages_and_read() {
+        let mut d = Driver::new(Box::new(LogPages { acted: vec![] }), "windows");
+        (d.poll, d.settle_timeout, d.open_timeout) = (Duration::ZERO, Duration::ZERO, Duration::from_millis(20));
+        assert_eq!(d.handle(&json!({"op": "open", "app": "edge", "page": "site:discord.com", "read_only": true}))["error"], "not_allowed", "read-only is for router pages");
+        let o = d.handle(&json!({"op": "open", "app": "edge", "page": "router:192.168.0.1", "read_only": true}));
+        assert_eq!(o["ok"], true, "{o}");
+        let o = d.handle(&json!({"op": "read", "full": true}))["outline"].as_str().unwrap().to_string();
+        let r_of = |label: &str| o.lines().find(|l| l.contains(label)).and_then(|l| l.trim().strip_prefix('[')).and_then(|l| l.split(']').next()).unwrap_or_else(|| panic!("{label} in {o}")).to_string();
+        for (label, action) in [("Status & Hilfe", "invoke"), ("Ereignisprotokoll", "invoke"), ("DOCSIS-Status", "select"), ("Aktualisieren", "invoke")] {
+            let r = d.handle(&json!({"op": "act", "ref": r_of(label), "action": action}));
+            assert_eq!(r["ok"], true, "{label}: {r}");
+        }
+        for (label, action) in [("Protokoll löschen", "invoke"), ("Neustart", "invoke"), ("Speichern", "invoke"), ("WLAN", "toggle"), ("Ping-Adresse", "set_value"), ("Ereignisprotokoll", "set_value")] {
+            let r = d.handle(&json!({"op": "act", "ref": r_of(label), "action": action, "value": "x", "confirmed": true}));
+            assert_eq!(r["error"], "read_only", "{label} {action}: {r}");
+        }
+        assert!(!d.p.acted.iter().any(|k| ["clear", "reboot", "save", "sw", "q"].contains(&k.as_str())), "{:?}", d.p.acted);
+        // A normal open ends the read-only session.
+        assert_eq!(d.handle(&json!({"op": "open", "app": "edge", "page": "router:192.168.0.1"}))["ok"], true);
+    }
+
+    #[test]
+    fn read_only_words() {
+        assert!(allow::read_only_denied("Protokoll löschen") && allow::read_only_denied("Clear log") && allow::read_only_denied("Cancella registro") && allow::read_only_denied("Очистить журнал"));
+        assert!(allow::read_only_denied("Neustart") && allow::read_only_denied("Riavvia") && allow::read_only_denied("Factory reset"));
+        assert!(!allow::read_only_denied("Ereignisprotokoll") && !allow::read_only_denied("DOCSIS-Status") && !allow::read_only_denied("Gestione & Diagnosi") && !allow::read_only_denied("Registro eventi"));
+        assert!(!allow::read_only_denied("Aktualisieren") && allow::refresh("Refresh"));
     }
 
     fn web() -> Driver<Web> {

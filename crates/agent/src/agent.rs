@@ -235,13 +235,13 @@ pub struct Outcome {
     pub applied: Vec<Value>,
 }
 
-pub const CATEGORIES: &[&str] = &["internet", "audio", "printer", "slow", "pointer", "bluetooth", "camera", "display", "keyboard", "driver", "battery"];
+pub const CATEGORIES: &[&str] = &["internet", "audio", "printer", "slow", "pointer", "bluetooth", "camera", "display", "keyboard", "driver", "battery", "phone"];
 
 /// What each category's checks cover, as words a user names it by. A rules result only answers the user when the text
 /// names nothing, or names something the category that ran covers (`uncovered`).
 // shortcut: English words plus a few Italian ones, misses paraphrases; upgrade to a classifier if evals show gaps.
 const COVERS: &[(&str, &str)] = &[
-    ("internet", r"internet|wi-?fi|wireless|network|online|offline|web ?sites?|web ?pages?|browser|router|\bdns\b|e-?mail|download|connect|\bsites?\b|\brete\b"),
+    ("internet", r"internet|wi-?fi|wireless|network|online|offline|web ?sites?|web ?pages?|browser|router|\bdns\b|e-?mail|download|connect|\bsites?\b|\brete\b|hotspot|tether"),
     ("audio", r"sound|audio|speaker|\bmic(rophone)?s?\b|hear|volume|headset|headphone|earbud|\bmute|\becho|suono"),
     ("printer", r"print|stampa"),
     ("slow", r"slow|freez|hang|\blag|sluggish|takes? (ages|forever)|disk|storage|memory|\bram\b|\blent[oa]\b|\bcpu\b|processor|startup apps|speed (it |my \w+ )?up|is my (pc|computer|laptop) (ok|okay|fine|healthy)|check (up )?(my|the) (pc|computer|laptop)|old (pc|computer|laptop)"),
@@ -252,6 +252,7 @@ const COVERS: &[(&str, &str)] = &[
     ("keyboard", r"keyboard|\bkeys?\b|\btyp(e|es|ing)\b|\bshift\b|caps ?lock|narrator|magnif|\baloud\b|talks|high.contrast|zoomed in|tastiera"),
     ("driver", r"driver|device manager|(since|after) (the|an|a) update"),
     ("battery", r"batter(y|ies|ia|ie)|charg|\bcarica|plugged in|power (cord|cable|adapter|brick)|dies (quickly|fast|after)|runs out"),
+    ("phone", r"\bphones?\b|smart ?phone|android|iphone|telefon|cellulare|telefonino"),
 ];
 
 /// Categories whose subject the user's own words name, in COVERS order.
@@ -267,7 +268,12 @@ pub fn subjects(text: &str) -> Vec<&'static str> {
             })
             .collect()
     });
-    RES.iter().filter(|(_, r)| r.is_match(text)).map(|(c, _)| *c).collect()
+    let mut named: Vec<&str> = RES.iter().filter(|(_, r)| r.is_match(text)).map(|(c, _)| *c).collect();
+    // A phone's hotspot or WiFi is this computer's connection; the phone checks read the phone itself.
+    if named.contains(&"internet") {
+        named.retain(|c| *c != "phone");
+    }
+    named
 }
 
 /// Why a rules result of `category` does not answer `text`, and the category that does: the text names a subject
@@ -551,9 +557,9 @@ fn ask_again(n: &Value) -> Option<Value> {
 }
 
 /// Typed tools that only read.
-const READ_ONLY: &[&str] = &["run_probes", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted", "wifi_speed"];
+const READ_ONLY: &[&str] = &["run_probes", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted", "wifi_speed", "watch_result"];
 /// Typed tools that change something only after the user said yes to their own question (the run ends with it).
-const ASKS_FIRST: &[&str] = &["ui", "choose_default_printer", "printer_default_mode", "propose_action", "reinstall_package", "repair_package_system", "restart_service", "repair_app", "system_file_repair", "close_app", "app_media_access", "start_updates"];
+const ASKS_FIRST: &[&str] = &["ui", "choose_default_printer", "printer_default_mode", "propose_action", "reinstall_package", "repair_package_system", "restart_service", "repair_app", "system_file_repair", "close_app", "app_media_access", "start_updates", "watch_connection"];
 
 /// Why a registered repair was refused in an order or a wish that names something else (`off_request`).
 const NOT_NAMED: &str = "Not run: this tool does not do what the user asked for. Never repair anything they didn't ask for. Do what they asked with a tool that fits, or finish with the plain steps (steps_reason no_tool).";
@@ -574,7 +580,8 @@ printer, slow (the whole computer is slow, freezes, games lag or stutter, disk f
 camera (camera, webcam, \"they can't see me\" in a call, black video), display (screen, monitor, display: rotated or sideways picture, too dark, second monitor shows nothing), \
 keyboard (keyboard types wrong letters or symbols, keys stuck or need pressing twice, Shift stays pressed, the computer talks or reads the screen aloud, everything zoomed in, strange high-contrast colors), \
 driver (a device stopped working or acts up after an update, \"driver\" problems with any device), \
-battery (battery, charging, battery percentage, laptop dies quickly, plugged in not charging).
+battery (battery, charging, battery percentage, laptop dies quickly, plugged in not charging), \
+phone (a phone plugged into this computer with a USB cable: its battery, storage, mobile data, apps that crash or drain it; a phone's battery is phone).
 1. Call run_rules with the category of the thing the user names (a battery complaint is battery, never slow). Deterministic checks run first and may already fix the problem.
 2. Read the result. If its status is fixed, not_your_fault, needs_user or needs_reboot, call finish with that status, unless the user also described a symptom that what the checks found cannot explain: then escalate. \
 If the checks that ran are about something other than what the user describes (speed checks for a battery complaint), they do not answer the user: escalate. The internet checks only cover the whole computer's connection, so when the user names one app, program or website that fails (curl, Zoom, Teams, a site) and the checks fixed something system-wide, escalate: that fix does not show the named one works.
@@ -1377,7 +1384,7 @@ static CUES: std::sync::LazyLock<Vec<(&str, regex::Regex)>> = std::sync::LazyLoc
     [
         ("en", r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|anymore|again|people|stopped|nobody|anyone|anybody|can|could|use|using|see|hear|you|why|when|this|that|was|are|have|has|does|turn|off|switch|show|hide|please|enable|disable|move|change|make"),
         ("it", r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|devo|vorrei|ho|anche|pi[uù]|nessun[oa]?|niente|questa|questo|potrei|posso|cosa|ma|da|sento|vedo|stampante|ciao|grazie|salve|buongiorno|buonasera|attiva|disattiva|mostra|nascondi|sposta|togli|metti|accendi|spegni"),
-        ("de", r"nicht|ich|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|drucker|hallo|danke|moin|servus|aus|schalte|schalten|zeige|zeigen|aktiviere|deaktiviere"),
+        ("de", r"nicht|ich|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|haben|sie|mehr|wird|sich|zu|den|dem|drucker|hallo|danke|moin|servus|aus|schalte|schalten|zeige|zeigen|aktiviere|deaktiviere"),
     ]
     .into_iter()
     .map(|(l, p)| (l, regex::Regex::new(&format!(r"(?i)\b({p})\b")).expect("CUES are valid")))
@@ -1387,7 +1394,10 @@ static CUES: std::sync::LazyLock<Vec<(&str, regex::Regex)>> = std::sync::LazyLoc
 /// The language of the user's words from cue words, for when the intake model named none (or did not run): None
 /// when no language clearly leads.
 pub fn guess_language(text: &str) -> Option<&'static str> {
-    if text.chars().filter(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'ё' | 'Ё')).count() >= 3 {
+    // Cyrillic at least as often as Latin letters is Russian, even one letter ("ш"); a Russian name inside an English
+    // sentence is not.
+    let cyr = text.chars().filter(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'ё' | 'Ё')).count();
+    if cyr >= 1 && cyr >= text.chars().filter(char::is_ascii_alphabetic).count() {
         return Some("ru");
     }
     let mut counts: Vec<(usize, &'static str)> = CUES.iter().map(|(l, r)| (r.find_iter(text).count(), *l)).collect();
@@ -1729,12 +1739,17 @@ fn reply(msgs: &mut Vec<Value>, id: &str, content: &Value) {
 
 /// Report fields the models need from a rules run (findings that failed, what was done).
 pub fn rules_brief(r: &Value) -> Value {
-    json!({
+    let mut b = json!({
         "category": r["category"], "status": r["status"], "root_cause": r["root_cause"], "summary": r["summary"],
         "failed_findings": r["findings"].as_array().map(|f| f.iter().filter(|x| x["ok"] == false).cloned().collect::<Vec<_>>()),
         "ok_checks": r["findings"].as_array().map(|f| f.iter().filter(|x| x["ok"] == true).map(|x| x["id"].clone()).collect::<Vec<_>>()),
         "actions": r["actions"], "needs_user": r["needs_user"],
-    })
+    });
+    // A phone's facts (phone_android): the model answers about its apps and numbers from them.
+    if !r["phone"].is_null() {
+        b["phone"] = r["phone"].clone();
+    }
+    b
 }
 
 /// What a rules (or earlier agent) run already checked and changed, spelled out for the fix model so it builds on it.
@@ -1909,6 +1924,10 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
     let fixed = |c: &&Convo| c.turns.last().is_some_and(|t| t.status == "fixed") && c.applied().next().is_some();
     let went = earlier.filter(left).and_then(|_| convo::reply(text)).filter(|r| *r != convo::Reply::Fails)
         .or_else(|| earlier.filter(fixed).and_then(|_| convo::reply(text)).filter(|r| *r == convo::Reply::Works));
+    // After a yes to the connection watch: what it saw, for any message about the connection (issue #45).
+    let watched = (rules.is_none() && crate::intermittent::started(earlier) && !order(text) && subjects(text).iter().all(|s| *s == "internet") && has_tool(m, "watch_result"))
+        .then(|| m.call("watch_result", &json!({})))
+        .filter(|w| w["running"] == true || w["summary"].is_string());
     let r = match rules {
         Some(r) => {
             out.rules = r;
@@ -2002,6 +2021,47 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 } else {
                     intake(&mut run, m, &opening, &user, text, &mut out)
                 }
+            }
+            // What the connection watch saw, by rule: still watching, or its timeline and what to tell the provider.
+            Some(c) if let Some(w) = watched.as_ref() => {
+                crate::intermittent::answer(w, &mut out);
+                // The router or its line dropped: its own log can show why (issue #45), with the user's yes.
+                let router = out.root_cause.as_deref().is_some_and(|r| matches!(r, "watch.line_restarts" | "watch.line" | "watch.router_restarts" | "watch.router_hangs"));
+                let offered = c.turns.iter().any(|t| t.offer.as_ref().is_some_and(|o| o["offer"]["tool"] == crate::routerlog::TOOL));
+                if router && !offered && cfg.ui_offers() && m.ui_on() && m.os() != Os::Linux && m.gateway().is_some() {
+                    out.status = "needs_user".into();
+                    out.needs_user = Some(json!({"kind": ACTION_OFFER, "prompt": crate::routerlog::OFFER, "offer": {"tool": crate::routerlog::TOOL, "args": {}}}));
+                }
+                run.trace.push(json!({"intent": "watch result", "running": w["running"], "root_cause": w["root_cause"]}));
+                Ok(())
+            }
+            // Logged in to the router for its log (the app typed the password): the log read now, by rule.
+            Some(c) if m.ui_on() && c.turns.last().is_some_and(|t| t.status == "needs_user" && t.summary.starts_with(&crate::routerlog::LOGIN_Q[..20])) => {
+                let times = crate::routerlog::watch_times(m);
+                crate::routerlog::read(m, &mut out, &times);
+                run.trace.push(json!({"intent": "router log", "after": "login", "root_cause": out.root_cause}));
+                Ok(())
+            }
+            // "It comes and goes": the internet rules first; what they can't pin down right now, the watch can (issue #45).
+            None if !cfg.intake_only && cfg.ui_granted.is_none() && has_tool(m, crate::WATCH) && category.is_none_or(|c| c == "internet") && !order(text)
+                && !crate::intermittent::asks_to_act(text) && crate::intermittent::comes_and_goes(text) && (category == Some("internet") || subjects(text).contains(&"internet")) =>
+            {
+                let r = m.run_rules("internet", run.may_change());
+                run.trace.push(json!({"tool": "run_rules", "category": "internet", "status": r["status"], "root_cause": r["root_cause"], "for": "comes and goes"}));
+                out.category = "internet".into();
+                out.rules = r.clone();
+                if crate::intermittent::rules_decide(&r) {
+                    out.status = r["status"].as_str().unwrap_or("failed").into();
+                    out.summary = r["summary"].as_str().unwrap_or("").into();
+                    out.root_cause = r["root_cause"].as_str().map(String::from);
+                    out.steps_for_user = serde_json::from_value(r["steps_for_user"].clone()).unwrap_or_default();
+                    out.os_limit = r["os_limit"] == true;
+                    out.needs_user = Some(r["needs_user"].clone()).filter(|v| !v.is_null());
+                } else {
+                    crate::intermittent::offer(&mut out, r["status"] == "healthy");
+                    run.trace.push(json!({"intent": "comes and goes", "offer": crate::WATCH}));
+                }
+                Ok(())
             }
             // "Which?" about the offer still waiting: answered from it and asked again, no model, nothing re-checked.
             _ if about.is_some() => {
@@ -2176,6 +2236,8 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
     keep_offer(pending.as_ref(), &mut out, &mut run.trace);
     bluetooth_rule(m, cfg, &mut out, &said.join("\n"), text, earlier, &mut run.trace);
     web_look(m, cfg, &mut out, &said.join("\n"), earlier, &mut run.trace);
+    watch_guard(m, cfg, &mut out, &said.join("\n"), earlier, &mut run.trace);
+    crate::intermittent::reword(&mut out, earlier);
     if !out.escalated {
         sweep_updates(m, &mut out, &mut run.trace);
     }
@@ -2283,6 +2345,30 @@ fn bluetooth_rule(m: &mut dyn Machine, cfg: &Config, out: &mut Outcome, said: &s
         }
         trace.push(json!({"guard": true, "offer": "bluetooth on through System Settings, by rule", "again": again}));
     }
+}
+
+/// Issue #45: an internet answer that ends at the provider without evidence, or words saying it comes and goes that
+/// reached the model anyway: the offer to watch the connection instead (once per conversation), the model's
+/// explanation kept in the details.
+fn watch_guard(m: &mut dyn Machine, cfg: &Config, out: &mut Outcome, said: &str, earlier: Option<&Convo>, trace: &mut Vec<Value>) {
+    if cfg.intake_only || cfg.ui_granted.is_some() || out.needs_user.is_some() || out.status == "fixed" || out.category != "internet" || !has_tool(m, crate::WATCH) || crate::intermittent::asked(earlier) {
+        return;
+    }
+    // "Please restart my router": the answer to that request stands.
+    if crate::intermittent::asks_to_act(said) {
+        return;
+    }
+    let words = crate::intermittent::comes_and_goes(said);
+    // "Still not working" after internet checks that all passed: what they can't see now, a watch can.
+    let passed = !out.rules["findings"].as_array().is_some_and(|f| f.iter().any(|x| x["ok"] == false));
+    let still = cfg.still_broken && (out.rules["category"] == "internet" || out.category == "internet") && out.rules["status"] != "fixed" && passed;
+    if out.rules["root_cause"].as_str().is_some_and(|c| c.starts_with("watch.")) || !(words || still || crate::intermittent::unproven_provider(out)) {
+        return;
+    }
+    let now_ok = out.rules["status"] == "healthy";
+    out.details = format!("{} {}", out.summary, out.details).trim().to_string();
+    crate::intermittent::offer(out, now_ok);
+    trace.push(json!({"guard": true, "offer": crate::WATCH, "comes_and_goes": words}));
 }
 
 /// A web app named without what is wrong with it ("I have a problem with Google Meet", owner's Mac 2026-12-11, ui A/B
@@ -2604,6 +2690,10 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     // Low Data Mode already on: the answer names what uses the data, nothing to operate (no takeover of its steps).
     let low_data_on = run.trace.iter().any(|t| t["already_on"] == true);
     let mut tools = fix_tools(m, cfg.tier(m.os()), cfg.ui_model() && run.ui.granted != Some(false) && !low_data_on);
+    // "Please restart my router": the watch isn't on offer until that is done (gate router-restart-login-macos@en).
+    if crate::intermittent::asks_to_act(user) {
+        tools.retain(|t| t["function"]["name"] != crate::WATCH);
+    }
     // The deeper look (a browser after the user's yes, or "still not working" with ui on): the typed site permission
     // tool already had its turn (gate chrome-meet-camera-windows@it: Haiku went back to it and gave steps); what the
     // page shows is changed with ui, asked first.
@@ -2883,6 +2973,8 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 },
                 // The model offers a registered tool as a yes/no question: the tool's own (it only asks without the
                 // user's yes), or Autoheal's one-line question for a tool that doesn't ask; never run here.
+                // "Please restart my router": that first; the watch is no offer instead of it.
+                "propose_action" if args["tool"] == crate::WATCH && crate::intermittent::asks_to_act(user) => json!({"error": "The user asked Autoheal to do something now: do that first. Offer to watch the connection only if it keeps dropping afterwards."}),
                 "propose_action" => {
                     let key = args["tool"].as_str().unwrap_or("");
                     let cap = caps::CAPS.iter().find(|c| c.tool == key && c.os.contains(&m.os()) && can.iter().any(|n| n == c.call().0));
@@ -2994,6 +3086,8 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                         rules_brief(&m.run_rules(&cat, run.may_change()))
                     }
                 }
+                // "Please restart my router": what they asked first; the watch only when it keeps dropping after that.
+                n if n == crate::WATCH && crate::intermittent::asks_to_act(user) => json!({"error": "The user asked Autoheal to do something now: do that first. Offer to watch the connection only if it keeps dropping afterwards."}),
                 // A wish, not a fault: nothing changes before the user says so (tools that ask first do).
                 _ if !run.may_change() && !READ_ONLY.contains(&name.as_str()) && !ASKS_FIRST.contains(&name.as_str()) => json!({"status": "refused", "reason": NOT_ASKED}),
                 _ => {
@@ -3391,6 +3485,13 @@ pub fn answer_action(m: &mut dyn Machine, offer: Option<&Value>, category: &str)
     let key = o["tool"].as_str().unwrap_or("");
     if key == "run_shell" {
         answer_script(m, o, &mut out);
+        return out;
+    }
+    // The router's own log, read-only through the GUI's driver (issue #45): its answer, or its login question.
+    if key == crate::routerlog::TOOL {
+        let times = crate::routerlog::watch_times(m);
+        crate::routerlog::read(m, &mut out, &times);
+        out.applied.push(json!({"tool": key, "args": {}}));
         return out;
     }
     let Some(cap) = caps::CAPS.iter().find(|c| c.tool == key && c.os.contains(&m.os()) && c.offer != caps::Offer::Direct) else {
@@ -3814,6 +3915,18 @@ mod tests {
     /// Issue #23: "macos erlaubt discord die Kamera nicht" with Discord not installed: said so and asked about the
     /// browser; any reply but a no goes to the browser's own permissions: Safari gets its exact steps, Chrome the
     /// site's Allow, a browser macOS denies its permission fix; never an offer for the missing app.
+    #[test]
+    fn one_cyrillic_letter_is_russian() {
+        // Every Russian letter alone, lower and upper case (the owner sent "ш" and got English).
+        for c in ('а'..='я').chain('А'..='Я').chain(['ё', 'Ё']) {
+            assert_eq!(guess_language(&c.to_string()), Some("ru"), "{c}");
+        }
+        assert_eq!(guess_language("не работает"), Some("ru"));
+        assert_eq!(guess_language("wifi не работает"), Some("ru"), "a Latin brand name in Russian text");
+        assert_ne!(guess_language("my wifi called Дом does not connect"), Some("ru"), "a Russian name in English text");
+        assert_ne!(guess_language("x"), Some("ru"));
+    }
+
     #[test]
     fn a_missing_app_goes_to_the_browser() {
         let perms = |found: Value, blocked: Value, macos: Value, open: Value| json!({"camera": {"browsers_found": found, "blocked": blocked, "policy_blocks": [], "open": open, "macos_permission_of_call_apps": macos}});
@@ -4644,6 +4757,11 @@ mod tests {
         assert_eq!(subjects("Der Akku lädt nicht"), ["battery"]);
         assert_eq!(subjects("ноутбук не заряжается"), ["battery"]);
         assert!(subjects("non mi sentono in chiamata").contains(&"audio"));
+        assert_eq!(subjects("my phone battery dies fast"), ["battery", "phone"]);
+        assert_eq!(uncovered("my phone battery dies fast", "phone"), None);
+        assert_eq!(subjects("Mein Handy ist voll"), ["phone"]);
+        assert_eq!(subjects("мой телефон не работает"), ["phone"]);
+        assert!(subjects("my headphones have no sound").iter().all(|s| *s != "phone"));
     }
 
     #[test]

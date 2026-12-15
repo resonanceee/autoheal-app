@@ -92,6 +92,31 @@ pub fn radio(name: &str) -> Option<Wifi> {
     }
 }
 
+/// The default Wi-Fi interface's name and link for the watch (`watch::Link`): associated, RSSI, noise, transmit rate
+/// and channel need no Location; the BSSID comes back nil without it. None: no Wi-Fi interface.
+pub fn link() -> Option<(String, crate::watch::Link)> {
+    let i = iface(None)?;
+    unsafe {
+        let name = i.interfaceName()?.to_string();
+        if i.interfaceMode() != CWInterfaceMode::Station {
+            return Some((name, crate::watch::Link::default()));
+        }
+        let text = |s: Option<Retained<NSString>>| s.map(|s| s.to_string());
+        // CoreWLAN answers 0 now and then between readings: no reading, not a perfect signal.
+        let rssi = Some(i.rssiValue() as i32).filter(|r| *r != 0);
+        let link = crate::watch::Link {
+            associated: true,
+            signal: rssi.map(|r| pct(r as i64)),
+            rssi,
+            noise: Some(i.noiseMeasurement() as i32).filter(|n| *n != 0),
+            tx_mbps: Some(i.transmitRate()),
+            channel: i.wlanChannel().map(|c| c.channelNumber() as u32),
+            bssid: text(i.bssid()).as_deref().and_then(mac_bytes),
+        };
+        Some((name, link))
+    }
+}
+
 /// Also the undo of `radio_on` (Undo::Radio). Needs root.
 pub fn set_power(name: &str, on: bool) -> Result<(), String> {
     let i = iface(Some(name)).ok_or("Wi-Fi interface not found")?;

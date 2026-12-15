@@ -1,0 +1,25 @@
+# German texts of rules/android/storage.toml. Machine-translated: needs native review.
+
+healthy = "Es ist genug Speicher frei"
+healthy_tips = [
+  "Um trotzdem Platz zu schaffen, löschen Sie Videos und Apps, die Sie nicht mehr brauchen, oder verschieben Sie Fotos in eine Cloud-Sicherung.",
+]
+
+[rule."storage.low"]
+title = "Das Telefon ist fast voll"
+problem = "Das Telefon ist fast voll: {free} frei von {total}."
+ask = "Das Telefon ist fast voll. Soll ich die Speichereinstellungen öffnen, damit Sie Platz schaffen können?"
+steps = ["Tippen Sie auf \"Speicherplatz freigeben\" und folgen Sie den Vorschlägen, oder löschen Sie Videos und Apps, die Sie nicht mehr brauchen."]
+
+[rule."storage.free"]
+problem = "{free} frei von {total}."
+
+[rule."storage.app"]
+problem = "{app}: {size}."
+
+[rule."storage.opened"]
+problem = "Autoheal hat die Speichereinstellungen geöffnet."
+steps = ["Tippen Sie auf \"Speicherplatz freigeben\" und folgen Sie den Vorschlägen, oder löschen Sie Videos und Apps, die Sie nicht mehr brauchen."]
+
+[rule."storage.kept"]
+problem = "Autoheal hat den Speicher so gelassen."

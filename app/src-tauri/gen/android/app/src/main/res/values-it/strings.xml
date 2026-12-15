@@ -1,0 +1,4 @@
+<resources>
+    <string name="a11y_label">"Autoheal: fallo per me"</string>
+    <string name="a11y_description">"Permette ad Autoheal di cambiare un\'impostazione per te, per esempio accendere il Wi-Fi, ma solo dopo che hai toccato Sì in Autoheal. Mentre lo fa, legge la schermata delle Impostazioni per trovare l\'interruttore giusto. Non legge né invia mai quello che scrivi e non fa nulla da solo."</string>
+</resources>

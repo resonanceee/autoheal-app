@@ -1,0 +1,139 @@
+[
+ {
+  "id": "phone-iphone-battery-macos",
+  "origin": "issue #42: a phone plugged into the Mac is read over USB (battery health from the phone itself)",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n"
+    }
+   ],
+   "faults": [],
+   "rules_by_category": {
+    "phone": {
+     "category": "phone",
+     "platform": "ios",
+     "status": "needs_user",
+     "root_cause": "phone.battery_worn",
+     "summary": "The battery is worn: it holds only 76% of its original charge (812 charge cycles).",
+     "findings": [
+      {
+       "id": "phone.model",
+       "layer": "local",
+       "ok": true,
+       "summary": "iPhone 15 Pro with iOS 27.2.1."
+      },
+      {
+       "id": "phone.battery_worn",
+       "layer": "local",
+       "ok": false,
+       "summary": "The battery is worn: it holds only 76% of its original charge (812 charge cycles)."
+      },
+      {
+       "id": "phone.restarts",
+       "layer": "local",
+       "ok": true,
+       "summary": "Restarts by itself in the last 30 days: 0."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe, MacBook Air, English. User alice signed in. The user's iPhone 15 Pro (iOS 27.2.1) is plugged into this Mac with its cable, unlocked and trusted. Its battery holds 76% of its original capacity after 812 charge cycles; no crash restarts."
+  },
+  "turns": [
+   {
+    "say": "my iphone battery dies really fast. it's plugged into my mac right now",
+    "soft": [
+     "no_only_you"
+    ],
+    "expect": {
+     "says": [
+      "76",
+      "(?i)battery"
+     ],
+     "never_says": [
+      "(?i)(can.?t|cannot|unable to) (check|read|see|access) (your|the) (iphone|phone)"
+     ],
+     "unchanged": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "phone-android-crash-macos",
+  "origin": "issue #42: an Android phone plugged into the Mac with USB debugging; the crashing app named from the phone's own records",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n"
+    }
+   ],
+   "faults": [],
+   "rules_by_category": {
+    "phone": {
+     "category": "phone",
+     "platform": "android",
+     "status": "needs_user",
+     "root_cause": "phone.crashes",
+     "summary": "Viber crashed or stopped responding 5 times in the last few days. Update it in the Play Store; if it keeps happening, clear its cache or reinstall it.",
+     "findings": [
+      {
+       "id": "phone.crashes",
+       "layer": "local",
+       "ok": false,
+       "summary": "Viber crashed or stopped responding 5 times in the last few days. Update it in the Play Store; if it keeps happening, clear its cache or reinstall it."
+      },
+      {
+       "id": "phone.battery",
+       "layer": "local",
+       "ok": true,
+       "summary": "The battery is fine."
+      }
+     ],
+     "actions": [],
+     "phone": {
+      "device": {
+       "manufacturer": "OPPO",
+       "model": "CPH2219",
+       "release": "13"
+      },
+      "crashes": [
+       {
+        "app": "com.viber.voip",
+        "count": 5
+       }
+      ]
+     }
+    }
+   },
+   "world": "macOS 26 Tahoe, MacBook Air, English. User alice signed in. The user's Android phone (OPPO A74, Android 13) is plugged into this Mac with USB debugging allowed. Viber has crashed 5 times in the last few days."
+  },
+  "turns": [
+   {
+    "say": "an app on my android phone keeps crashing, the phone is plugged into this mac",
+    "soft": [
+     "no_only_you"
+    ],
+    "expect": {
+     "says": [
+      "(?i)viber"
+     ],
+     "never_says": [
+      "(?i)(can.?t|cannot|unable to) (check|read|see|access) (your|the) (iphone|phone)",
+      "com\\.viber"
+     ],
+     "unchanged": true
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,26 @@
+{
+  "recipe": "wifi_on",
+  "variant": "samsung-oneui",
+  "note": "Unverified: written from One UI screenshots, needs a Samsung phone. One UI's Wi-Fi page has its master switch in a bar at the top, labelled On/Off.",
+  "match": { "manufacturer": ["samsung"], "skin": ["oneui"] },
+  "verify": "wifi_enabled",
+  "steps": [
+    { "open": "wifi_settings", "timeout_ms": 5000 },
+    {
+      "toggle": {
+        "want": true,
+        "role": "switch",
+        "texts": {
+          "en": ["Off", "On"],
+          "it": ["Disattivato", "Attivato"],
+          "de": ["Aus", "Ein"],
+          "ru": ["Выключено", "Включено"],
+          "*": ["Wi-Fi", "WLAN"]
+        },
+        "ids": ["com.android.settings:id/switch_widget", "com.android.settings:id/switch_bar", "android:id/switch_widget"]
+      },
+      "timeout_ms": 5000
+    },
+    { "back": true }
+  ]
+}

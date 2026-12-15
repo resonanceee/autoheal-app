@@ -1,0 +1,146 @@
+# German texts of rules/android/internet.toml. Machine-translated: needs native review.
+
+healthy = "Ihr Internet funktioniert"
+healthy_tips = [
+  "Wenn nur eine App oder Website nicht geht, schließen Sie die App und öffnen Sie sie erneut. Die Website hat vielleicht eine Störung.",
+  "Gehen Sie im WLAN näher an den Router.",
+  "Wenn das Internet immer noch nicht geht, starten Sie das Telefon neu: Halten Sie die Ein-/Aus-Taste gedrückt und tippen Sie auf Neu starten.",
+]
+
+[rule."net.airplane"]
+title = "Der Flugmodus ist an"
+problem = "Der Flugmodus ist an, daher hat das Telefon weder WLAN noch mobile Daten."
+steps = ["Schalten Sie den Flugmodus im Internet-Fenster aus, oder wischen Sie vom oberen Bildschirmrand nach unten und tippen Sie auf Flugmodus."]
+
+[rule."wlan.radio_off_helper"]
+title = "Das WLAN ist aus"
+ask = "WLAN einschalten? Autoheal braucht einmal \"Für mich erledigen\"."
+problem = "Das WLAN ist ausgeschaltet, und mobile Daten gibt es auch nicht."
+steps = ["Schalten Sie \"Autoheal: für mich erledigen\" ein und kommen Sie zurück.", "Oder vom oberen Rand nach unten wischen und auf {ui:wifi} WLAN tippen."]
+
+[rule."wlan.radio_off_go"]
+title = "Das WLAN ist aus"
+wait = "Warte, bis sich das WLAN verbindet…"
+problem = "Das WLAN ist ausgeschaltet, und mobile Daten gibt es auch nicht."
+fixed = "Ich habe das WLAN eingeschaltet."
+resolved = "Das WLAN war aus · eingeschaltet"
+steps = ["Schalten Sie das WLAN im WLAN-Fenster ein, oder wischen Sie vom oberen Bildschirmrand nach unten und tippen Sie auf {ui:wifi} WLAN."]
+
+[rule."wlan.radio_off"]
+title = "Das WLAN ist aus"
+ask = "Das WLAN ist aus. Soll ich es einschalten?"
+wait = "Warte, bis sich das WLAN verbindet…"
+problem = "Das WLAN ist ausgeschaltet, und mobile Daten gibt es auch nicht."
+fixed = "Ich habe das WLAN eingeschaltet."
+resolved = "Das WLAN war aus · eingeschaltet"
+steps = ["Schalten Sie das WLAN im WLAN-Fenster ein, oder wischen Sie vom oberen Bildschirmrand nach unten und tippen Sie auf {ui:wifi} WLAN."]
+
+[rule."wlan.not_connected"]
+title = "Nicht mit dem WLAN verbunden"
+wait = "Warte, bis sich das WLAN verbindet…"
+problem = "Das WLAN ist an, aber das Telefon ist mit keinem WLAN-Netz verbunden."
+steps = [
+  "Wählen Sie im WLAN-Fenster Ihr WLAN-Netz und geben Sie das Passwort ein, falls danach gefragt wird.",
+  "Wenn Ihr Netz nicht in der Liste steht, prüfen Sie, ob der Router eingesteckt ist und seine Lämpchen leuchten.",
+]
+
+[rule."ip.dhcp_failed"]
+problem = "Das Telefon ist mit dem WLAN verbunden, aber der Router gibt ihm keine Netzwerkadresse. Mit dem Telefon ist alles in Ordnung."
+steps = ["Starten Sie den Router neu: Stecker ziehen, 30 Sekunden warten, wieder einstecken und 2 Minuten warten."]
+
+[rule."ip.gateway_unreachable"]
+problem = "Das Telefon ist im WLAN, aber der Router antwortet nicht. Mit dem Telefon ist alles in Ordnung."
+steps = ["Starten Sie den Router neu: Stecker ziehen, 30 Sekunden warten, wieder einstecken und 2 Minuten warten."]
+
+[rule."dns.private_broken"]
+problem = "Privates DNS ist auf \"{name}\" eingestellt, das nicht antwortet, daher öffnen sich keine Websites."
+steps = ["Öffnen Sie {ui:settings} Einstellungen, suchen Sie nach \"Privates DNS\" und wählen Sie Automatisch."]
+
+[rule."dns.unreachable"]
+problem = "Der Dienst des Netzes, der Website-Namen in Adressen umwandelt (DNS), antwortet nicht, aber das Internet selbst funktioniert. Mit dem Telefon ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Stecker ziehen, 30 Sekunden warten, wieder einstecken und 2 Minuten warten.",
+  "Wenn sich Websites in diesem WLAN immer noch nicht öffnen, öffnen Sie {ui:settings} Einstellungen, suchen Sie nach \"Privates DNS\" und geben Sie dns.google als Anbieter ein.",
+]
+
+[rule."internet.captive_portal"]
+problem = "Dieses WLAN verlangt, dass Sie sich zuerst auf einer Webseite anmelden oder Bedingungen zustimmen."
+steps = ["Wischen Sie vom oberen Bildschirmrand nach unten und tippen Sie auf die Benachrichtigung \"In WLAN-Netzwerk anmelden\"."]
+
+[rule."ip.vpn_blocking"]
+problem = "Eine VPN-App auf diesem Telefon nimmt den Internetverkehr an und leitet ihn nicht weiter."
+steps = [
+  "Öffnen Sie Ihre VPN-App und trennen Sie die Verbindung, dann versuchen Sie es erneut.",
+  "Wenn Sie das VPN brauchen, melden Sie sich erneut an oder fragen Sie, wer es Ihnen gegeben hat.",
+]
+
+[rule."internet.unreachable"]
+title = "Das Internet hinter Ihrem Router ist ausgefallen"
+problem = "Ihr WLAN und Router funktionieren, aber das Internet hinter dem Router ist ausgefallen. Mit dem Telefon ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Stecker ziehen, 30 Sekunden warten, wieder einstecken und 2 Minuten warten.",
+  "Wenn das Internet dann immer noch nicht geht, hat Ihr Internetanbieter vielleicht eine Störung. Sehen Sie auf seiner Störungsseite nach oder rufen Sie ihn an.",
+  "Schalten Sie in der Zwischenzeit das WLAN aus, um mobile Daten zu nutzen.",
+]
+
+[rule."internet.unreachable_mobile"]
+title = "Kein Internet im Mobilfunknetz"
+problem = "Das Telefon ist mit dem Mobilfunknetz verbunden, aber es kommt kein Internet durch. Mit dem Telefon ist alles in Ordnung."
+steps = [
+  "Warten Sie einige Minuten und versuchen Sie es erneut: Das Mobilfunknetz ist hier vielleicht ausgelastet.",
+  "Prüfen Sie, ob Ihr Tarif mobile Daten enthält und das Datenvolumen nicht aufgebraucht ist.",
+  "Wenn das Internet weiter nicht geht, rufen Sie Ihren Mobilfunkanbieter an.",
+]
+
+[rule."wlan.weak_signal"]
+title = "Das WLAN-Signal ist hier schwach"
+problem = "Das WLAN-Signal des Routers ist dort, wo das Telefon ist, schwach, daher kann das Internet langsam sein oder abbrechen."
+steps = ["Gehen Sie näher an den Router, oder stellen Sie den Router höher an eine freie Stelle, weg von dicken Wänden und Metall."]
+
+[rule."net.airplane_off"]
+problem = "Der Flugmodus ist aus."
+
+[rule."wlan.on"]
+problem = "Das WLAN ist an."
+
+[rule."wlan.off_mobile"]
+problem = "Das WLAN ist aus, und das Telefon nutzt mobile Daten."
+
+[rule."net.wifi"]
+problem = "Das Telefon ist mit dem WLAN verbunden."
+
+[rule."net.cellular"]
+problem = "Das Telefon ist mit dem Mobilfunknetz verbunden."
+
+[rule."net.other"]
+problem = "Das Telefon ist mit einem Netz verbunden."
+
+[rule."ip.ok"]
+problem = "Das Telefon hat eine Netzwerkadresse."
+
+[rule."ip.gateway"]
+problem = "Der Router antwortet."
+
+[rule."internet.by_ip"]
+problem = "Server im Internet antworten."
+
+[rule."dns.ok"]
+problem = "Website-Namen werden gefunden."
+
+[rule."internet.ok"]
+problem = "Websites öffnen sich."
+
+[rule."recipe.done"]
+problem = "Autoheal hat es in den Einstellungen des Telefons eingeschaltet und geprüft, dass es an ist."
+
+[rule."recipe.fallback"]
+problem = "Auf diesem Telefon klappt das automatische Einschalten nicht, deshalb hat Autoheal Ihnen die Einstellung geöffnet."
+
+[rule."recipe.helper_opened"]
+problem = "Schalten Sie \"Autoheal: für mich erledigen\" ein und kommen Sie zurück: Autoheal schaltet das WLAN ein."
+
+[rule."recipe.no_service"]
+problem = "Der Telefon-Helfer von Autoheal ist aus, deshalb hat Autoheal Ihnen die Einstellung geöffnet."
+
+[rule."panel.opened"]
+problem = "Autoheal hat Ihnen die Einstellung geöffnet."

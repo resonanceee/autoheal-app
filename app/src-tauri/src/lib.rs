@@ -1,9 +1,22 @@
+// The phones have no service, tray or menus: mobile.rs answers the same commands; the desktop ones stay unused there.
+#![cfg_attr(mobile, allow(dead_code, unused_imports, unreachable_code))]
+
+#[cfg(desktop)]
 mod a11y;
+#[cfg(mobile)]
+#[path = "a11y_none.rs"]
+mod a11y;
+#[cfg(mobile)]
+mod mobile;
+#[cfg(desktop)]
 mod helper;
 mod pipe;
 mod report;
+#[cfg(desktop)]
 mod stt;
+#[cfg(desktop)]
 mod tray_promo;
+#[cfg(desktop)]
 mod update;
 
 use std::sync::OnceLock;
@@ -12,7 +25,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use serde_json::{Value, json};
 use tauri::image::Image;
 use tauri::ipc::Channel;
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
@@ -49,11 +64,14 @@ async fn run(app: AppHandle, mut params: Value, on_progress: Channel<Value>) -> 
 /// prompt waits in System Settings (macOS 26 may cancel it when that window loses focus): then the Dock icon bounces
 /// once and the question waits in Autoheal's window.
 fn back(app: &AppHandle, e: a11y::End, r: &Result<Value, String>) {
+    #[cfg(mobile)]
+    return;
     if bring_back(&e, r) {
         front(app);
     } else if e.auth
         && let Some(w) = app.get_webview_window("main")
     {
+        #[cfg(desktop)]
         let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }
 }
@@ -62,6 +80,9 @@ fn back(app: &AppHandle, e: a11y::End, r: &Result<Value, String>) {
 /// and the user would think it stuck), or the answer asks the user something (a Yes/No, a choice, a question). Not
 /// for a plain result without control taken: "open Spotify" leaves Spotify in front, as asked. Never while macOS's
 /// authorization prompt is up (`back`).
+#[cfg(mobile)]
+fn front(_: &AppHandle) {}
+
 fn bring_back(e: &a11y::End, r: &Result<Value, String>) -> bool {
     !e.auth && (e.took || r.as_ref().is_ok_and(|v| v["needs_user"].is_object()))
 }
@@ -70,6 +91,7 @@ fn bring_back(e: &a11y::End, r: &Result<Value, String>) -> bool {
 /// other windows until the user comes to it (or a minute passes), because macOS 14+ may refuse to activate an app
 /// that isn't frontmost and Windows a process that isn't in the foreground; the Dock icon bounces or the taskbar
 /// button flashes once when focus didn't come.
+#[cfg(desktop)]
 fn front(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
     if w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false) {
@@ -142,6 +164,18 @@ async fn sign_out() -> Result<Value, String> {
     pipe::request("sign_out", json!({}), |_| {}).await
 }
 
+/// The phone view and Phone tile: the service's phone check (a result with `phone`: none | seen | read).
+#[tauri::command]
+async fn phone_check() -> Result<Value, String> {
+    pipe::request("phone_check", json!({}), |_| {}).await
+}
+
+/// The phone view's state for the phone that asked (`{id, state, summary?, findings?}`): `{"ok": true}` or `{"error": …}`.
+#[tauri::command]
+async fn link_report(report: Value) -> Result<Value, String> {
+    pipe::request("link_report", report, |_| {}).await
+}
+
 /// Deletes the signed-in account (its email, sessions and sign-in methods) on the proxy: `{"ok": true}` or `{"error": …}`.
 #[tauri::command]
 async fn delete_account() -> Result<Value, String> {
@@ -152,6 +186,12 @@ async fn delete_account() -> Result<Value, String> {
 #[tauri::command]
 async fn dismiss(category: String, root_cause: String, again: bool) -> Result<Value, String> {
     pipe::request(if again { "undismiss" } else { "dismiss" }, json!({ "category": category, "root_cause": root_cause }), |_| {}).await
+}
+
+/// Ends the connection watch (issue #45) now: `{"stopped": bool}`.
+#[tauri::command]
+async fn watch_stop() -> Result<Value, String> {
+    pipe::request("watch_stop", json!({}), |_| {}).await
 }
 
 /// Ask Autoheal conversations this app session started; the service forgets them when the chat is cleared or the app
@@ -333,8 +373,9 @@ fn write_new(dir: &std::path::Path, name: &std::path::Path, bytes: &[u8]) -> std
 /// updates it; the menu is rebuilt each time so a new language shows at once.
 /// `state` = ok | fixing | problem (something is flagged right now: amber, never red). `still`: the user asked for
 /// reduced motion (the page's prefers-reduced-motion), so "fixing" shows its ring without pulsing.
+#[cfg(desktop)]
 #[tauri::command]
-fn set_tray(app: AppHandle, state: String, tooltip: String, labels: [String; 3], still: bool) -> Result<(), String> {
+fn set_tray(app: AppHandle,state: String, tooltip: String, labels: [String; 3], still: bool) -> Result<(), String> {
     let pulsing = state == "fixing" && !still;
     FIXING.store(pulsing, Relaxed);
     if pulsing {
@@ -384,6 +425,7 @@ fn set_tray(app: AppHandle, state: String, tooltip: String, labels: [String; 3],
     Ok(())
 }
 
+#[cfg(desktop)]
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -394,6 +436,7 @@ fn show(app: &AppHandle) {
 
 /// Shrinks the window to the monitor's work area (taskbar/dock excluded) and centers it there:
 /// 1040x720 at 150% scaling is taller than a 1080p screen. The configured minimum size still applies.
+#[cfg(desktop)]
 fn fit_to_work_area(w: &tauri::WebviewWindow) -> tauri::Result<()> {
     let Some(m) = w.current_monitor()? else { return Ok(()) };
     let area = m.work_area();
@@ -486,6 +529,7 @@ static PULSE: OnceLock<std::thread::Thread> = OnceLock::new();
 
 /// Steps the "fixing" ring through its frames (0 1 2 1, 0.3 s each) while FIXING is set. Each frame is set on the main
 /// thread, where set_tray runs too, and only if FIXING still holds there: a frame never lands after the next state.
+#[cfg(desktop)]
 fn pulse(app: AppHandle) {
     for frame in [1, 2, 1, 0].into_iter().cycle() {
         while !FIXING.load(Relaxed) {
@@ -543,6 +587,14 @@ fn light_taskbar(app: &AppHandle) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run_app() {
+    #[cfg(mobile)]
+    mobile::start();
+    #[cfg(desktop)]
+    run_desktop();
+}
+
+#[cfg(desktop)]
+fn run_desktop() {
     // Release test (docs/signing.md): the permission state, then exit; before the single-instance plugin, a window or the tray.
     if std::env::args_os().any(|a| a == "--a11y-status") {
         println!("{}", a11y::status_line());
@@ -556,7 +608,7 @@ pub fn run_app() {
         .plugin(tauri_plugin_opener::init())
         // Used from Rust only (update.rs): no updater permission for the page.
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, report_problem, sign_in, sign_in_poll, sign_out, delete_account, dismiss, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
+        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, report_problem, sign_in, sign_in_poll, sign_out, delete_account, phone_check, link_report, dismiss, watch_stop, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
             stt::stt_available, stt::stt_model, stt::stt_start, stt::stt_stop,
             recover_search, recover_restore, recover_preview, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,
@@ -587,6 +639,10 @@ pub fn run_app() {
             helper::add_menu(_app.handle())?;
             let app = _app.handle().clone();
             tauri::async_runtime::spawn(pipe::subscribe(move |msg| {
+                // A phone asks for a check (service/link.rs): the window comes up on its view.
+                if msg["event"] == "phone_link" {
+                    front(&app);
+                }
                 let _ = app.emit("service-event", msg);
             }));
             Ok(())

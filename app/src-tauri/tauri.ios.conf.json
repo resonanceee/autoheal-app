@@ -1,0 +1,10 @@
+{
+  "version": "0.9.0",
+  "bundle": {
+    "iOS": {
+      "developmentTeam": "8986PYU3W7",
+      "infoPlist": "Info.ios.plist",
+      "minimumSystemVersion": "16.0"
+    }
+  }
+}

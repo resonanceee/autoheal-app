@@ -1,0 +1,239 @@
+# Internet (Wi-Fi and mobile data) decision tree, Android. Same format as rules/internet.toml.
+# Probes: crates/android/src/net.rs, over the snapshot the app's Kotlin side reads (AutohealPlugin.snapshot).
+# Fixes: same file. Every change asks first (`ask`); a fix that can't act opens the right panel and the steps say
+# what to tap there.
+#
+# Rules whose id is an `ok` finding (wlan.on, ip.ok ...) only carry the line "What I checked" shows for it: a passing
+# check is never a cause, so they never match.
+
+healthy = "Your internet is working"
+healthy_tips = [
+  "If only one app or website fails, close the app and open it again. That site may be down.",
+  "On Wi-Fi, move closer to the router.",
+  "If the internet still fails, restart the phone: press and hold the power button and tap Restart.",
+]
+
+# --- This phone: radios -------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "net.airplane"
+title = "Airplane mode is on"
+maybe_deliberate = true
+fixes = ["open_internet_panel"]
+status = "needs_user"
+problem = "Airplane mode is on, so the phone has no Wi-Fi and no mobile data."
+steps = ["Switch Airplane mode off in the internet panel, or swipe down from the top of the screen and tap Airplane mode."]
+
+[[rule]]
+id = "wlan.radio_off_helper"
+title = "Wi-Fi is off"
+maybe_deliberate = true
+ask = "Turn on Wi-Fi? Autoheal needs \"Do it for me\" once."
+fixes = ["helper_first"]
+status = "needs_user"
+problem = "Wi-Fi is switched off and there is no mobile data either."
+steps = ["Turn on \"Autoheal: do it for me\", then come back.", "Or swipe down from the top and tap {ui:wifi} Wi-Fi."]
+
+[[rule]]
+id = "wlan.radio_off_go"
+title = "Wi-Fi is off"
+fixes = ["wifi_on"]
+status = "needs_user"
+wait = "Waiting for Wi-Fi to connect…"
+problem = "Wi-Fi is switched off and there is no mobile data either."
+fixed = "I switched Wi-Fi on."
+resolved = "Wi-Fi was off · switched on"
+steps = ["Switch Wi-Fi on in the Wi-Fi panel, or swipe down from the top of the screen and tap {ui:wifi} Wi-Fi."]
+
+[[rule]]
+id = "wlan.radio_off"
+title = "Wi-Fi is off"
+maybe_deliberate = true
+ask = "Wi-Fi is off. Turn it on?"
+fixes = ["wifi_on"]
+status = "needs_user"
+wait = "Waiting for Wi-Fi to connect…"
+problem = "Wi-Fi is switched off and there is no mobile data either."
+fixed = "I switched Wi-Fi on."
+resolved = "Wi-Fi was off · switched on"
+steps = ["Switch Wi-Fi on in the Wi-Fi panel, or swipe down from the top of the screen and tap {ui:wifi} Wi-Fi."]
+
+[[rule]]
+id = "wlan.not_connected"
+title = "Not connected to Wi-Fi"
+fixes = ["open_wifi_panel"]
+# Right after Wi-Fi was switched on it takes a few seconds to join: re-checked before the panel opens.
+wait = "Waiting for Wi-Fi to connect…"
+status = "needs_user"
+problem = "Wi-Fi is on, but the phone is not connected to a Wi-Fi network."
+steps = [
+  "Pick your Wi-Fi network in the Wi-Fi panel and type its password if asked.",
+  "If your network is not in the list, check the router is plugged in and its lights are on.",
+]
+
+# --- The network -----------------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "ip.dhcp_failed"
+requires = ["net.wifi"]
+status = "not_your_fault"
+problem = "The phone is connected to Wi-Fi, but the router does not give it a network address. The phone is fine."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "ip.gateway_unreachable"
+requires = ["ip.ok"]
+status = "not_your_fault"
+problem = "The phone is on Wi-Fi, but the router does not answer. The phone is fine."
+steps = ["Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes."]
+
+[[rule]]
+id = "dns.private_broken"
+maybe_deliberate = true
+status = "needs_user"
+problem = "Private DNS is set to \"{name}\", which does not answer, so websites won't open."
+steps = ["Open {ui:settings} Settings, search for \"Private DNS\" and choose Automatic."]
+
+[[rule]]
+id = "dns.unreachable"
+requires = ["internet.by_ip"]
+status = "not_your_fault"
+problem = "The network's service that turns website names into addresses (DNS) does not answer, but the internet itself works. The phone is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If websites still don't open on this Wi-Fi, open {ui:settings} Settings, search for \"Private DNS\" and enter dns.google as the provider.",
+]
+
+# --- Beyond the network --------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "internet.captive_portal"
+status = "needs_user"
+problem = "This Wi-Fi wants you to sign in or accept terms on a web page first."
+steps = ["Swipe down from the top of the screen and tap the notification \"Sign in to Wi-Fi network\"."]
+
+[[rule]]
+id = "ip.vpn_blocking"
+status = "needs_user"
+problem = "A VPN app on this phone takes the internet traffic and does not pass it on."
+steps = [
+  "Open your VPN app and disconnect it, then try again.",
+  "If you need the VPN, sign in to it again or ask whoever gave it to you.",
+]
+
+[[rule]]
+id = "internet.unreachable"
+title = "The internet behind your router is down"
+requires = ["ip.ok", "ip.gateway"]
+status = "not_your_fault"
+problem = "Your Wi-Fi and router work, but the internet behind the router is down. The phone is fine."
+steps = [
+  "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+  "If the internet still does not work, your internet provider may have a problem. Check their status page or call them.",
+  "Meanwhile, switch Wi-Fi off to use mobile data.",
+]
+
+[[rule]]
+id = "internet.unreachable_mobile"
+title = "No internet on the mobile network"
+requires = ["net.cellular", "ip.ok"]
+status = "not_your_fault"
+problem = "The phone is connected to the mobile network, but no internet comes through. The phone is fine."
+steps = [
+  "Wait a few minutes and try again: the mobile network may be busy here.",
+  "Check that your plan includes mobile data and that it is not used up.",
+  "If the internet keeps failing, call your mobile provider.",
+]
+
+[[rule]]
+id = "wlan.weak_signal"
+advisory = true
+requires = ["internet.ok"]
+title = "The Wi-Fi signal is weak here"
+status = "needs_user"
+problem = "The Wi-Fi signal from the router is weak where the phone is, so the internet can be slow or drop."
+steps = ["Move closer to the router, or put the router higher up in an open spot, away from thick walls and metal."]
+
+# --- Lines of passing checks ("What I checked") ------------------------------------------------------------------
+
+[[rule]]
+id = "net.airplane_off"
+status = "healthy"
+problem = "Airplane mode is off."
+
+[[rule]]
+id = "wlan.on"
+status = "healthy"
+problem = "Wi-Fi is on."
+
+[[rule]]
+id = "wlan.off_mobile"
+status = "healthy"
+problem = "Wi-Fi is off, and the phone uses mobile data."
+
+[[rule]]
+id = "net.wifi"
+status = "healthy"
+problem = "The phone is connected to Wi-Fi."
+
+[[rule]]
+id = "net.cellular"
+status = "healthy"
+problem = "The phone is connected to the mobile network."
+
+[[rule]]
+id = "net.other"
+status = "healthy"
+problem = "The phone is connected to a network."
+
+[[rule]]
+id = "ip.ok"
+status = "healthy"
+problem = "The phone has a network address."
+
+[[rule]]
+id = "ip.gateway"
+status = "healthy"
+problem = "The router answers."
+
+[[rule]]
+id = "internet.by_ip"
+status = "healthy"
+problem = "Servers on the internet answer."
+
+[[rule]]
+id = "dns.ok"
+status = "healthy"
+problem = "Website names are found."
+
+[[rule]]
+id = "internet.ok"
+status = "healthy"
+problem = "Websites open."
+
+# --- What a fix that drives the phone's settings did (its action line) ------------------------------------------
+
+[[rule]]
+id = "recipe.done"
+status = "healthy"
+problem = "Autoheal switched it in the phone's settings and checked that it is on."
+
+[[rule]]
+id = "recipe.fallback"
+status = "healthy"
+problem = "Switching it automatically does not work on this phone, so Autoheal opened the setting for you."
+
+[[rule]]
+id = "recipe.helper_opened"
+status = "healthy"
+problem = "Turn on \"Autoheal: do it for me\", then come back: Autoheal switches Wi-Fi on."
+
+[[rule]]
+id = "recipe.no_service"
+status = "healthy"
+problem = "Autoheal's phone helper is off, so it opened the setting for you."
+
+[[rule]]
+id = "panel.opened"
+status = "healthy"
+problem = "Autoheal opened the setting for you."

@@ -43,6 +43,9 @@ mod imp {
     const SOCKET: &str = "/run/autoheal/autoheal.sock";
     #[cfg(target_os = "macos")]
     const SOCKET: &str = "/var/run/autoheal/autoheal.sock";
+    /// The phones have no service (mobile.rs answers in the app): never connected.
+    #[cfg(mobile)]
+    const SOCKET: &str = "";
 
     #[cfg(unix)]
     async fn connect() -> std::io::Result<tokio::net::UnixStream> {

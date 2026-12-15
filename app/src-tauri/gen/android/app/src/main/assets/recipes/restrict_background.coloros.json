@@ -1,0 +1,90 @@
+{
+  "recipe": "restrict_background",
+  "variant": "coloros",
+  "note": "ColorOS 13 (Oppo A74, Android 13): App info > Battery usage > Allow background activity, switched off. Built-in apps (YouTube) have no Battery usage row: the recipe stops at step 1 and the app says so. Tested on the Oppo A74 in Russian and English.",
+  "match": {
+    "skin": [
+      "coloros"
+    ]
+  },
+  "verify": "steps",
+  "steps": [
+    {
+      "open": "app_details",
+      "timeout_ms": 5000
+    },
+    {
+      "click": {
+        "scroll": true,
+        "texts": {
+          "en": [
+            "Battery usage",
+            "Battery"
+          ],
+          "it": [
+            "Utilizzo batteria",
+            "Batteria"
+          ],
+          "de": [
+            "Akkunutzung",
+            "Akkuverbrauch",
+            "Akku"
+          ],
+          "ru": [
+            "Использование батареи",
+            "Батарея"
+          ]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "toggle": {
+        "want": false,
+        "role": "switch",
+        "texts": {
+          "en": [
+            "Allow background activity"
+          ],
+          "it": [
+            "Consenti attività in background"
+          ],
+          "de": [
+            "Hintergrundaktivität zulassen"
+          ],
+          "ru": [
+            "Разрешить работу в фоновом режиме"
+          ]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "check": {
+        "want": false,
+        "role": "switch",
+        "texts": {
+          "en": [
+            "Allow background activity"
+          ],
+          "it": [
+            "Consenti attività in background"
+          ],
+          "de": [
+            "Hintergrundaktivität zulassen"
+          ],
+          "ru": [
+            "Разрешить работу в фоновом режиме"
+          ]
+        }
+      },
+      "timeout_ms": 3000
+    },
+    {
+      "back": true
+    },
+    {
+      "back": true
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "recipe": "restrict_background",
+  "variant": "aosp",
+  "note": "AOSP and Pixel, Android 13 and 14: App info > App battery usage > Restricted. Unverified on a device yet (written from AOSP's strings); a miss stops at its step and the app falls back to opening App info.",
+  "match": {},
+  "verify": "steps",
+  "steps": [
+    { "open": "app_details", "timeout_ms": 5000 },
+    {
+      "click": {
+        "scroll": true,
+        "texts": {
+          "en": ["App battery usage", "Battery"],
+          "it": ["Utilizzo batteria app", "Batteria"],
+          "de": ["Akkunutzung durch App", "Akku"],
+          "ru": ["Расход заряда приложением", "Батарея"]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "select": {
+        "role": "switch",
+        "texts": {
+          "en": ["Restricted"],
+          "it": ["Con limitazioni"],
+          "de": ["Eingeschränkt"],
+          "ru": ["Ограничено"]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    { "back": true },
+    { "back": true }
+  ]
+}

@@ -1,0 +1,121 @@
+# Battery and data hogs, Android: texts only (crates/android/src/apps.rs builds the result). Android gives no app
+# another app's battery use, so the apps that use the phone the most are ranked by screen time and data over the last
+# 7 days (usage access, granted by the user). Each change is the user's pick, then a deep link into Android's own
+# settings for that app.
+
+healthy = "No app stands out"
+healthy_tips = [
+  "If the battery still runs out fast, lower the screen brightness and switch off what you don't use, such as Bluetooth or location.",
+]
+
+[[rule]]
+id = "hogs.no_access"
+status = "needs_user"
+problem = "To see which apps use the most battery and data, Autoheal needs usage access."
+ask = "To see which apps use the most battery and data, Autoheal needs usage access. Open that setting?"
+maybe_deliberate = true
+steps = [
+  "Find Autoheal in the list and switch on \"Permit usage access\".",
+  "If the switch is grey: open {ui:settings} Settings, then Apps, then Autoheal, tap the three dots at the top right and choose \"Allow restricted settings\". Then try again.",
+  "Then come back to Autoheal and tap Battery and data again.",
+]
+
+[[rule]]
+id = "hogs.app"
+status = "healthy"
+problem = "{app}: {time} on screen, {data} of data in 7 days."
+
+[[rule]]
+id = "hogs.app_screen"
+status = "healthy"
+problem = "{app}: {time} on screen in 7 days."
+
+[[rule]]
+id = "hogs.pick"
+status = "needs_user"
+problem = "These apps use the phone the most. Limit one of them?"
+
+[[rule]]
+id = "hogs.what"
+status = "needs_user"
+problem = "What do you want to do with {app}?"
+
+[[rule]]
+id = "hogs.restrict"
+status = "healthy"
+problem = "Stop it running in the background"
+
+[[rule]]
+id = "hogs.uninstall"
+status = "healthy"
+problem = "Uninstall it"
+
+[[rule]]
+id = "hogs.keep"
+status = "healthy"
+problem = "Leave it as it is"
+
+[[rule]]
+id = "hogs.restrict_opened"
+status = "needs_user"
+problem = "Autoheal opened the settings of {app}."
+steps = ["Tap Battery usage, then switch off Allow background activity (or choose Restricted).", "Built-in apps may have no such setting."]
+
+[[rule]]
+id = "hogs.uninstall_opened"
+status = "needs_user"
+problem = "Android asks whether to uninstall {app}."
+steps = ["Tap OK to uninstall {app}, or Cancel to keep the app."]
+
+[[rule]]
+id = "hogs.kept"
+status = "healthy"
+problem = "Autoheal left {app} as it is."
+
+[[rule]]
+id = "computer.deeper"
+title = "A deeper check on a computer"
+status = "needs_user"
+problem = "On your Mac or PC, Autoheal checks battery health and app crashes. Read only."
+steps = [
+  "Install Autoheal on your Mac or PC from autoheal.app.",
+  "On the phone, switch on USB debugging: open {ui:settings} Settings, then About phone, tap Build number seven times, then switch on USB debugging in Developer options.",
+  "Connect the phone to the Mac or PC with a cable and tap Allow when the phone asks.",
+  "Open Autoheal on the Mac or PC and choose the phone.",
+]
+
+[[rule]]
+id = "hogs.need_helper"
+status = "needs_user"
+problem = "To do this for you, Autoheal needs \"Do it for me\" switched on."
+ask = "Turn on \"Do it for me\" so Autoheal can do this?"
+
+[[rule]]
+id = "hogs.helper_opened"
+status = "needs_user"
+problem = "Autoheal opened Android's accessibility settings."
+steps = [
+  "Turn on \"Autoheal: do it for me\".",
+  "Switch grey? App info, ⋮, Allow restricted settings.",
+  "Come back: Autoheal goes on by itself.",
+]
+
+[[rule]]
+id = "hogs.restricted"
+status = "fixed"
+problem = "{app} no longer runs in the background."
+
+[[rule]]
+id = "hogs.allowed"
+status = "healthy"
+problem = "Autoheal let {app} run in the background again."
+
+[[rule]]
+id = "hogs.none_limitable"
+status = "healthy"
+problem = "The apps used most can't be limited on this phone."
+
+[[rule]]
+id = "hogs.cant"
+status = "healthy"
+problem = "{app} can't be limited on this phone."

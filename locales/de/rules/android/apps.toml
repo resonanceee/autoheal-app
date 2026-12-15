@@ -1,0 +1,81 @@
+# German texts of rules/android/apps.toml. Machine-translated: needs native review.
+
+healthy = "Keine App fällt auf"
+healthy_tips = [
+  "Wenn der Akku trotzdem schnell leer ist, verringern Sie die Bildschirmhelligkeit und schalten Sie aus, was Sie nicht nutzen, etwa Bluetooth oder den Standort.",
+]
+
+[rule."hogs.no_access"]
+problem = "Um zu sehen, welche Apps am meisten Akku und Daten verbrauchen, braucht Autoheal den Zugriff auf Nutzungsdaten."
+ask = "Um zu sehen, welche Apps am meisten Akku und Daten verbrauchen, braucht Autoheal den Zugriff auf Nutzungsdaten. Soll ich diese Einstellung öffnen?"
+steps = [
+  "Suchen Sie Autoheal in der Liste und schalten Sie \"Zugriff auf Nutzungsdaten gewähren\" ein.",
+  "Wenn der Schalter grau ist: Öffnen Sie {ui:settings} Einstellungen, dann Apps, dann Autoheal, tippen Sie oben rechts auf die drei Punkte und wählen Sie \"Eingeschränkte Einstellungen zulassen\". Versuchen Sie es dann erneut.",
+  "Kehren Sie danach zu Autoheal zurück und tippen Sie erneut auf Akku und Daten.",
+]
+
+[rule."hogs.app"]
+problem = "{app}: {time} Bildschirmzeit, {data} Daten in 7 Tagen."
+
+[rule."hogs.app_screen"]
+problem = "{app}: {time} Bildschirmzeit in 7 Tagen."
+
+[rule."hogs.pick"]
+problem = "Diese Apps nutzen das Telefon am meisten. Soll ich eine davon einschränken?"
+
+[rule."hogs.what"]
+problem = "Was möchten Sie mit {app} tun?"
+
+[rule."hogs.restrict"]
+problem = "Im Hintergrund stoppen"
+
+[rule."hogs.uninstall"]
+problem = "Deinstallieren"
+
+[rule."hogs.keep"]
+problem = "So lassen"
+
+[rule."hogs.restrict_opened"]
+problem = "Autoheal hat die Einstellungen von {app} geöffnet."
+steps = ["Tippen Sie auf Akkunutzung und schalten Sie Hintergrundaktivität zulassen aus (oder wählen Sie Eingeschränkt).", "Vorinstallierte Apps haben das oft nicht."]
+
+[rule."hogs.uninstall_opened"]
+problem = "Android fragt, ob {app} deinstalliert werden soll."
+steps = ["Tippen Sie auf OK, um {app} zu deinstallieren, oder auf Abbrechen, um die App zu behalten."]
+
+[rule."hogs.kept"]
+problem = "Autoheal hat {app} so gelassen."
+
+[rule."computer.deeper"]
+title = "Eine gründlichere Prüfung am Computer"
+problem = "Auf Mac oder PC prüft Autoheal Akkuzustand und App-Abstürze. Nur lesend."
+steps = [
+  "Installieren Sie Autoheal auf Ihrem Mac oder PC von autoheal.app.",
+  "Schalten Sie am Telefon das USB-Debugging ein: Öffnen Sie {ui:settings} Einstellungen, dann Über das Telefon, tippen Sie siebenmal auf Build-Nummer und schalten Sie dann in den Entwickleroptionen USB-Debugging ein.",
+  "Verbinden Sie das Telefon mit einem Kabel mit dem Mac oder PC und tippen Sie auf Zulassen, wenn das Telefon fragt.",
+  "Öffnen Sie Autoheal auf dem Mac oder PC und wählen Sie das Telefon.",
+]
+
+[rule."hogs.need_helper"]
+problem = "Dafür braucht Autoheal \"Für mich erledigen\"."
+ask = "\"Für mich erledigen\" einschalten, damit Autoheal das tut?"
+
+[rule."hogs.helper_opened"]
+problem = "Autoheal hat die Bedienungshilfen von Android geöffnet."
+steps = [
+  "Schalten Sie \"Autoheal: für mich erledigen\" ein.",
+  "Schalter grau? App-Info, ⋮, Eingeschränkte Einstellungen zulassen.",
+  "Zurückkommen: Autoheal macht von selbst weiter.",
+]
+
+[rule."hogs.restricted"]
+problem = "{app} läuft nicht mehr im Hintergrund."
+
+[rule."hogs.allowed"]
+problem = "Autoheal lässt {app} wieder im Hintergrund laufen."
+
+[rule."hogs.none_limitable"]
+problem = "Die meistgenutzten Apps lassen sich hier nicht einschränken."
+
+[rule."hogs.cant"]
+problem = "{app} lässt sich auf diesem Telefon nicht einschränken."

@@ -276,7 +276,7 @@ pub fn control_url(d: &Device, ctl: &str, gw: Ipv4Addr) -> Option<(u16, String)>
 }
 
 /// `q` on every service of `d` that has it: one answer per service, in description order.
-fn query(bind: Bind, gw: Ipv4Addr, d: &Device, q: Query) -> Vec<Vec<(String, String)>> {
+pub fn query(bind: Bind, gw: Ipv4Addr, d: &Device, q: Query) -> Vec<Vec<(String, String)>> {
     let mut out = vec![];
     for (st, ctl) in d.services.iter().filter(|(st, _)| q.serves(st)) {
         let Some((port, path)) = control_url(d, ctl, gw) else { continue };

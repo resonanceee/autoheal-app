@@ -375,6 +375,8 @@ const SKIP_FILES: &[&str] = &["judge.rs", "psfilter.rs", "shfilter.rs", "sim.rs"
 /// Strings in other files that look like sentences but are never shown to a user, by prefix: what the AI models
 /// read (prompts, tool specs, tool replies, the user's words as passed on to them) and internal markers.
 const INTERNAL: &[&str] = &[
+    // agent.rs: the reply to the model's watch_connection when the user asked to act (issue #45)
+    "The user asked Autoheal to do something now",
     // agent.rs: prompts, tool specs and replies to the models
     "COVERS",
     "The user's problem is about",
@@ -610,6 +612,8 @@ const INTERNAL: &[&str] = &[
 /// xinput, kernel log, a unit name), a test message, the name of the folder recovered files are copied to (one name
 /// on disk, kept as is in every language so the sentence names the folder the user sees).
 const INTERNAL_EXACT: &[&str] = &[
+    // routerlog.rs: the routers' own menu labels, matched on their pages, never shown.
+    "Registro eventi", "Log di sistema", "Registro di sistema",
     // The fix model's nudges about another app's Settings page (agent.rs): read by the model only.
     "An option that is not in its menus is usually on the app's own Settings page (its Settings or gear button): look there before giving up.",
     "Before giving up, look on the app's own Settings page: press its Settings button with ui act, read it, and change the option there if it is there.",

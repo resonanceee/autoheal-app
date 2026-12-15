@@ -1424,7 +1424,7 @@ pub const BOTH_DARK: &str = "Windows and your apps already use dark mode.";
 pub const BOTH_LIGHT: &str = "Windows and your apps already use light mode.";
 
 /// A router page's login form: a hidden (password) field and a login button in its outline.
-fn login_form(outline: &str) -> bool {
+pub fn login_form(outline: &str) -> bool {
     let lines: Vec<autoheal_a11y::outline::Line> = outline.lines().filter_map(autoheal_a11y::outline::parse).collect();
     outline.contains("= [hidden]") && lines.iter().any(|l| l.word == "button" && autoheal_a11y::allow::router_login_button(&l.label))
 }

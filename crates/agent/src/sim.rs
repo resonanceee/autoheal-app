@@ -68,6 +68,11 @@ pub struct Scenario {
     /// The default gateway (the home router), for router pages (issue #41).
     #[serde(default)]
     pub gateway: Option<std::net::Ipv4Addr>,
+    /// What the connection watch sees (issue #45): one of `autoheal_core::watch::scripted`'s timelines ("line_restarts",
+    /// "router_hangs", ...). `watch_connection` with the user's yes starts it; `watch_result` gives its report at once
+    /// (the hour it would take is the script's). Unset: nothing drops ("none").
+    #[serde(default)]
+    pub watch: Option<String>,
     /// Low Data Mode on the network the machine uses (`Machine::low_data`); unset: it can't tell.
     #[serde(default)]
     pub low_data: Option<bool>,
@@ -774,6 +779,18 @@ impl Machine for Sim<'_> {
                     r
                 };
                 crate::media::app_media_access(os, args, &mut exec, std::time::Duration::ZERO)
+            }
+            // The connection watch (issue #45): started with the user's yes, its result from the scenario's timeline.
+            "watch_connection" => {
+                if args["agreed"] == true {
+                    self.change(Some(name), "{}");
+                }
+                crate::watch_call(args, || true)
+            }
+            "watch_result" => {
+                let script = self.s.watch.as_deref().unwrap_or("none");
+                let samples = autoheal_core::watch::scripted(script).unwrap_or_default();
+                serde_json::to_value(autoheal_core::watch::report(&samples, 0, false)).unwrap_or_default()
             }
             // The scenario's finds (`tools.find_deleted`, none by default); a restore with the user's yes is the change.
             "find_deleted" => self.s.tools.get(name).cloned().unwrap_or_else(|| json!({"results": []})),

@@ -307,6 +307,11 @@ fn run_sh(script: &str) -> Value {
     json!({"exit": code, "output": text})
 }
 
+/// No phone on the Mac's USB (`run_rules` "phone").
+const NO_PHONE: &str = "No phone is plugged into this Mac. An iPhone only needs its cable and a tap on Trust; an Android phone needs USB debugging switched on once.";
+/// The iPhone's way, before the Android steps.
+const IPHONE_STEP: &str = "For an iPhone: plug it into this Mac with its cable, unlock it and tap Trust.";
+
 impl Machine for MacMachine<'_> {
     fn os(&self) -> Os {
         Os::MacOs
@@ -341,6 +346,25 @@ impl Machine for MacMachine<'_> {
 
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         self.say("Running Autoheal's standard checks");
+        // A phone: an iPhone through Apple's own USB route (core's phone rules), else an Android phone over USB
+        // debugging; neither plugged in: one answer with both ways.
+        if category == "phone" {
+            let ios = macos::dispatch::dispatch("diagnose", &json!({"category": "phone", "iface": self.iface}), &mut |_, _| {});
+            let no_iphone = |v: &Value| v["root_cause"] == "phone.none" || v["findings"].as_array().into_iter().flatten().any(|f| f["id"] == "phone.none");
+            if let Ok(v) = ios.as_ref() && !no_iphone(v) {
+                self.sub_runs.extend(v["run_id"].as_str().map(String::from));
+                return v.clone();
+            }
+            let mut android = crate::phone_android::check(&mut |s| self.say(s));
+            if android["root_cause"] == "phone.not_found" {
+                android["summary"] = json!(NO_PHONE);
+                if let Some(steps) = android["steps_for_user"].as_array_mut() {
+                    steps.insert(0, json!(IPHONE_STEP));
+                }
+                android["platform"] = json!("none");
+            }
+            return android;
+        }
         if category != "internet" {
             return match macos::dispatch::dispatch(if fix { "fix" } else { "diagnose" }, &json!({"category": category, "iface": self.iface}), &mut |_, _| {}) {
                 Ok(v) => {
@@ -388,6 +412,8 @@ impl Machine for MacMachine<'_> {
             "restart_camera_service" => self.category_fix("camera", camera::FIXES, "restart_camera_service"),
             "reinstall_package" => self.reinstall(args),
             "check_updates" => crate::updates::report(&update_state()),
+            "watch_connection" => crate::watch_call(args, || autoheal_core::watch::start(autoheal_core::run_user())),
+            "watch_result" => crate::watch_result(),
             "wifi_speed" => macos::dispatch::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
             "start_updates" => {
                 let agreed = args["agreed"] == true;

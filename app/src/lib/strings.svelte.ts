@@ -39,14 +39,17 @@ function saved(): Lang | null {
 
 /** `chosen`: the user picked it (Settings or the tour); otherwise it follows the system. */
 export const lang = $state({ current: saved() ?? systemLang(), chosen: saved() !== null });
-export const t: Strings = $state({ ...languages[lang.current].strings });
+/** A language's texts, with its phone wording (`android`) laid over them on the phones. */
+const forOs = (s: Strings): Strings =>
+  typeof document !== "undefined" && "phone" in document.documentElement.dataset ? { ...s, ...s.android } : s;
+export const t: Strings = $state({ ...forOs(languages[lang.current].strings) });
 if (typeof document !== "undefined") document.documentElement.lang = lang.current;
 
 /** Switches every text at once and remembers the choice. */
 export function setLang(l: Lang) {
   lang.current = l;
   lang.chosen = true;
-  Object.assign(t, languages[l].strings);
+  Object.assign(t, forOs(languages[l].strings));
   document.documentElement.lang = l;
   try {
     localStorage.setItem(KEY, l);
@@ -59,7 +62,7 @@ export const answerStrings = (r: { language?: string } | null | undefined): Stri
   languages[answerLang(r?.language, lang.current, Object.keys(languages) as Lang[])].strings;
 
 /** The OS's own name (app.html's data-os), for texts that name it. */
-export const osName = ({ macos: "macOS", windows: "Windows", linux: "Linux" } as Record<string, string>)[
+export const osName = ({ macos: "macOS", windows: "Windows", linux: "Linux", android: "Android", ios: "iOS" } as Record<string, string>)[
   typeof document === "undefined" ? "" : (document.documentElement.dataset.os ?? "")
 ] ?? "";
 

@@ -1,0 +1,63 @@
+# German texts of rules/ios/internet.toml. Machine-translated: needs native review.
+
+healthy = "Ihr Internet funktioniert"
+healthy_tips = [
+  "Wenn nur eine App oder Website nicht geht, schließen Sie die App und öffnen Sie sie erneut. Die Website hat vielleicht eine Störung.",
+  "Gehen Sie im WLAN näher an den Router.",
+  "Wenn das Internet immer noch nicht geht, starten Sie das iPhone neu.",
+]
+
+[rule."net.offline"]
+title = "Kein Netz"
+problem = "Das iPhone ist weder mit einem WLAN noch mit dem Mobilfunknetz verbunden."
+steps = [
+  "Öffnen Sie {ui:settings} Einstellungen und prüfen Sie, ob der Flugmodus aus ist.",
+  "Tippen Sie auf WLAN und wählen Sie Ihr Netzwerk, oder schalten Sie die mobilen Daten ein.",
+]
+
+[rule."dns.unreachable"]
+problem = "Der Dienst des Netzwerks, der Website-Namen in Adressen übersetzt (DNS), antwortet nicht, aber das Internet selbst funktioniert. Mit dem iPhone ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Stecker ziehen, 30 Sekunden warten, wieder einstecken und 2 Minuten warten.",
+  "Wenn sich Websites in diesem WLAN immer noch nicht öffnen, öffnen Sie {ui:settings} Einstellungen, tippen Sie auf WLAN, dann auf die Info-Taste neben dem Netzwerk, dann auf DNS konfigurieren, und wählen Sie Automatisch.",
+]
+
+[rule."internet.captive_portal"]
+problem = "Dieses WLAN verlangt, dass Sie sich zuerst auf einer Webseite anmelden oder Bedingungen zustimmen."
+steps = ["Öffnen Sie {ui:settings} Einstellungen, tippen Sie auf WLAN und dann auf den Namen dieses Netzwerks: Seine Anmeldeseite öffnet sich."]
+
+[rule."internet.unreachable"]
+title = "Kein Internet in diesem WLAN"
+problem = "Das iPhone ist mit dem WLAN verbunden, aber es kommt kein Internet durch. Mit dem iPhone ist alles in Ordnung."
+steps = [
+  "Starten Sie den Router neu: Stecker ziehen, 30 Sekunden warten, wieder einstecken und 2 Minuten warten.",
+  "Wenn das Internet dann immer noch nicht geht, hat Ihr Internetanbieter vielleicht eine Störung. Sehen Sie auf seiner Störungsseite nach oder rufen Sie ihn an.",
+  "Schalten Sie in der Zwischenzeit das WLAN aus, um mobile Daten zu nutzen.",
+]
+
+[rule."internet.unreachable_mobile"]
+title = "Kein Internet im Mobilfunknetz"
+problem = "Das iPhone ist mit dem Mobilfunknetz verbunden, aber es kommt kein Internet durch. Mit dem iPhone ist alles in Ordnung."
+steps = [
+  "Warten Sie einige Minuten und versuchen Sie es erneut: Das Mobilfunknetz ist hier vielleicht ausgelastet.",
+  "Prüfen Sie, ob Ihr Tarif mobile Daten enthält und das Datenvolumen nicht aufgebraucht ist.",
+  "Wenn das Internet weiter nicht geht, rufen Sie Ihren Mobilfunkanbieter an.",
+]
+
+[rule."net.wifi"]
+problem = "Das iPhone ist mit dem WLAN verbunden."
+
+[rule."net.cellular"]
+problem = "Das iPhone ist mit dem Mobilfunknetz verbunden."
+
+[rule."ip.ok"]
+problem = "Das iPhone hat eine Netzwerkadresse."
+
+[rule."internet.by_ip"]
+problem = "Server im Internet antworten."
+
+[rule."dns.ok"]
+problem = "Website-Namen werden gefunden."
+
+[rule."internet.ok"]
+problem = "Websites öffnen sich."

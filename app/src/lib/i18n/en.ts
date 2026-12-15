@@ -20,6 +20,10 @@ export const en = {
     freeform: { label: "Your problem", hint: "", working: "Looking into your problem", fixed: "Fixed", stuck: "Still not working?" },
     // An answer about what an app is (Ask Autoheal): no checks ran.
     info: { label: "About an app", hint: "", working: "Looking it up", fixed: "Done", stuck: "Still not sure?" },
+    // Android rows.
+    hogs: { label: "Battery and data", hint: "The battery runs out fast or the data is used up", working: "Looking at your apps", fixed: "Done", stuck: "Battery still runs out fast?" },
+    storage: { label: "Storage", hint: "The phone is full", working: "Checking your storage", fixed: "There is space again", stuck: "Still full?" },
+    computer: { label: "Deeper check on a Mac", hint: "Battery wear and crashes", working: "Looking it up", fixed: "Done", stuck: "Still not sure?" },
     // Not main rows: shown when a background check flags them, or reached through Ask Autoheal.
     battery: { label: "Battery", hint: "Battery or charging", working: "Checking your battery", fixed: "The battery is working again", stuck: "Battery still runs out fast?" },
     camera: { label: "Camera", hint: "", working: "Fixing your camera", fixed: "The camera is working again", stuck: "Camera still not working?" },
@@ -33,6 +37,93 @@ export const en = {
   } satisfies Record<string, CatText>,
   /** Any other category: generic texts (the label is the category's name). */
   otherCategory: { hint: "", working: "Fixing the problem", fixed: "The problem is fixed", stuck: "Still not working?" },
+
+  // Android: texts above that name the computer, as they read on a phone (strings.svelte.ts lays them over the rest).
+  android: {
+    undone: "All changes were undone. The phone is back the way it was.",
+    undoFailed: "Some changes couldn't be undone. Tap Undo again.",
+    chatNotSolved: "Didn't help?",
+    describePlaceholder: "Or describe it…",
+    notYourFaultTitle: "It's not your phone",
+    healthyHint: "If something still feels wrong, restart the phone and try again.",
+    providerHint: "Still not working? Visit your internet provider's website or app to see if there's an outage in your area.",
+    errorHint: "Restart the phone, then open Autoheal again.",
+    chatOffline: "Needs the internet, and this phone is offline",
+    chatCantOffline: "Ask Autoheal needs the internet, and this phone is offline. Meanwhile, pick your problem from the list.",
+  },
+
+  // The phones: the tour's steps (no tray, nothing in the background, no undo), Ask Autoheal's consent and the iPhone's
+  // sign-in by emailed code inside the app.
+  mobile: {
+    // The phone to computer link (LinkCheck.svelte).
+    link: {
+      button: "Check with your computer",
+      buttonIos: "Check with your Mac",
+      title: "Check with your computer",
+      titleIos: "Check with your Mac",
+      opening: "Opening Autoheal on your Mac or PC…",
+      openingIos: "Opening Autoheal on your Mac…",
+      opened: "Autoheal is open. Plug in your phone.",
+      openedIos: "Autoheal is open. Plug in your iPhone.",
+      seen: "Phone connected",
+      seenIos: "iPhone connected",
+      checking: "Checking…",
+      failed: "The check didn't finish.",
+      cable: "Cable connected",
+      fallback: "Open Autoheal on your Mac or PC.",
+      fallbackIos: "Open Autoheal on your Mac.",
+      get: "Get Autoheal",
+      steps: "Steps",
+    },
+    nudgeIos: "Battery health and restart logs: plug it into your Mac.",
+    nudgeAndroid: "Battery health and app crashes: plug it into your Mac or PC.",
+    nudgeHow: "How",
+    tourSteps: [
+      { icon: "check", title: "Autoheal checks your phone", body: "Pick what's wrong. It checks the phone and the network and tells you what helps." },
+      { icon: "speed", title: "How fast is your internet?", body: "Tap Wi-Fi speed under the list. It measures only when you tap, uses about 20 MB of data and says how fast it is." },
+      { icon: "chat", title: "Describe it in your own words", body: "Under Ask Autoheal, write it the way you'd tell a friend. This part needs the internet." },
+    ] as { icon: string; title: string; body: string }[],
+    // App Store guideline 5.1.2: who gets what, asked once before the first question.
+    consentTitle: "Before your first question",
+    consent: "Your question and network results go to Autoheal, OpenRouter and the AI maker (Z.ai or Anthropic). Leave out passwords and personal details.",
+    consentYes: "Agree",
+    privacy: "Privacy policy",
+    email: "Email address",
+    sendCode: "Send me a code",
+    codeSent: (email: string): string => `Enter the 6-digit code we sent to ${email}.`,
+    code: "Code",
+    verify: "Sign in",
+    otherEmail: "Use another email",
+    errors: {
+      invalid_email: "Enter a valid email address.",
+      bad_code: "That code is not right.",
+      code_expired: "That code has expired. Ask for a new one.",
+      too_many: "Too many tries. Ask for a new code.",
+      limit: "Too many codes. Try again tomorrow.",
+      try_later: "Too many tries. Try again tomorrow.",
+      invite_required: "New accounts need an invite during the beta. Sign up at autoheal.app first.",
+    } as Record<string, string>,
+  },
+  // Android: the two switches Autoheal needs from the user (Settings and the home screen's one-time offer).
+  phone: {
+    offer: "Let Autoheal switch settings for you?",
+    setUp: "Set up",
+    later: "Not now",
+    title: "On this phone",
+    helper: "Do it for me",
+    usage: "Usage access",
+    on: "On",
+    off: "Off",
+    // Prominent disclosure (Play's AccessibilityService policy): what the helper does, before the user turns it on.
+    disclosure: "Autoheal uses accessibility only after you tap Yes, only in Settings. It never reads what you type.",
+    restricted: "Switch grey? App info, ⋮, Allow restricted settings.",
+    openAppInfo: "App info",
+    helperStep: "Then turn on Autoheal under Downloaded apps.",
+    agree: "Agree",
+    usageLead: "Autoheal needs usage access to rank apps.",
+    usageStep: "Turn on Autoheal there.",
+    openUsage: "Open",
+  },
 
   appName: "Autoheal",
   nav: { fix: "Fix a problem", chat: "Ask Autoheal", past: "History", settings: "Settings", label: "Sections" },
@@ -144,6 +235,10 @@ export const en = {
   chatCantOffline: "Ask Autoheal needs the internet, and this computer is offline. Meanwhile, pick your problem from the list.",
   chatToList: "Show the list",
   chatStart: "Let me look into that.",
+  chatNotSolved: "Not solved? Tell Autoheal what happened…",
+  chatYou: "You:",
+  rowOk: "OK:",
+  rowProblem: "Problem:",
   chatPlaceholder: "Reply to Autoheal…",
   chatAnswerPlaceholder: "Type your answer…",
   chatSend: "Send",
@@ -289,6 +384,28 @@ export const en = {
     back: "Back",
     next: "Next",
     finish: "Start using Autoheal",
+  },
+
+  // The Phone tile, and the view a phone opens when it asks this computer for a check (PhoneCheck.svelte).
+  phoneCheck: {
+    tile: "Phone",
+    titleTile: "Check a phone",
+    titleIos: "Your iPhone wants a check",
+    title: "Your phone wants a check",
+    plugIos: "Plug it in",
+    plug: "Plug in your phone",
+    usb: "USB debugging on",
+    either: "iPhone: tap Trust. Android: USB debugging on.",
+    steps: "Steps",
+    stepIos: "Unlock the iPhone and tap Trust.",
+    stepsAndroid: [
+      "On the phone, open Settings, then About phone, and tap Build number 7 times.",
+      "Go back to Settings, open Developer options and switch on USB debugging.",
+      "Plug the phone into this computer, unlock it, tick \"Always allow from this computer\" and tap Allow.",
+    ],
+    macOnly: "iPhone needs a Mac",
+    checked: "Phone checked",
+    again: "Check again",
   },
 
   // Windows: Recover a deleted file. `{ui:NAME}` marks what to click (icons.ts uiIcons).
@@ -471,6 +588,8 @@ export const en = {
   showAgain: "Show again",
   notifyFixedTitle: "Autoheal fixed a problem",
   notifyProblemTitle: "Autoheal found a problem",
+  watchStop: "Stop watching",
+  watchDoneTitle: "Autoheal finished watching the connection",
 
   /** macOS, installed from the DMG: the app sets up its helper itself (HelperSetup.svelte); `prompt*` show in macOS's
    *  password dialog. */

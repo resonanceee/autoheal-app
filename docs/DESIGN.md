@@ -62,6 +62,52 @@ Phase 1 target: offline rules engine diagnoses + auto-fixes **100% of lab WiFi f
   flag keeps the earlier run's id. A different cause or status, an applied change (its undo must stay reachable), or
   the internet coming back saves again.
 
+### Watch mode: a connection that comes and goes (issue #45, `crates/core/src/watch.rs`)
+
+One check sees nothing once a drop is over, so "it comes and goes" is watched instead of ending at "contact your
+provider". Offer (rules, no model, `agent::intermittent`): the user's words for it in en/it/de/ru (`comes_and_goes`, with
+an internet subject) run the internet rules first and, unless they find or fix something exact (`rules_decide`), end
+with `confirm_action` "Shall I watch the connection for a while? Leave the computer on, I'll tell you what drops." (with
+"It works right now." in front when the checks passed); the same offer replaces an internet answer that sends the user
+to the provider without router or watch evidence, and "Still not working" after internet checks that all passed
+(`watch_guard`; once per conversation, reworded when asked twice in a row). The model can offer it too
+(`watch_connection`, which asks itself without `agreed`). The yes starts one watch in the service (`watch::start`, the
+report is the asking user's): a sample every 5 s for up to 60 min, ended early by two drops that ended or by `watch_stop`
+(the GUI's Stop). Per sample, side by side: the Wi-Fi link (macOS CoreWLAN: associated, RSSI, noise, tx rate, channel;
+Windows WLAN API: connected, plus quality, BSSID, tx rate where Location consent allows; Linux nmcli: connected, signal,
+channel), TCP to the router (53/80/443) and to 1.1.1.1 / 8.8.8.8:443, one DNS lookup to the first DNS server (else the
+router), and the router's IGD `GetStatusInfo` / `GetExternalIPAddress` (found once by `router::look`, looked up again
+when the router moves or comes back). The route and DNS servers are read again every minute (Windows: one PowerShell
+call). Samples are skipped while a repair holds the run lock (`watch::pause`), and the 30 s watcher does not repair while
+a watch runs. Classifier (`watch::drops`, tested on scripted timelines `watch::scripted`, also the simulator's `watch`):
+runs of two or more bad samples (gaps over 30 s are sleep), plus reconnects between good samples (IGD uptime reset, new
+public address). Wi-Fi lost right after a good signal for 40 s or more, or back with a fresh IGD uptime, is the router
+restarting itself; else a weak signal before means a weak Wi-Fi, otherwise this computer's Wi-Fi. Router silent while
+associated: the router hangs (weak signal: weak Wi-Fi); wired with the route gone for 40 s: a restart. Router fine but no
+public address or IGD not Connected: the line. Only DNS: name lookups. A restart within 10 min of a line drop (or with
+line trouble in the same run) is "loses its line and restarts" (`watch.line_restarts`, the Vodafone Station of #45).
+Result (a History report, `watch_done` event, notification, banner with Details): one plain sentence, the timeline
+(local times) as findings, and for router and line causes what to tell the provider with the times; the IGD's last error
+only in the details; no BSSID or address. Ask Autoheal answers "what did you find?" from it by rule (`watch_result`).
+GUI: `status.watch` / `watch` events show the line ("Watching the connection: 12 of 60 min, no drops so far.") with
+Stop. CLI: `autoheal watch --minutes N` runs it in-process and prints each sample.
+
+Router log reader (issue #45, `crates/agent/src/routerlog.rs`): when the watch's answer names the router or its line
+and Autoheal can operate the browser (the `ui` A/B group, macOS and Windows), it asks "Shall I read the router's own
+log too? It may ask for its password." The yes (`answer_action`, tool `router_log`) opens `router:<gateway>` in Safari or
+Edge through the GUI's driver with `read_only`: only links, menu items, tabs and Refresh, never a button, a switch or
+typing, and never a link that clears, saves, logs out, restarts, resets or starts a test (`allow::read_only_denied`;
+driver test `the_router_log_reader_can_only_move_between_pages_and_read`). A login page ends the run with the #41
+password box (`router_password`, the app logs in, the password never reaches the service); the next message continues
+the read by rule. Known routers by their page (`model_of`) and their menu path: Vodafone Station "Status & Hilfe" >
+"Ereignisprotokoll" (and "DOCSIS-Status" for powers and SNR out of range), FRITZ!Box "System" > "Ereignisse", TIM ZTE
+"Gestione & Diagnosi" > "Registro eventi". A deterministic parser keeps only the lines it classifies (DOCSIS T3/T4
+time-outs, sync and ranging losses, PPP/WAN/LCP down and up, LOS and optical power, DFS radar, restarts), redacted
+(MAC, IP, device and host names, quoted names; `redact`); everything else of the log is never kept or sent. The answer
+is one plain sentence (no DOCSIS or T3 in it), what to tell the provider with the log's times, and the redacted lines
+in the details. Web pages' date stamps are no longer masked as phone numbers (`outline::DATE`). Not built: routers
+without a known menu path (the AI summarising redacted unknown lines), FRITZ!Box TR-064 `GetDeviceLog`.
+
 ## Layout
 
 ```
@@ -185,6 +231,7 @@ IPC details (agreed with GUI, `app/src-tauri/src/pipe.rs`):
 - `rollback` params: `{"run_id"}` → the updated result object (actions `rolled_back`; a summary note when some could not be undone).
 - `report` params `{}` → array of result objects, newest first. GUI parses date from `run_id` prefix `YYYY-MM-DDTHH:MM:SSZ-…`.
 - Events: client sends `{"id":0,"method":"subscribe"}`, service pushes `{"event":"auto_fixed","result":{…}}` (the watcher's repair, to everyone; automatic brightening, to that user only), `{"event":"flagged","category","root_cause","title","summary","run_id"?,"maybe_deliberate"?,"in_use"?}` (one flag, added or replaced: a quick check found it, use detection saw an attempt, or the watcher noticed the internet down, before it repairs and again with the report's summary when the repair didn't fix it) and `{"event":"cleared","category","root_cause"?}` (without `root_cause`: every flag of that category; sent when the watcher fixed it, any `fix` of that category ended fixed/healthy, or a check no longer finds it). A subscriber gets no `flagged` event for a problem its user hid (`dismiss`).
+- Phone to computer link (issue #42, `crates/cli/src/service/link.rs`; macOS and Windows): while an account session exists the service polls `GET /v1/link/pending` every 10 s (one request at a time; after errors 20 s doubling to 5 min; no request while signed out). An open request pushes `{"event":"phone_link","id","platform":"ios"|"android","model"}` each poll until the GUI reports a state for it; with no GUI subscribed the app is started for the console user first (macOS `open -b com.autoheal.app`, Windows a task in the user's session). A request no longer open pushes `{"event":"phone_link_closed","id"}`. `phone_check` params `{}` → the agent's `run_rules phone` result plus `phone`: none | seen | read (runs that read no phone are removed from History: the GUI asks every 3 s while it waits). `link_report` params `{id, state: opened|phone_seen|checking|done|failed, summary?, findings?}` → `POST /v1/link/{id}`; `{"ok":true}` or `{"error": code}` ("closed": expired or the phone gave up).
 - Errors: `{"id":1,"error":"plain text"}`.
 - Language: every request may carry `params.locale` (BCP 47 or POSIX, e.g. `"it-IT"`; `subscribe` too). The service
   answers in it: progress `step`s, the result's `summary`, findings' and actions' `summary`, `needs_user.prompt`,

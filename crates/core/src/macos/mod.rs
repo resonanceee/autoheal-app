@@ -14,6 +14,7 @@ pub mod driver;
 pub mod fixes;
 pub mod keyboard;
 pub mod net;
+pub mod phone;
 pub mod pointer;
 pub mod printer;
 pub mod probes;

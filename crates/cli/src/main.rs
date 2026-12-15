@@ -59,6 +59,13 @@ enum Cmd {
         #[arg(long, value_parser = ["internet", "audio", "printer", "slow", "pointer", "bluetooth", "driver", "camera", "display", "keyboard", "battery", "health"])]
         category: Option<String>,
     },
+    /// Watch the connection here (read-only, no service): one line per sample on stderr, then the watch's report as
+    /// JSON (issue #45). The service's watch is the one the app starts.
+    Watch {
+        /// How long, at most (the app's watch: 60).
+        #[arg(long, default_value_t = 60)]
+        minutes: u64,
+    },
     /// Undo the changes a fix run made.
     Rollback {
         run_id: String,
@@ -121,6 +128,16 @@ fn main() {
                 std::process::exit(2);
             });
             ("fix", json!({"category": target.category, "iface": target.iface, "answer": answers}), out)
+        }
+        Cmd::Watch { minutes } => {
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let offset = autoheal_core::watch::utc_offset();
+            let samples = autoheal_core::watch::run(&stop, std::time::Duration::from_secs(minutes * 60), |s, d| {
+                let w = s.wifi.as_ref().map_or("wired/none".to_string(), |w| format!("assoc={} rssi={:?} noise={:?} tx={:?} ch={:?}", w.associated, w.rssi, w.noise, w.tx_mbps, w.channel));
+                eprintln!("{} wifi[{w}] router={:?} internet={}/2 dns={} igd={} drops={}", autoheal_core::watch::clock(s.t, offset), s.gateway, s.internet, s.dns, s.wan.as_ref().map_or("-".into(), |x| format!("connected={} uptime={:?} err={:?}", x.connected, x.uptime_s, x.last_error)), d.len());
+            });
+            println!("{}", serde_json::to_string_pretty(&autoheal_core::watch::report(&samples, offset, false)).unwrap_or_default());
+            return;
         }
         Cmd::QuickCheck { category } => {
             // In this process, not through the service: the service runs these rounds itself (status.flagged).

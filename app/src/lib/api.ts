@@ -75,7 +75,25 @@ export interface Flag { category: Category; root_cause: string; title: string; s
 export type ServiceEvent =
   | { event: "auto_fixed"; result: Result }
   | ({ event: "flagged" } & Flag)
-  | { event: "cleared"; category: Category; root_cause?: string };
+  | { event: "cleared"; category: Category; root_cause?: string }
+  | PhoneLinkEvent
+  | { event: "phone_link_closed"; id: string }
+  | { event: "watch"; watch: WatchState }
+  | { event: "watch_done"; result: Result };
+/** The connection watch running in the service (issue #45): `summary` is the line the app shows. */
+export interface WatchState { running: true; minutes: number; drops: number; summary: string }
+/** Ends the connection watch now; its report (what it saw so far) comes as a `watch_done` event. */
+export const watchStop = (): Promise<unknown> => (useMock ? Promise.resolve() : invoke("watch_stop").catch(console.error));
+/** A phone signed in to this computer's account asks for a check (issue #42, the service's link.rs). */
+export type PhoneLinkEvent = { event: "phone_link"; id: string; platform: "ios" | "android"; model?: string };
+/** The service's phone check: a rules result with `phone`: none (nothing plugged in), seen (there, not readable yet:
+ *  locked, not trusted, not allowed) or read. */
+export type PhoneResult = Result & { phone: "none" | "seen" | "read" };
+export const phoneCheck = (): Promise<PhoneResult> => (useMock ? mock.phoneCheck() : invoke("phone_check"));
+export type LinkState = "opened" | "phone_seen" | "checking" | "done" | "failed";
+/** `{error: "closed"}`: the phone gave up or the request expired. */
+export const linkReport = (report: { id: string; state: LinkState; summary?: string; findings?: string[] }): Promise<{ ok?: true; error?: string }> =>
+  (useMock ? mock.linkReport(report) : invoke("link_report", { report }));
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 let useMock = !inTauri;
@@ -89,7 +107,7 @@ export const isMock = () => useMock;
 export interface Account { email: string; plan: "free"; used: number; limit: number; resets: string; computer_used?: number; upgrade_url?: string }
 /** `assistant`: "ready", or why Ask Autoheal can't run: "not_set_up" | "offline" | "unreachable" | "limit_reached" | "paused" |
  *  "sign_in_required" (older services: "invite_required" | "code_disabled"). `account`: null or missing = not signed in. */
-export interface ServiceStatus { online: boolean; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string }; account?: Account | null }
+export interface ServiceStatus { online: boolean; watch?: WatchState | null; assistant?: string; flagged?: Flag[]; categories?: string[]; test_build?: boolean; limit?: { summary: string }; account?: Account | null }
 export async function status(): Promise<ServiceStatus> {
   if (useMock) return mock.status();
   try {
@@ -343,6 +361,14 @@ export const signIn = (lang: string): Promise<{ flow: string; url: string } | { 
 /** `error` ("unreachable") is transient: keep polling. */
 export const signInPoll = (flow: string): Promise<{ status: "pending" | "done" | "expired" } | { error: string }> =>
   useMock ? mock.signInPoll() : invoke("sign_in_poll", { flow });
+/** The iPhone: the emailed code inside the app (no browser), for the flow `signIn` started; then `signInPoll` is not
+ *  needed, `signInCode` signs in. Errors: the proxy's codes (bad_code, code_expired, too_many, limit...). */
+export const signInEmail = (flow: string, email: string): Promise<{ ok: true } | { error: string }> => invoke("sign_in_email", { flow, email });
+export const signInCode = (flow: string, code: string): Promise<{ status: string } | { error: string }> => invoke("sign_in_code", { flow, code });
+/** The phone to computer link (issue #42). */
+export const linkStart = (): Promise<{ id: string }> => invoke("link_start");
+export const linkState = (id: string): Promise<{ state: string; summary?: string; findings?: string[] }> => invoke("link_state", { id });
+export const usbState = (): Promise<{ connected: boolean | null; configured?: boolean }> => invoke("usb_state");
 export const signOut = (): Promise<{ ok: true }> => (useMock ? mock.signOut() : invoke("sign_out"));
 /** Deletes the account, its sessions and its email address for good. */
 export const deleteAccount = (): Promise<{ ok?: true; error?: string }> => (useMock ? mock.deleteAccount() : invoke("delete_account"));
@@ -355,6 +381,7 @@ export const appVersion = (): Promise<string> => (inTauri ? getVersion() : Promi
 /** Where updates are announced: per OS the latest `version`, the oldest still allowed (`min`) and the download page.
  *  A plain GET: no cookies, no referrer, nothing about this computer. */
 export const DOWNLOAD = "https://autoheal.app/download/";
+export const PRIVACY = "https://autoheal.app/privacy/";
 export interface Release { version: string; min?: string; url: string }
 export async function latestRelease(os: string): Promise<Release | null> {
   if (!inTauri) return null;
@@ -405,7 +432,8 @@ export function onWindowBack(cb: () => void) {
 }
 
 export async function notify(title: string, body: string) {
-  if (!inTauri) return;
+  // Android: the webview has no Notification API (the plugin's permission check reads it) and v1 sends none.
+  if (!inTauri || "phone" in document.documentElement.dataset) return;
   if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;
   sendNotification({ title, body });
 }

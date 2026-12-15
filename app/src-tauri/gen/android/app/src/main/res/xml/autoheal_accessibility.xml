@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reads the screen only while a recipe runs; no key events, no text input. Gestures: a tap on a switch a recipe found
+     by meaning, when its row offers no click action. The content events keep the service's copy of the screen current
+     (without them a row Settings adds after it opens, like Android 16's Wi-Fi row, is never seen); they are ignored.
+     isAccessibilityTool: Android 14+ hides views marked accessibilityDataSensitive (Android 16's Wi-Fi switch in
+     Settings is one) from every service not declared a tool, so without it the Wi-Fi recipe finds nothing (tested on
+     the API 36 emulator). TESTER BUILDS ONLY: Play allows it only for apps built for people with disabilities; decide
+     before any store release (RECIPES.md, "Open questions"). -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/a11y_description"
+    android:canPerformGestures="true"
+    android:isAccessibilityTool="true"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100" />

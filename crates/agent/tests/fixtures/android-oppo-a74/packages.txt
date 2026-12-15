@@ -1,0 +1,12 @@
+package:com.viber.voip uid:10284
+package:com.google.android.gsf uid:10106
+package:com.heytap.pictorial uid:10237
+package:com.android.systemui uid:10185
+package:com.android.chrome uid:10134
+package:com.whatsapp uid:10283
+package:com.coloros.gallery3d uid:10112
+package:com.google.android.googlequicksearchbox uid:10108
+package:com.android.vending uid:10097
+package:com.google.android.apps.photos uid:10239
+package:com.google.android.gms uid:10106
+package:com.google.android.youtube uid:10148

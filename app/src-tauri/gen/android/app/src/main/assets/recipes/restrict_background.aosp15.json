@@ -1,0 +1,87 @@
+{
+  "recipe": "restrict_background",
+  "variant": "aosp15",
+  "note": "AOSP and Pixel, Android 15 and later: App info > App battery usage > Allow background usage, switched off. Unverified on a device yet.",
+  "match": {
+    "min_sdk": 35
+  },
+  "verify": "steps",
+  "steps": [
+    {
+      "open": "app_details",
+      "timeout_ms": 5000
+    },
+    {
+      "click": {
+        "scroll": true,
+        "texts": {
+          "en": [
+            "App battery usage",
+            "Battery"
+          ],
+          "it": [
+            "Utilizzo batteria app",
+            "Batteria"
+          ],
+          "de": [
+            "Akkunutzung durch App",
+            "Akku"
+          ],
+          "ru": [
+            "Расход заряда приложением",
+            "Батарея"
+          ]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "toggle": {
+        "want": false,
+        "role": "switch",
+        "texts": {
+          "en": [
+            "Allow background usage"
+          ],
+          "it": [
+            "Consenti utilizzo in background"
+          ],
+          "de": [
+            "Nutzung im Hintergrund zulassen"
+          ],
+          "ru": [
+            "Разрешить работу в фоновом режиме"
+          ]
+        }
+      },
+      "timeout_ms": 5000
+    },
+    {
+      "check": {
+        "want": false,
+        "role": "switch",
+        "texts": {
+          "en": [
+            "Allow background usage"
+          ],
+          "it": [
+            "Consenti utilizzo in background"
+          ],
+          "de": [
+            "Nutzung im Hintergrund zulassen"
+          ],
+          "ru": [
+            "Разрешить работу в фоновом режиме"
+          ]
+        }
+      },
+      "timeout_ms": 3000
+    },
+    {
+      "back": true
+    },
+    {
+      "back": true
+    }
+  ]
+}

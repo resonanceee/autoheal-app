@@ -399,6 +399,9 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
 
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
         self.say("Running Autoheal's standard checks");
+        if category == "phone" {
+            return crate::phone_android::check(&mut |s| self.say(s));
+        }
         let r = if category == "internet" {
             // In-process with this run's journal: one rollback covers rules and agent changes.
             let rules = win::rules();
@@ -476,6 +479,8 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
             "resync_clock" => self.resync_clock(),
             "repair_app" | "system_file_repair" => self.repair(name, args),
             "check_updates" => crate::updates::report(&update_state()),
+            "watch_connection" => crate::watch_call(args, || autoheal_core::watch::start(autoheal_core::run_user())),
+            "watch_result" => crate::watch_result(),
             "wifi_speed" => win::dispatch::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
             "start_updates" => {
                 let agreed = args["agreed"] == true;
