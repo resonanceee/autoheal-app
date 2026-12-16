@@ -65,6 +65,9 @@ fn blocked(code: &str) -> Report {
     r
 }
 
+/// What the phone's model does with photos (issue #46).
+const PHOTOS: &str = " If the person attached photos (router lights and cables, an error on screen), read them first and say what you see and what it means in the summary. Never repeat a password or WiFi key you see in a photo.";
+
 pub fn ask(phone: &dyn Phone, params: &Value, env: &Env) -> Report {
     let text = params["text"].as_str().unwrap_or("").trim().to_string();
     let conv = params["conversation_id"].as_str().unwrap_or("").to_string();
@@ -90,20 +93,32 @@ pub fn ask(phone: &dyn Phone, params: &Value, env: &Env) -> Report {
          What the phone reports right now, for you only (never repeat it): {facts} \
          Every reply, also to a follow-up, is this JSON only: {{\"summary\": \"one short sentence\", \"steps\": [\"short step\", ...]}} (at most 4 steps of at most 12 words each; steps may be empty)."
     );
+    // Photos (issue #46): only this request carries them; the conversation keeps that there were some.
+    let images = match autoheal_agent::photos::from_request(params) {
+        Ok(i) => i,
+        Err(e) => return report("freeform", Status::Failed, e),
+    };
     let mut convos = CONVOS.lock().unwrap_or_else(|e| e.into_inner());
     let turns = convos.get_or_insert_with(HashMap::new).entry(conv.clone()).or_default();
-    turns.push(json!({"role": "user", "content": text}));
-    let mut messages = vec![json!({"role": "system", "content": system})];
+    turns.push(json!({"role": "user", "content": format!("{text}{}", autoheal_agent::photos::note(images.len()))}));
+    let mut messages = vec![json!({"role": "system", "content": system + PHOTOS})];
     messages.extend(turns.iter().cloned());
+    if !images.is_empty() {
+        *messages.last_mut().expect("the user's message") = autoheal_agent::photos::user_message(&text, &images);
+    }
     const HAIKU: &str = "anthropic/claude-haiku-5.5";
-    let models = [if env.locale == "en" { "z-ai/glm-5.3-flash" } else { HAIKU }, HAIKU];
+    // A photo goes to Haiku only, as on the computer (`Config::vision_model`).
+    let models = [if env.locale == "en" && images.is_empty() { "z-ai/glm-5.3-flash" } else { HAIKU }, HAIKU];
     drop(convos);
     // A reply that is no answer (empty, or JSON without one: the phone's facts echoed back) is asked once more, of
     // Haiku, and is never shown as is. English asks a faster model first.
     let mut answer = None;
     for m in models {
         let body = json!({"model": m, "messages": messages, "response_format": {"type": "json_object"}, "max_tokens": 1000, "temperature": 0.2});
-        let resp = match h.chat(&body) {
+        let resp = h.chat(&body);
+        // Asking counts a question (or meets the limit, a pause, a sign-out): the account's numbers are asked anew.
+        forget_state();
+        let resp = match resp {
             Ok(v) => v,
             Err(e) if [SIGN_IN_REQUIRED, INVITE_REQUIRED, CODE_DISABLED].contains(&e.as_str()) => return blocked(&e),
             Err(e) => {

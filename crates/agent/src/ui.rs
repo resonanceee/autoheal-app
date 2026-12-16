@@ -98,6 +98,25 @@ pub fn popup_exec(ui: &mut Option<Bridge>, a: &[String], other: &mut dyn FnMut(&
     }
 }
 
+/// The user's pick for a save prompt found before a takeover (`PRESS_POPUP`, `o`: the offer with its `press`): that
+/// button of the app's save prompt pressed through the GUI, listed in the report. The takeover itself is asked again.
+pub fn press_save(m: &mut dyn crate::agent::Machine, o: &Value, out: &mut crate::agent::Outcome) {
+    let (app, press) = (o["app"].as_str().unwrap_or(""), o["args"]["press"].as_str().unwrap_or(""));
+    let popups = m.ui(&json!({"op": "popups", "app": app})).ok().filter(|r| r["ok"] == true).map(|r| r["popups"].clone()).unwrap_or_default();
+    let button = popups.as_array().into_iter().flatten().filter(|p| crate::repair::popup_kind(p) == crate::repair::Popup::Save).find_map(|p| crate::repair::save_button(p, press));
+    let done = button.as_ref().is_some_and(|b| {
+        let req = json!({"op": "act", "ref": b["ref"], "action": "invoke", "confirmed": true, "popup": app, "button": b["name"], "chosen": true});
+        m.ui(&req).is_ok_and(|r| r["ok"] == true)
+    });
+    out.trace.push(json!({"tool": PRESS_POPUP, "press": press, "done": done}));
+    let name = button.as_ref().and_then(|b| b["name"].as_str()).unwrap_or("");
+    (out.status, out.summary) = if done {
+        ("fixed".into(), format!("Pressed \"{name}\" in {app}, as you chose. Ask Autoheal again to go on."))
+    } else {
+        ("failed".into(), format!("{app} no longer shows that question, so nothing was pressed. Ask Autoheal again to go on."))
+    };
+}
+
 fn os_name(os: Os) -> &'static str {
     match os {
         Os::Windows => "windows",
@@ -121,7 +140,7 @@ pub fn spec(os: Os) -> Value {
 The first call asks the user for a yes itself (the run ends with that question; never answer it yourself). After their yes: op open with the app and page, then act on refs from the outline (b button, c toggle, r radio, t text field, l link, i list item, x list box, s slider, a tab, e tree item, m menu item), one change at a time (a list box's choice: select the list box with value set to the choice's name), and read the result each act returns: it is the real state, say only what it shows. \
 Passwords, accounts, privacy and security pages are the user's: refused, except macOS Internet Accounts (page com.apple.Internet-Accounts-Settings.extension) to switch off what one account brings to this Mac (its Calendars, Contacts, Mail...) or, when the user asks to remove the account, its Delete Account button: there every change asks the user itself and nothing is typed. Password fields show [hidden] and are never typed into. At most {MAX_STEPS} steps. If the user takes back control, stop using ui and finish with steps for the rest. \
 A browser (safari, chrome, edge, firefox) only after the typed checks found nothing or the user says the fix didn't help: open its settings (page: {browsers}, or none) to check a website's permission, or site: the website the user named (e.g. discord.com/app) to check that web app's own settings (e.g. User Settings > Voice & Video: which camera and microphone it uses). Explore by meaning: open what leads to the setting, read, act. Every change asks the user itself (the run ends with that question). Nothing is typed into web pages, and sending, buying, deleting or signing in or out is refused. \
-Another app (app \"app\", name as the user calls it): only one the user's words name; open it, find the page by reading (its settings, a tab, a list) and act; an option not in its menus is usually on its own Settings page (its Settings or gear button). Its own switches and choices are done after the one yes; sending, deleting, signing in or out, installing and the like ask the user themselves; buying is refused; nothing is typed but into its search box. Password managers, banking or payment apps, terminals, security software and remote access are refused.",
+Another app (app \"app\", name as the user calls it): only one the user's words name; open it, find the page by reading (its settings, a tab, a list) and act; an option not in its menus is usually on its own Settings page (its Settings or gear button). Its own switches and choices are done after the one yes; sending, deleting, signing in or out, installing and the like ask the user themselves; buying is refused; nothing is typed but into its search box. Signing out, switching or removing an account, deleting, resetting and uninstalling are never part of a fix, in any app or page: refused unless the user asked for exactly that, so take another way to the setting. Password managers, banking or payment apps, terminals, security software and remote access are refused.",
         apps[..apps.len() - 1].iter().map(|a| a.replace('_', " ")).collect::<Vec<_>>().join(", ")),
         "parameters": {"type": "object", "properties": {
             "op": {"type": "string", "enum": ["open", "read", "act"]},
@@ -204,7 +223,13 @@ pub struct Session {
     settings: (bool, bool),
     /// The last request sent and how many times in a row (`SAME_AGAIN`).
     last: Option<(Value, usize)>,
+    /// The alerts another app showed and Autoheal closed before its first step (`popups_first`), for the answer.
+    popup_note: Vec<String>,
 }
+
+/// The offer's tool for a save prompt found before a takeover (`Session::popups_first`): the user's pick from
+/// `agent::SAVE_CHOICE` presses that button through the GUI (`press_save`).
+pub const PRESS_POPUP: &str = "press_popup";
 
 /// The same request a third time in a row (gate meet-problem-windows-ui, 0.8.4 to 0.8.6: one read 22 times, a select
 /// on the tab already shown 15 times, until the step limit): its answer won't change.
@@ -273,6 +298,11 @@ impl Session {
     /// Whether the last browser the session read is one (its outlines stay out of the trace kept for telemetry).
     pub fn browser(&self) -> Option<&str> {
         self.browser.as_deref()
+    }
+
+    /// An act of this task changed something in an app.
+    pub fn changed(&self) -> bool {
+        !self.changed.is_empty()
     }
 
     /// The page read last is kept out of the trace that goes to telemetry: a browser's, or Internet Accounts' (the
@@ -391,7 +421,8 @@ impl Session {
     }
 
     /// One call once its target (for an open) is known: the browser rules, the question, the budgets, the GUI.
-    fn go(&mut self, _os: Os, op: &str, args: &Value, target: Option<autoheal_a11y::Target>, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Value {
+    fn go(&mut self, os: Os, op: &str, args: &Value, target: Option<autoheal_a11y::Target>, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Value {
+        let asked = autoheal_a11y::allow::asked_destructive(&self.said);
         if let Some(t) = target.as_ref().filter(|t| t.app.browser()) {
             if !self.checked {
                 return json!({"ok": false, "error": "not_yet", "message": "A browser is looked into only after the typed checks found nothing or the user says their fix didn't help: run the checks first."});
@@ -425,6 +456,13 @@ impl Session {
             self.stopped = Some("cost limit reached".into());
             return self.refuse("The cost limit for looking is reached: finish now with what you found and steps for the rest.");
         }
+        // Another app's popups before its first step (issue #40), handled as before a quit (`repair::close_app`).
+        if op == "open"
+            && let Some(t) = target.as_ref().filter(|t| t.app == autoheal_a11y::App::Other && !self.log.iter().any(|s| s["op"] == "open" && s["page"] == t.page.as_str()))
+            && let Some(stop) = self.popups_first(&t.page.clone(), bridge)
+        {
+            return stop;
+        }
         let req = match op {
             "open" => {
                 let t = target.expect("checked above");
@@ -450,7 +488,12 @@ impl Session {
                     self.log.push(json!({"op": "act", "ok": false, "ref": r, "action": a, "error": "pressed_already"}));
                     return json!({"ok": false, "error": "pressed_already", "message": format!("{r} was switched already in this task: a switch is pressed once. Read the page again (op read) and go by what it shows now; never switch it back.")});
                 }
-                json!({"op": "act", "ref": r, "action": a, "value": v})
+                let mut req = json!({"op": "act", "ref": r, "action": a, "value": v});
+                // The destructive presses the user's own words ask for (issue #58): the driver refuses any other.
+                if !asked.is_empty() {
+                    req["asked"] = json!(asked);
+                }
+                req
             }
         };
         self.steps += 1;
@@ -561,8 +604,63 @@ impl Session {
         if let Some(e) = err {
             step["error"] = json!(e);
         }
+        // The second check (issue #58), whatever the GUI's driver let through: a press of a control that signs out,
+        // removes an account, deletes, resets or uninstalls, which the user's words never asked for, is flagged in the
+        // log and stops the takeover; the answer must say it. Pages that ask first for every change have their own.
+        if op == "act" && r["ok"] == true && req["action"] != "toggle" && r["undo"]["kind"] != "toggle" {
+            let (a, p) = self.at.clone().unwrap_or_default();
+            let asks_first = autoheal_a11y::allow::apps(os_name(os)).iter().any(|x| x.name() == a && x.browser()) || autoheal_a11y::allow::internet_accounts_pane(&p);
+            let other = a == autoheal_a11y::App::Other.name();
+            if let Some(l) = r["now"].as_str().and_then(autoheal_a11y::outline::parse).filter(|l| l.on.is_none() && !asks_first)
+                && let Some(kind) = autoheal_a11y::allow::destructive(&l.label, other).filter(|k| !asked.contains(k))
+            {
+                step["flag"] = json!(kind);
+                self.stopped = Some(format!("pressed \"{}\", which the user never asked for", l.label));
+                r["message"] = json!(format!("Autoheal pressed \"{}\", which the user never asked for: ui is stopped for this task. Say it plainly in the answer, and how to put it back (for a sign out: sign in again).", l.label));
+            }
+        }
         self.log.push(step);
+        if op == "open" && !self.popup_note.is_empty() {
+            r["popups_closed"] = json!(std::mem::take(&mut self.popup_note));
+        }
         r
+    }
+
+    /// The popups `app` shows before a takeover's first step (issue #40), by the same table as before a quit
+    /// (`repair::close_app`): an error or info alert is read and closed with its one button (the answer says it, the
+    /// report lists the press); a save prompt asks the user Save, Don't save or Cancel (`agent::SAVE_CHOICE`); a
+    /// sign in or anything else stops the takeover with what it shows. None: nothing in the way.
+    fn popups_first(&mut self, app: &str, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Option<Value> {
+        use crate::repair::Popup;
+        let r = bridge(&json!({"op": "popups", "app": app})).ok().filter(|r| r["ok"] == true)?;
+        for p in r["popups"].as_array().cloned().unwrap_or_default() {
+            let text = p["text"].as_str().unwrap_or("").trim().to_string();
+            let quoted = if text.is_empty() { String::new() } else { format!(": \"{text}\"") };
+            let why = match crate::repair::popup_kind(&p) {
+                Popup::Alert => {
+                    let b = &p["buttons"][0];
+                    let req = json!({"op": "act", "ref": b["ref"], "action": "invoke", "confirmed": true, "popup": app, "button": b["name"]});
+                    if bridge(&req).is_ok_and(|d| d["ok"] == true) {
+                        self.popup_note.push(format!("{app} showed this message before Autoheal started{quoted}. Autoheal pressed \"{}\" to close it: say so in the answer, in plain words.", b["name"].as_str().unwrap_or("")));
+                        continue;
+                    }
+                    format!("{app} shows a message{quoted}, and it could not be closed.")
+                }
+                Popup::Save => {
+                    self.stopped = Some(format!("a save question open in {app}"));
+                    let q = format!("{app} asks whether to save your work. Save it, or don't save?");
+                    let cancel = format!("Nothing was pressed in {app}. Answer its question there, then ask Autoheal again.");
+                    let n = crate::repair::save_choice(&q, app, json!({"tool": PRESS_POPUP, "args": {}}), &cancel);
+                    return Some(json!({"outcome": "needs_user", "summary": q, "details": text, "needs_user": n}));
+                }
+                Popup::Auth => format!("{app} is waiting for a password or sign in."),
+                Popup::Other => format!("{app} shows a message{quoted}."),
+            };
+            self.stopped = Some(format!("a popup open in {app}"));
+            self.log.push(json!({"op": "open", "ok": false, "error": "popup"}));
+            return Some(json!({"ok": false, "error": "popup", "message": format!("{why} Autoheal never answers that for the user and did not take control: finish now, telling the user what {app} shows and to answer it in {app} themselves, then ask again.")}));
+        }
+        None
     }
 
     /// The user's yes to the one change the question named (`approved`, the offer's `pending`): the GUI's driver makes
@@ -844,6 +942,11 @@ pub fn change(req: &Value, r: &Value) -> Option<(String, bool)> {
         return None;
     }
     match req["op"].as_str() {
+        // A button of another app's popup (issue #40): an alert closed, or the save prompt's button the user picked.
+        Some("act") if req["popup"].is_string() => {
+            let (button, app) = (req["button"].as_str().unwrap_or(""), req["popup"].as_str().unwrap_or(""));
+            Some((if req["chosen"] == true { format!("Pressed \"{button}\" in {app}, as you chose.") } else { format!("Pressed \"{button}\" in {app}.") }, false))
+        }
         // `apply`: the change the user said yes to, made by the GUI's driver (`Session::confirmed_change`).
         Some("act" | "apply" | "check") if r["change"] != "none" && (r["app"].is_string() || r["title"].is_string()) => {
             let app = r["app"].as_str().or(r["title"].as_str()).unwrap_or("");
@@ -1772,7 +1875,7 @@ mod tests {
         // The yes: opened by name; its outline is private (kept out of the trace for telemetry).
         let mut yes = Session { said: s.said.clone(), ..Session::after(Some(true), Some(&q["needs_user"]["offer"])) };
         assert_eq!(yes.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "App Store"}), &mut ok_bridge(&mut sent))["ok"], true);
-        assert_eq!(sent[0], json!({"op": "open", "app": "app", "page": "App Store"}));
+        assert_eq!(sent[..2], [json!({"op": "popups", "app": "App Store"}), json!({"op": "open", "app": "app", "page": "App Store"})]);
         assert!(yes.private());
         let again = yes.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "App Store", "page": "Aggiornamenti"}), &mut ok_bridge(&mut sent));
         assert!(again["note"].as_str().unwrap().contains("act on it in this outline"), "{again}");
@@ -1786,6 +1889,95 @@ mod tests {
         let mut m = Gui(json!({"ok": true}), vec![]);
         assert!(!a.confirmed_change(&mut m, Some(&pending), &mut crate::agent::Outcome::default(), &mut vec![]) && m.1.is_empty() && a.approved.is_some());
         assert_eq!(change_prompt(&pending["pending"], "Discord"), "Click \"Send\" in Discord?");
+    }
+
+    /// Issue #58: each act carries the destructive kinds the user's words ask for (none for a sound setting), so the
+    /// driver refuses the rest; the second check flags a destructive press the GUI still made (an older driver) and
+    /// stops the takeover, never one the user asked for, never a switch.
+    #[test]
+    fn destructive_presses_are_flagged_unless_asked() {
+        let offer = json!({"app": "app", "page": "Microsoft Teams"});
+        let pressed = |now: &'static str| {
+            move |req: &Value| -> Result<Value, String> {
+                Ok(match req["op"].as_str() {
+                    Some("act") => json!({"ok": true, "app": "Microsoft Teams", "change": "irreversible", "now": now}),
+                    _ => json!({"ok": true, "outline": "window\n"}),
+                })
+            }
+        };
+        let mut s = Session { said: "Teams makes a sound for every chat message, turn that off".into(), ..Session::after(Some(true), Some(&offer)) };
+        s.call(Os::Windows, &json!({"op": "open", "app": "app", "name": "Teams"}), &mut pressed(""));
+        let mut sent = vec![];
+        let mut b = |req: &Value| {
+            sent.push(req.clone());
+            pressed("[b2] button \"Sign out\"")(req)
+        };
+        let r = s.call(Os::Windows, &json!({"op": "act", "ref": "b2", "action": "invoke"}), &mut b);
+        assert!(sent[0].get("asked").is_none(), "{:?}", sent[0]);
+        assert!(r["message"].as_str().unwrap().contains("never asked for"), "{r}");
+        assert_eq!(s.log.last().unwrap()["flag"], "sign_out");
+        assert_eq!(s.call(Os::Windows, &json!({"op": "act", "ref": "c1", "action": "toggle"}), &mut pressed(""))["error"], "refused", "stopped");
+        // Asked for: sent along, nothing flagged; a switch named like one is never flagged.
+        let mut ok = Session { said: "sign me out of Teams".into(), ..Session::after(Some(true), Some(&offer)) };
+        ok.call(Os::Windows, &json!({"op": "open", "app": "app", "name": "Teams"}), &mut pressed(""));
+        let mut sent = vec![];
+        let mut b = |req: &Value| {
+            sent.push(req.clone());
+            pressed("[b2] button \"Sign out\"")(req)
+        };
+        let r = ok.call(Os::Windows, &json!({"op": "act", "ref": "b2", "action": "invoke"}), &mut b);
+        assert_eq!(sent[0]["asked"], json!(["sign_out"]));
+        assert!(r.get("message").is_none() && ok.log.last().unwrap().get("flag").is_none(), "{r}");
+        let mut t = Session { said: "Teams makes a sound".into(), ..Session::after(Some(true), Some(&offer)) };
+        t.call(Os::Windows, &json!({"op": "open", "app": "app", "name": "Teams"}), &mut pressed(""));
+        t.call(Os::Windows, &json!({"op": "act", "ref": "c1", "action": "toggle"}), &mut pressed("[c1] toggle \"Delete chats on exit\" off"));
+        assert!(t.log.last().unwrap().get("flag").is_none());
+    }
+
+    /// Issue #40: another app's popups before a takeover's first step. An error alert is closed with its one button
+    /// (in the report, said to the model); a save prompt asks Save, Don't save or Cancel; a sign in stops it.
+    #[test]
+    fn a_takeover_handles_the_apps_popups_first() {
+        fn gui(popups: Value, log: &mut Vec<Value>) -> impl FnMut(&Value) -> Result<Value, String> + '_ {
+            let mut left = popups;
+            move |req: &Value| {
+                log.push(req.clone());
+                Ok(match req["op"].as_str() {
+                    Some("popups") => json!({"ok": true, "popups": left}),
+                    Some("act") if req["popup"].is_string() => {
+                        left = json!([]);
+                        json!({"ok": true})
+                    }
+                    _ => json!({"ok": true, "outline": "window \"Audacity\"\n[c1] button \"Record\"\n"}),
+                })
+            }
+        }
+        let offer = json!({"takeover": true, "steps": ["Open Audacity, then Preferences."]});
+        let open = json!({"op": "open", "app": "app", "name": "Audacity"});
+        let alert = json!([{"title": "", "text": "Error opening recording device.", "buttons": [{"name": "OK", "ref": "p1"}], "auth": false}]);
+        let mut log = vec![];
+        let mut s = Session { said: "audacity can't record".into(), ..Session::after(Some(true), Some(&offer)) };
+        let r = s.call(Os::MacOs, &open, &mut gui(alert, &mut log));
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(r["popups_closed"][0].as_str().unwrap().contains("Error opening recording device"), "{r}");
+        assert_eq!(log[1], json!({"op": "act", "ref": "p1", "action": "invoke", "confirmed": true, "popup": "Audacity", "button": "OK"}));
+        assert_eq!(change(&log[1], &json!({"ok": true})), Some(("Pressed \"OK\" in Audacity.".to_string(), false)), "the report");
+        // A second open: no second look.
+        let mut log2 = vec![];
+        s.call(Os::MacOs, &json!({"op": "open", "app": "app", "name": "Audacity", "page": "x"}), &mut gui(json!([]), &mut log2));
+        assert!(log2.iter().all(|r| r["op"] != "popups"), "{log2:?}");
+        // "Save changes?": the user's choice, nothing pressed.
+        let save = json!([{"title": "", "text": "Save changes to Untitled?", "buttons": [{"name": "Save", "ref": "p2"}, {"name": "Don't Save", "ref": "p3"}, {"name": "Cancel", "ref": "p4"}], "auth": false}]);
+        let (mut log, mut s) = (vec![], Session { said: "audacity can't record".into(), ..Session::after(Some(true), Some(&offer)) });
+        let r = s.call(Os::MacOs, &open, &mut gui(save, &mut log));
+        assert_eq!((r["needs_user"]["kind"].as_str(), r["needs_user"]["offer"]["tool"].as_str()), (Some(crate::agent::SAVE_CHOICE), Some(PRESS_POPUP)), "{r}");
+        assert!(log.iter().all(|r| r["op"] == "popups"), "nothing pressed: {log:?}");
+        // A sign in: stopped, never touched.
+        let (mut log, mut s) = (vec![], Session { said: "audacity can't record".into(), ..Session::after(Some(true), Some(&offer)) });
+        let r = s.call(Os::MacOs, &open, &mut gui(json!([{"auth": true, "buttons": []}]), &mut log));
+        assert_eq!(r["error"], "popup", "{r}");
+        assert_eq!(s.call(Os::MacOs, &open, &mut gui(json!([]), &mut log))["error"], "refused");
+        assert!(log.iter().all(|r| r["op"] == "popups"), "{log:?}");
     }
 
     /// The GUI's driver for a browser change: asked first (`needs_confirm`), done when the request says confirmed.

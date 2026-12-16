@@ -5,7 +5,9 @@ import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { runsCode } from "./opensafe";
 import * as mock from "./mock";
 import { t } from "./strings.svelte";
 import type { A11yStatus } from "./a11yguide";
@@ -24,7 +26,15 @@ export interface Action { fix: string; status: "applied" | "failed" | "rolled_ba
 /** File recovery in the chat: `finds` (shown with a preview; `choose_found`: the answer is one's id, `confirm_action`:
  *  the one find), `more` not shown (the recovery screen has them, searching `query`); `confirm_fda`: the query to search
  *  once Full Disk Access is there. */
-export interface NeedsUser { kind: string; prompt: string; ssid?: string; options?: string[]; query?: string; finds?: Found[]; more?: number; router?: { app: string; page: string } }
+export interface NeedsUser {
+  kind: string; prompt: string; ssid?: string; options?: string[]; query?: string; finds?: Found[]; more?: number; router?: { app: string; page: string };
+  /** `choose_trash` (issue #48): the big files to pick from, the disk's free and total bytes, where "Copy first" can
+   *  copy to; `copied`: they are copied already, only the move is left. The answer: `trash:<ids>`, `copy:<ids>|<folder>`
+   *  or `keep`. */
+  files?: BigFile[]; free?: number; size?: number; destinations?: Destination[]; copied?: boolean;
+}
+export interface BigFile { id: string; name: string; from: string; size: number; when?: string | null; video?: boolean }
+export interface Destination { name: string; path: string; kind: "drive" | "icloud" }
 export interface Result {
   run_id: string;
   category: Category;
@@ -52,6 +62,8 @@ export interface Result {
   order?: boolean;
   /** A check's result whose steps Ask Autoheal does itself on this computer (service `assistable`): "Let Autoheal do it". */
   assist?: boolean;
+  /** The answer asks for a photo (issue #46): the chat offers "Add photo" under it. */
+  photo?: boolean;
 }
 /** `pct` is absent for open-ended (AI) runs. */
 export interface Progress { step: string; pct?: number }
@@ -66,6 +78,8 @@ export interface RunParams {
   conversation_id?: string;
   /** With `run_id`: "Let Autoheal do it" on that result; Ask Autoheal starts with its own offer for it. */
   assist?: boolean;
+  /** Photos sent with this message (photos.ts `shrink`: JPEG data URLs, at most 3). Only this message carries them. */
+  images?: string[];
 }
 export type TrayState = "ok" | "fixing" | "problem";
 /** A problem the service noticed in the background (`status.flagged`, `flagged` events), keyed by category + root_cause.
@@ -96,7 +110,8 @@ export const linkReport = (report: { id: string; state: LinkState; summary?: str
   (useMock ? mock.linkReport(report) : invoke("link_report", { report }));
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-let useMock = !inTauri;
+// VITE_AUTOHEAL_MOCK=1: a debug phone build answers from the mock (layout screenshots without an account).
+let useMock = !inTauri || import.meta.env.VITE_AUTOHEAL_MOCK === "1";
 export const isMock = () => useMock;
 
 /** Called first: decides pipe vs mock. Throws if the service is unreachable in a release build. `categories`: what the
@@ -160,7 +175,10 @@ export interface Dismissed { category: Category; root_cause: string; title: stri
 /** Per-user preferences the service keeps. `auto_brightness`: background checks may point out a very dark screen
  *  (default off; then the service brightens it by itself for that user). `dismissed`: missing from a service that can't hide flags.
  *  `warn_bluetooth`: Bluetooth switched off is flagged (default off); missing from an older service. */
-export interface Prefs { auto_brightness: boolean; dismissed?: Dismissed[]; share_chats?: boolean; warn_bluetooth?: boolean }
+export interface Prefs { auto_brightness: boolean; dismissed?: Dismissed[]; share_chats?: boolean; warn_bluetooth?: boolean; baseline?: Choice[] | null }
+/** Issue #53: the user's answer for a possibly deliberate state (the first scan's "On purpose?", a flag's keep), or
+ *  "policy" for one the organisation set. `at`: unix seconds. Missing from an older service (`dismissed` instead). */
+export interface Choice { category: Category; root_cause: string; title: string; decision: "keep" | "fixed" | "policy"; at: number }
 
 /** Beta: a click in Ask Autoheal only the app sees, for the shared conversation (the service drops it when sharing
  *  is off). Best effort, never awaited. */
@@ -177,6 +195,11 @@ export const setPrefs = (set: Partial<Prefs>): Promise<Prefs> => (useMock ? mock
 /** Hides a background flag from this user (`again`: shows it again); resolves to the preferences now in force. */
 export const dismiss = (f: { category: Category; root_cause: string }, again = false): Promise<Prefs> =>
   useMock ? mock.dismiss(f, again) : invoke<Prefs>("dismiss", { category: f.category, rootCause: f.root_cause, again });
+
+/** Records the user's answer for a possibly deliberate state ("reset": asked again at the next scan); resolves to the
+ *  preferences now in force. */
+export const choose = (f: { category: Category; root_cause: string }, decision: "keep" | "fixed" | "reset"): Promise<Prefs> =>
+  useMock ? mock.choose(f, decision) : invoke<Prefs>("choose", { category: f.category, rootCause: f.root_cause, decision });
 
 /** Windows tour: keep the tray icon next to the clock. Resolves true only when Windows took the setting.
  *  The mock says yes, unless `?tray=fail`. */
@@ -266,6 +289,10 @@ export async function saveReport(name: string, doc: ReportDoc, json: string): Pr
 
 /** Opens the file manager with the file selected (Explorer, Finder; Linux: FileManager1 ShowItems, else the folder). */
 export const revealFile = (path: string): Promise<void> => (inTauri ? revealItemInDir(path) : Promise.resolve());
+/** Opens a file in its default app; programs, installers and disk images are only shown in their folder (opensafe.ts). */
+export const openFile = (path: string): Promise<void> => (!inTauri ? Promise.resolve() : runsCode(path) ? revealItemInDir(path) : openPath(path));
+/** "Copy first" to a folder of the user's choice: the system's folder picker (null: cancelled). */
+export const pickFolder = (): Promise<string | null> => (inTauri ? openDialog({ directory: true, multiple: false }) : Promise.resolve(mock.pickedFolder()));
 
 // Recover a deleted file (Windows, macOS, Linux): the service's recover_search / recover_restore.
 export type RecoverFolder = "desktop" | "documents" | "downloads" | "pictures";
@@ -366,8 +393,11 @@ export const signInPoll = (flow: string): Promise<{ status: "pending" | "done" |
 export const signInEmail = (flow: string, email: string): Promise<{ ok: true } | { error: string }> => invoke("sign_in_email", { flow, email });
 export const signInCode = (flow: string, code: string): Promise<{ status: string } | { error: string }> => invoke("sign_in_code", { flow, code });
 /** The phone to computer link (issue #42). */
-export const linkStart = (): Promise<{ id: string }> => invoke("link_start");
-export const linkState = (id: string): Promise<{ state: string; summary?: string; findings?: string[] }> => invoke("link_state", { id });
+export const linkStart = (): Promise<{ id: string; expires_in?: number }> => (useMock ? mock.linkStart() : invoke("link_start"));
+export const linkState = (id: string): Promise<{ state: string; summary?: string; findings?: string[] }> =>
+  useMock ? mock.linkState() : invoke("link_state", { id });
+/** The phone gave up: the request closes, and the computer's view with it. */
+export const linkCancel = (id: string): Promise<unknown> => (useMock ? mock.linkCancel(id) : invoke("link_cancel", { id }));
 export const usbState = (): Promise<{ connected: boolean | null; configured?: boolean }> => invoke("usb_state");
 export const signOut = (): Promise<{ ok: true }> => (useMock ? mock.signOut() : invoke("sign_out"));
 /** Deletes the account, its sessions and its email address for good. */

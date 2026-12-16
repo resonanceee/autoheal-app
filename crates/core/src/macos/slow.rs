@@ -398,7 +398,7 @@ impl crate::health::Target for Ctx {
 const HEALTH_FIXES: &[Fix<Ctx>] = &[Fix { name: "clean_temp_files", description: "Delete cache and temporary files older than a week", run: clean_temp_files }];
 
 /// What the health sweep finds on this Mac (read-only): disk, old caches, memory, login items (launch agents of the
-/// user at the desktop and of every user; macOS's own live in /System).
+/// user at the desktop and of every user whose program is still there; macOS's own live in /System).
 pub fn health_items() -> Vec<crate::health::Item> {
     let (free, size) = space(DATA_VOLUME).or_else(|| space("/")).unwrap_or((f64::MAX, 0.0));
     let cut = SystemTime::now() - WEEK;
@@ -409,7 +409,9 @@ pub fn health_items() -> Vec<crate::health::Item> {
         agents.push(h.join("Library/LaunchAgents"));
     }
     let temp: u64 = dirs.iter().map(|d| sweep(d, Some(cut), false)).sum();
-    let plists = |d: &PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "plist")).count();
+    let plists = |d: &PathBuf| {
+        std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "plist") && crate::health::login_item_live(&e.path())).count()
+    };
     let total_mb = NSProcessInfo::processInfo().physicalMemory() as f64 / 1048576.0;
     let avail_mb = sysctl_i32("kern.memorystatus_level").map_or(f64::MAX, |l| total_mb * l as f64 / 100.0);
     crate::health::unix_items(agents.iter().map(plists).sum(), free, size, avail_mb, total_mb, temp as f64)

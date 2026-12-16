@@ -142,6 +142,11 @@ pub struct Rule {
     /// in: `manual`). Applied by `filled`.
     #[serde(default)]
     pub maybe_deliberate_if: String,
+    /// Set by the organisation (Group Policy, MDM, a configuration profile, a browser's managed policy): never asked,
+    /// never fixed (no `fixes`), never a background flag; its texts say "Your organisation set this. Ask your IT
+    /// department." The first scan lists it as the organisation's (`quick::Flag::policy`).
+    #[serde(default)]
+    pub policy: bool,
     /// Yes/no question asked before any fix of this rule runs while its state may be the user's choice (after
     /// `maybe_deliberate_if`), even in a run the user started: the fix would undo a setting they may want.
     #[serde(default)]
@@ -237,6 +242,9 @@ impl Rules {
             }
             if !r.ask.is_empty() && !r.maybe_deliberate && r.maybe_deliberate_if.is_empty() {
                 return Err(format!("rule {} asks but is never maybe_deliberate", r.id));
+            }
+            if r.policy && !r.fixes.is_empty() {
+                return Err(format!("rule {} is the organisation's but has fixes", r.id));
             }
         }
         Ok(())
@@ -656,7 +664,7 @@ pub fn flags(category: &str, rules: &Rules, findings: &[Finding]) -> Vec<Flag> {
     for (f, r) in findings.iter().filter(|f| !f.ok).filter_map(|f| Some((f, rules.find(&f.id)?))) {
         if !out.iter().any(|x| x.root_cause == r.id) {
             let r = r.filled(&f.evidence);
-            out.push(Flag { maybe_deliberate: r.maybe_deliberate, ..Flag::new(category, &r.id, &r.title, &r.problem) });
+            out.push(Flag { maybe_deliberate: r.maybe_deliberate, policy: r.policy, ..Flag::new(category, &r.id, &r.title, &r.problem) });
         }
     }
     out
@@ -1233,6 +1241,45 @@ steps = ["Open {site} in {browser}."]
             let eng = Engine { rules: &rules, probes: &probes, fixes: &fixes };
             let first = eng.cause(&mut Fake { broken: vec!["weak", "dns"], ..Default::default() }).map(|r| r.id);
             assert_eq!(first.as_deref(), Some("dns.unreachable"), "even when an advisory comes first");
+        }
+    }
+
+    fn probe_pointer(c: &mut Fake) -> Vec<Finding> {
+        let mut out = vec![Finding::ok("pointer.devices", Layer::Local, "found", json!({}))];
+        if c.broken.contains(&"fast") {
+            out.push(Finding::bad("pointer.speed_extreme", Layer::Local, "fastest", json!({"mouse": 3.0})));
+        }
+        if c.broken.contains(&"mouse") {
+            out.push(Finding::bad("pointer.mouse_not_working", Layer::Local, "mouse", json!({})));
+        }
+        out
+    }
+
+    /// Issue #53: the pointer speed at either end (macOS 27.3, set on purpose) is a neutral tip under a click on Pointer,
+    /// never its cause, and never a background flag; a real fault in the same run is still the cause.
+    #[test]
+    fn an_extreme_pointer_speed_is_only_a_tip() {
+        for text in [include_str!("../../../rules/macos/pointer.toml"), include_str!("../../../rules/linux/pointer.toml")] {
+            let rules = Rules::parse(text).unwrap();
+            let rule = rules.find("pointer.speed_extreme").unwrap();
+            assert!(rule.advisory && rule.maybe_deliberate && rule.fixes.is_empty());
+            assert!(rule.problem.starts_with("Your pointer speed is set to the fastest or slowest setting."), "{}", rule.problem);
+            let probes = [Probe { name: "pointer", description: "", run: probe_pointer }];
+            let eng = Engine { rules: &rules, probes: &probes, fixes: &[] };
+            let tip = [vec![rule.problem.clone()], rule.steps.clone()].concat();
+            let fix = eng.fix(&mut Fake { broken: vec!["fast"], ..Default::default() }, "p1", &mut Journal::new("p1", None), &mut |_, _| {});
+            let diag = eng.report_diagnosis(&mut Fake { broken: vec!["fast"], ..Default::default() }, "p2", &mut |_, _| {});
+            for r in [fix, diag] {
+                assert_eq!((r.status, r.root_cause.clone()), (Status::Healthy, None));
+                assert_eq!(r.tips[..tip.len()], tip[..], "the tip first, then the healthy tips");
+                assert!(r.findings.iter().any(|f| f.id == "pointer.speed_extreme" && !f.ok), "the finding stays for Ask Autoheal");
+            }
+            if rules.find("pointer.mouse_not_working").is_some() {
+                let cause = eng.cause(&mut Fake { broken: vec!["fast", "mouse"], ..Default::default() }).map(|r| r.id);
+                assert_eq!(cause.as_deref(), Some("pointer.mouse_not_working"), "a real fault is still the cause");
+            }
+            let found = flags("pointer", &rules, &[Finding::bad("pointer.speed_extreme", Layer::Local, "x", json!({}))]);
+            assert!(found.iter().all(|f| !crate::quick::deviates(&f.category, &f.root_cause, f.maybe_deliberate, f.policy, None)), "never raised before the user's baseline");
         }
     }
 

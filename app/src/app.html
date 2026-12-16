@@ -19,14 +19,20 @@
         if (os === "android" || os === "ios") d.dataset.phone = "";
         // The iPhone's keyboard covers the page instead of shrinking it: --kb is how much it covers, so the app (and the
         // chat box at its bottom) ends above it.
-        if (os === "ios" && window.visualViewport) {
-          var vv = window.visualViewport;
+        // Android shrinks the page itself instead (so --kb stays 0 there): the keyboard is up when the page is much
+        // shorter than the tallest it was at this width while a text field has focus.
+        if ((os === "ios" || os === "android") && window.visualViewport) {
+          var vv = window.visualViewport, tallest = 0, wide = 0;
           var kb = function () {
             var h = Math.max(0, Math.round(window.innerHeight - vv.height));
             d.style.setProperty("--kb", h + "px");
+            if (innerWidth !== wide) { wide = innerWidth; tallest = 0; }
+            tallest = Math.max(tallest, innerHeight);
+            var a = document.activeElement;
+            var up = os === "ios" ? h > 80 : tallest - vv.height > 120 && !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
             // The keyboard is up: the bottom bar steps aside for the text being typed.
-            if (h > 80) d.dataset.softkb = ""; else delete d.dataset.softkb;
-            window.scrollTo(0, 0);
+            if (up) d.dataset.softkb = ""; else delete d.dataset.softkb;
+            if (os === "ios") window.scrollTo(0, 0);
           };
           // WebKit reports the new height late: read it again while the keyboard slides in or out.
           var soon = function () { kb(); setTimeout(kb, 100); setTimeout(kb, 350); setTimeout(kb, 700); };

@@ -188,6 +188,12 @@ async fn dismiss(category: String, root_cause: String, again: bool) -> Result<Va
     pipe::request(if again { "undismiss" } else { "dismiss" }, json!({ "category": category, "root_cause": root_cause }), |_| {}).await
 }
 
+/// Records the user's answer for a possibly deliberate state (issue #53): keep, fixed or reset; answers their prefs.
+#[tauri::command]
+async fn choose(category: String, root_cause: String, decision: String) -> Result<Value, String> {
+    pipe::request("choose", json!({ "category": category, "root_cause": root_cause, "decision": decision }), |_| {}).await
+}
+
 /// Ends the connection watch (issue #45) now: `{"stopped": bool}`.
 #[tauri::command]
 async fn watch_stop() -> Result<Value, String> {
@@ -606,9 +612,10 @@ fn run_desktop() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         // Used from Rust only (update.rs): no updater permission for the page.
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, report_problem, sign_in, sign_in_poll, sign_out, delete_account, phone_check, link_report, dismiss, watch_stop, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
+        .invoke_handler(tauri::generate_handler![status, run, set_locale, prefs, chat_event, report_problem, sign_in, sign_in_poll, sign_out, delete_account, phone_check, link_report, dismiss, choose, watch_stop, forget_chats, cancel, rollback, history, first_scan, restart, save_report,
             stt::stt_available, stt::stt_model, stt::stt_start, stt::stt_stop,
             recover_search, recover_restore, recover_preview, recover_points, recover_missing, open_file_history, open_time_machine, open_full_disk_access, set_tray, window_effect,
             tray_promo::tray_promote, tray_promo::tray_decline, tray_promo::tray_host,

@@ -31,6 +31,8 @@ steps = ["Restart the computer.", "If Bluetooth is still missing, unplug the USB
 
 [[rule]]
 id = "bluetooth.service_stopped"
+# Disabled at startup, masked or not installed: switched off on purpose (issue #53), so never a background flag.
+maybe_deliberate_if = "by_choice"
 title = "The Bluetooth service is off"
 fixes = ["start_bluetooth_service"]
 problem = "The Bluetooth service is switched off, so Bluetooth devices can't connect."

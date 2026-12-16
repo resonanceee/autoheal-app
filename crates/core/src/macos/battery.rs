@@ -43,8 +43,26 @@ const NO_CURRENT_MA: i64 = 50;
 /// Chargers under this (W) can't charge a MacBook while it is in use (phone chargers are 5-20 W).
 const WEAK_WATTS: f64 = 30.0;
 
-fn battery() -> Option<Value> {
+/// The AppleSmartBattery entry, also when it says no battery is installed (some desktops have one, issue #54).
+fn entry() -> Option<Value> {
     read::ioreg_class("AppleSmartBattery").into_iter().next()
+}
+
+/// The battery's entry when one is installed: health and charging mean nothing without it.
+fn battery() -> Option<Value> {
+    entry().filter(|b| b["BatteryInstalled"] != false)
+}
+
+/// Desktop Macs, by model name: system_profiler's Model Name ("Mac mini"), or an Intel `hw.model` ("Macmini8,1").
+/// Apple silicon identifiers ("Mac14,3") are shared by laptops and desktops, so they never count as a desktop.
+pub fn is_desktop(model: &str) -> bool {
+    let m = model.replace(' ', "");
+    ["Macmini", "iMac", "MacStudio", "MacPro"].iter().any(|d| m.starts_with(d))
+}
+
+fn model() -> String {
+    let name = read::profiler("SPHardwareDataType").first().and_then(|h| h["machine_name"].as_str().map(String::from));
+    name.or_else(|| run("sysctl", &["-n", "hw.model"]).ok()).unwrap_or_default().trim().to_string()
 }
 
 /// A signed register value: ioreg can print a negative current as its 64-bit two's complement.
@@ -52,19 +70,23 @@ fn signed(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_u64().map(|u| u as i64))
 }
 
-pub fn device_of(b: Option<&Value>) -> Finding {
+/// `desktop`: a Mac mini, iMac, Mac Studio or Mac Pro, which may still have an entry saying no battery is installed.
+pub fn device_of(b: Option<&Value>, desktop: bool) -> Finding {
     let l = Layer::Local;
     match b {
         None => Finding::bad("battery.none", l, "This Mac has no battery.", json!({})),
+        Some(_) if desktop => Finding::bad("battery.none", l, "This Mac has no battery.", json!({"desktop": true})),
         Some(b) if b["BatteryInstalled"] == false => Finding::bad("battery.not_found", l, "The Mac can't find its battery.", json!({"installed": false})),
         Some(_) => Finding::ok("battery.device", l, "The battery is found.", json!({"installed": true})),
     }
 }
 
 fn device(c: &mut Ctx) -> Vec<Finding> {
-    let b = battery();
+    let b = entry();
     c.bad = b.clone().unwrap_or_default();
-    vec![device_of(b.as_ref())]
+    // The model is read (about 0.2 s) only when the entry says no battery: a laptop with its battery never waits.
+    let desktop = b.as_ref().is_some_and(|b| b["BatteryInstalled"] == false) && is_desktop(&model());
+    vec![device_of(b.as_ref(), desktop)]
 }
 
 /// Health from the registry (capacity, cycles, permanent failure) and system_profiler's health line ("Good" when
@@ -175,9 +197,34 @@ mod tests {
 
     #[test]
     fn device_states() {
-        assert_eq!(device_of(None).id, "battery.none");
-        assert_eq!(device_of(Some(&with(mac(), &[("BatteryInstalled", json!(false))]))).id, "battery.not_found");
-        assert!(device_of(Some(&mac())).ok);
+        assert_eq!(device_of(None, false).id, "battery.none");
+        assert_eq!(device_of(Some(&with(mac(), &[("BatteryInstalled", json!(false))])), false).id, "battery.not_found", "a MacBook without its battery");
+        assert!(device_of(Some(&mac()), false).ok);
+    }
+
+    /// Issue #54: a Mac mini (macOS 27.3) with an AppleSmartBattery entry saying no battery is installed.
+    fn mac_mini_entry() -> Value {
+        json!({"BatteryInstalled": false, "ExternalConnected": true, "IsCharging": false, "FullyCharged": false, "CurrentCapacity": 0,
+               "Amperage": 0, "CycleCount": 0, "DesignCapacity": 0, "PermanentFailureStatus": 0})
+    }
+
+    #[test]
+    fn desktops_by_model() {
+        // system_profiler SPHardwareDataType machine_name, and Intel hw.model identifiers.
+        for m in ["Mac mini", "iMac", "Mac Studio", "Mac Pro", "Macmini9,1", "iMac21,1", "MacPro7,1"] {
+            assert!(is_desktop(m), "{m}");
+        }
+        // Laptops, Apple silicon identifiers (shared by laptops and desktops) and an unknown model are not desktops.
+        for m in ["MacBook Pro", "MacBook Air", "MacBook", "MacBookPro18,3", "MacBookAir10,1", "Mac16,1", "Mac14,3", ""] {
+            assert!(!is_desktop(m), "{m}");
+        }
+        let f = device_of(Some(&mac_mini_entry()), is_desktop("Mac mini"));
+        assert_eq!(f.id, "battery.none");
+        assert_eq!(device_of(Some(&mac_mini_entry()), is_desktop("MacBook Pro")).id, "battery.not_found");
+        // The background check never flags it.
+        let rules = crate::engine::Rules::parse(RULES).unwrap();
+        let flags = crate::engine::flags("battery", &rules, &[f]);
+        assert!(!flags.is_empty() && flags.iter().all(|x| !crate::quick::flagged(&x.root_cause, crate::macos::categories::NOT_FLAGGED, &[])), "{flags:?}");
     }
 
     #[test]
@@ -212,9 +259,8 @@ mod tests {
     #[test]
     fn reads_this_mac() {
         // Whatever this Mac is, the reads must give one of the known findings.
-        let b = battery();
-        assert!(device_of(b.as_ref()).id.starts_with("battery."));
-        if let Some(b) = b {
+        let b = entry();
+        assert!(device_of(b.as_ref(), is_desktop(&model())).id.starts_with("battery."));        if let Some(b) = b {
             assert!(charging_of(&b).id.starts_with("battery."));
         }
     }

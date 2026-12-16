@@ -209,7 +209,8 @@ pub fn user_words(p: &Value) -> String {
     if p["escalate"] == true {
         return "It's still not working.".into();
     }
-    str_of(p, "text").trim().into()
+    // The photos stay out of the conversation's memory: only that there were some.
+    format!("{}{}", str_of(p, "text").trim(), crate::photos::note(p["images"].as_array().map_or(0, Vec::len)))
 }
 
 /// Hides what looks like a secret the user typed into a message ("my password is hunter2", an API key).

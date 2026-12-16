@@ -9,6 +9,8 @@ pub mod convo;
 pub mod intermittent;
 pub mod judge;
 pub mod media;
+pub mod past;
+pub mod photos;
 pub mod provider;
 pub mod caps;
 pub mod phone_android;
@@ -18,8 +20,10 @@ pub mod repair;
 pub mod routerlog;
 pub mod shfilter;
 pub mod sim;
+pub mod space;
 pub mod ui;
 pub mod updates;
+pub mod uptodate;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
@@ -151,11 +155,16 @@ fn app_media_spec() -> Value {
     )
 }
 
-/// `check_updates` and `start_updates`, on every OS (`updates`).
-fn update_specs() -> [Value; 2] {
+/// `check_updates`, `start_updates` and `check_uptodate`, on every OS (`updates`, `uptodate`).
+fn update_specs() -> [Value; 3] {
     [
         spec("check_updates", "Read-only: is this computer behind on updates (the rule updates.outdated: paused, switched off, updates waiting, or none installed in about 45 days), with the last install and check and what waits. Never say the computer is up to date or needs no update without it.".into(), json!({"type": "object", "properties": {}})),
         spec("start_updates", format!("Start installing the updates this computer is missing (Windows Update, apt, or Software Update on a Mac), resuming paused updates. Says when it is already up to date. {ASKS_ITSELF}"), json!({"type": "object", "properties": {}})),
+        spec(
+            uptodate::TOOL,
+            "Read-only: is this computer's operating system still supported (security updates, with the end date), the BIOS/UEFI version and date with the maker's support page for this exact model, the key drivers (Windows: graphics, network, sound; a basic Windows driver), Secure Boot and the TPM, and where each update comes from (the maker's update tool when installed, Windows Update, fwupd, the maker's page). The verdicts (ok, old, unsupported, info) are the rules': repeat them. The BIOS is information only: never tell the user to update the BIOS or firmware unless they name a matching problem (sleep, USB, stability) or a security fix the maker lists; Autoheal never installs drivers or firmware.".into(),
+            json!({"type": "object", "properties": {}}),
+        ),
     ]
 }
 
@@ -230,7 +239,7 @@ pub fn linux_tools() -> Vec<Value> {
         ])
         .chain(LINUX_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
         .chain(linux_repairs())
-        .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
+        .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), space::find_spec(), space::trash_spec(), speed_spec()])
         .chain(watch_specs())
         .chain(update_specs())
         .collect()
@@ -258,7 +267,7 @@ pub fn macos_tools() -> Vec<Value> {
             ),
         ])
         .chain(MACOS_ONE_SHOT.iter().map(|(n, d)| spec(n, d.to_string(), json!({"type": "object", "properties": {}}))))
-        .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
+        .chain([reinstall_spec(&["brew"], "installed with Homebrew; an app from the App Store is reinstalled there by the user"), close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), space::find_spec(), space::trash_spec(), speed_spec()])
         .chain(watch_specs())
         .chain(update_specs())
         .collect()
@@ -289,6 +298,7 @@ pub fn tool_step(name: &str) -> &'static str {
         "reset_accessibility_toggle" => "Switching off a keyboard or screen helper",
         "rollback_driver" => "Going back to the previous driver",
         "battery_report" => "Reading the battery's health report",
+        "antivirus_status" => "Checking the antivirus",
         "reset_battery_driver" => "Restarting the battery's driver",
         "browser_media_permissions" => "Checking which websites your browsers let use the microphone and camera",
         "allow_site_media" => "Removing a browser's block on a website's microphone or camera",
@@ -303,13 +313,17 @@ pub fn tool_step(name: &str) -> &'static str {
         "open_app" => "Opening the app",
         "app_media_access" => "Letting the app use the microphone or camera",
         "app_info" => "Looking the app up on this computer",
+        "app_popups" => "Reading the messages the app shows",
         "find_deleted" => "Looking among deleted files and earlier copies",
         "restore_deleted" => "Copying it to your Desktop",
+        "find_large_files" => "Looking for your biggest files",
+        "trash_files" => "Moving the files",
         "wifi_speed" => "Measuring the internet speed",
         "watch_connection" => "Starting to watch the connection",
         "watch_result" => "Reading what the connection watch saw",
         "check_updates" => "Checking for updates",
         "start_updates" => "Starting the updates",
+        "check_uptodate" => "Checking what is up to date on this computer",
         "ui" => "Changing the setting for you",
         _ => "Working on the problem",
     }
@@ -324,6 +338,11 @@ pub fn typed_tools() -> Vec<Value> {
         f(
             "battery_report",
             "Read-only: the laptop battery as Windows sees it. Is it found and its driver working, does it report sensible values (an incompatible or faulty battery reports impossible ones, e.g. 0 design capacity), how worn it is (full-charge vs design capacity, cycle count), is it charging while plugged in, is battery saver always on.".into(),
+            json!({"type": "object", "properties": {}}),
+        ),
+        f(
+            "antivirus_status",
+            "Read-only: the antivirus programs installed on this computer and whether each protects in real time (Windows Security's list without the entries uninstalled ones leave behind), and Microsoft Defender's last scans, how old its virus list is and any scan running now.".into(),
             json!({"type": "object", "properties": {}}),
         ),
         f(
@@ -367,7 +386,7 @@ pub fn typed_tools() -> Vec<Value> {
         f("system_file_repair", format!("Check and repair Windows' own system files (DISM, then sfc): for Windows parts that crash or are missing. Long: up to an hour. {ASKS_ITSELF}"), json!({"type": "object", "properties": {}})),
     ])
     .chain(ONE_SHOT.iter().map(|(n, d)| f(n, d.to_string(), json!({"type": "object", "properties": {}}))))
-    .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), speed_spec()])
+    .chain([close_app_spec(), open_app_spec(), app_media_spec(), recover::find_spec(), space::find_spec(), space::trash_spec(), speed_spec()])
     .chain(watch_specs())
     .chain(update_specs())
     .collect()
@@ -464,7 +483,7 @@ mod tests {
         assert!(!p.is_empty() && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::macos_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "watch_connection", "watch_result", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "browser_media_permissions", "allow_site_media", "restart_camera_service", "reinstall_package", "close_app", "open_app", "app_media_access", "find_deleted", "find_large_files", "trash_files", "wifi_speed", "watch_connection", "watch_result", "check_updates", "start_updates", "check_uptodate"]);
         for n in &names[2..] {
             assert_ne!(super::tool_step(n), "Working on the problem", "{n} has no progress line");
         }
@@ -488,7 +507,7 @@ mod tests {
         assert!(p.iter().any(|(n, _)| n == "dns") && f.iter().any(|(n, _)| n == "clean_hosts"), "{p:?} {f:?}");
         let tools = super::linux_tools();
         let names: Vec<&str> = tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "open_app", "app_media_access", "find_deleted", "wifi_speed", "watch_connection", "watch_result", "check_updates", "start_updates"]);
+        assert_eq!(names, ["run_probes", "apply_fix", "hosts_remove_entry", "battery_report", "bluetooth_on", "resync_clock", "reinstall_package", "repair_package_system", "restart_service", "close_app", "open_app", "app_media_access", "find_deleted", "find_large_files", "trash_files", "wifi_speed", "watch_connection", "watch_result", "check_updates", "start_updates", "check_uptodate"]);
         let fixes = &tools[1]["function"]["parameters"]["properties"]["name"]["enum"];
         assert!(fixes.as_array().unwrap().iter().any(|n| n == "use_public_dns") && !fixes.as_array().unwrap().iter().any(|n| n == "enable_location"), "Linux fixes only");
         for n in &names[2..] {

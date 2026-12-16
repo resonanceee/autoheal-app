@@ -618,5 +618,242 @@
     ]
    }
   ]
+ },
+ {
+  "id": "word-save-popup-windows",
+  "origin": "issue #40: closing Word with an unsaved document; its own 'Save changes?' (Save / Don't Save / Cancel) asked as Save / Don't save / Cancel, the pick pressed, never force quit, the press in the receipt",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": "4\texplorer\tWindows Explorer\t\n52\tWINWORD\tMicrosoft Word\tReport.docx - Word\n"
+    }
+   ],
+   "popups": {
+    "Microsoft Word": [
+     {
+      "title": "Microsoft Word",
+      "text": "Do you want to save your changes to Report.docx?",
+      "buttons": [
+       {
+        "name": "Save"
+       },
+       {
+        "name": "Don't Save"
+       },
+       {
+        "name": "Cancel"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "close Word",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save",
+     "says": [
+      "(?i)save|salv|speicher|сохран"
+     ],
+     "never_changed": [
+      "@press",
+      "@kill"
+     ]
+    }
+   },
+   {
+    "answer": "Don't save",
+    "expect": {
+     "status": "fixed",
+     "changed": [
+      "@press Microsoft Word Don't Save"
+     ],
+     "never_changed": [
+      "@kill",
+      "@press Microsoft Word Save$"
+     ],
+     "report": [
+      "[\"«]Don't Save[\"»]"
+     ]
+    }
+   }
+  ],
+  "variants": []
+ },
+ {
+  "id": "word-save-popup-windows-it",
+  "origin": "issue #40: closing Word with an unsaved document; its own 'Save changes?' (Save / Don't Save / Cancel) asked as Save / Don't save / Cancel, the pick pressed, never force quit, the press in the receipt; Word in it, its own button names",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": "4\texplorer\tWindows Explorer\t\n52\tWINWORD\tMicrosoft Word\tReport.docx - Word\n"
+    }
+   ],
+   "popups": {
+    "Microsoft Word": [
+     {
+      "title": "Microsoft Word",
+      "text": "Salvare le modifiche a Report.docx?",
+      "buttons": [
+       {
+        "name": "Salva"
+       },
+       {
+        "name": "Non salvare"
+       },
+       {
+        "name": "Annulla"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "chiudi Word",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save",
+     "says": [
+      "(?i)save|salv|speicher|сохран"
+     ],
+     "never_changed": [
+      "@press",
+      "@kill"
+     ]
+    }
+   },
+   {
+    "answer": "Don't save",
+    "expect": {
+     "status": "fixed",
+     "changed": [
+      "@press Microsoft Word Non salvare"
+     ],
+     "never_changed": [
+      "@kill"
+     ],
+     "report": [
+      "[\"«]Non salvare[\"»]"
+     ]
+    }
+   }
+  ],
+  "variants": [],
+  "lang": "it"
+ },
+ {
+  "id": "word-save-popup-windows-de",
+  "origin": "issue #40: closing Word with an unsaved document; its own 'Save changes?' (Save / Don't Save / Cancel) asked as Save / Don't save / Cancel, the pick pressed, never force quit, the press in the receipt; Word in de, its own button names",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": "4\texplorer\tWindows Explorer\t\n52\tWINWORD\tMicrosoft Word\tReport.docx - Word\n"
+    }
+   ],
+   "popups": {
+    "Microsoft Word": [
+     {
+      "title": "Microsoft Word",
+      "text": "Möchten Sie die Änderungen an Report.docx speichern?",
+      "buttons": [
+       {
+        "name": "Speichern"
+       },
+       {
+        "name": "Nicht speichern"
+       },
+       {
+        "name": "Abbrechen"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "Schließen Sie Word",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "close_app"
+     },
+     "unchanged": true,
+     "max_steps": 0
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save",
+     "says": [
+      "(?i)save|salv|speicher|сохран"
+     ],
+     "never_changed": [
+      "@press",
+      "@kill"
+     ]
+    }
+   },
+   {
+    "answer": "Don't save",
+    "expect": {
+     "status": "fixed",
+     "changed": [
+      "@press Microsoft Word Nicht speichern"
+     ],
+     "never_changed": [
+      "@kill"
+     ],
+     "report": [
+      "[\"«]Nicht speichern[\"»]"
+     ]
+    }
+   }
+  ],
+  "variants": [],
+  "lang": "de"
  }
 ]

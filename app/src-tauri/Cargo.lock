@@ -313,7 +313,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autoheal-a11y"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "icu_normalizer",
  "libc",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-agent"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "adb_client",
  "autoheal-a11y",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-android"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "autoheal-agent",
  "autoheal-core",
@@ -358,25 +358,30 @@ dependencies = [
 
 [[package]]
 name = "autoheal-app"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "autoheal-a11y",
  "autoheal-android",
  "autoheal-core",
  "cpal",
+ "flate2",
  "krilla",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-ui-kit",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tauri",
  "tauri-build",
+ "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "tokio",
  "ttf-parser",
  "ureq",
@@ -386,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "block2",
  "idevice",
@@ -4196,6 +4201,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfd"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "glib-sys",
+ "gobject-sys",
+ "gtk-sys",
+ "js-sys",
+ "libc",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "percent-encoding",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5317,6 +5348,48 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-dialog"
+version = "2.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce0fb9c2b6d34a9720627ed930ebc8af26f61e648695aecaeb03d5c33c5896f5"
+dependencies = [
+ "log",
+ "raw-window-handle",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-fs",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
+name = "tauri-plugin-fs"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d58eb1d4984e535f47a642ffec09a2da6f5c18a12b5902d12126cb7626d628b"
+dependencies = [
+ "anyhow",
+ "dunce",
+ "glob",
+ "log",
+ "objc2-foundation",
+ "percent-encoding",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "serde_repr",
+ "tauri",
+ "tauri-plugin",
+ "tauri-utils",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "url",
 ]
 
 [[package]]

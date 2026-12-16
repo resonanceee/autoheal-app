@@ -46,5 +46,5 @@ steps = [
 
 [rule."pointer.speed_extreme"]
 title = "Zeigergeschwindigkeit extrem eingestellt"
-problem = "Die Zeigergeschwindigkeit ist ganz auf langsam oder ganz auf schnell gestellt, daher kriecht oder springt der Mauszeiger."
+problem = "Die Zeigergeschwindigkeit ist auf die schnellste oder langsamste Stufe gestellt. Wenn sich der Zeiger schwer steuern lässt, ändern Sie sie."
 steps = ["Öffnen Sie {ui:settings} Einstellungen, wählen Sie „Maus und Tastfeld“ und schieben Sie den Geschwindigkeitsregler in Richtung Mitte."]

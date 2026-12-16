@@ -40,6 +40,7 @@ steps = [
 
 [[rule]]
 id = "pointer.off_with_mouse"
+maybe_deliberate = true
 os_limit = true
 title = "The trackpad turns off with a mouse connected"
 status = "needs_user"
@@ -51,8 +52,11 @@ steps = [
 
 [[rule]]
 id = "pointer.speed_extreme"
+maybe_deliberate = true
 os_limit = true
 title = "The pointer speed is set to an extreme"
 status = "needs_user"
-problem = "The pointer speed is set all the way to slow or fast, so the pointer crawls or jumps."
+# A tip under the result, never the cause: an extreme speed is often chosen on purpose (issue #53).
+advisory = true
+problem = "Your pointer speed is set to the fastest or slowest setting. If the pointer feels hard to control, change it."
 steps = ["Open {ui:settings} System Settings, click Trackpad (or Mouse), and move the \"Tracking speed\" slider towards the middle."]

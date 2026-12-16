@@ -745,6 +745,64 @@ pub fn deletes(label: &str) -> bool {
     DELETE.is_match(label)
 }
 
+/// Controls that undo the user's own setup, never part of a fix (issue #58: a takeover of Teams pressed its Sign out):
+/// (kind, the control's label, the user's words asking for exactly that), in the languages Autoheal speaks. The first
+/// kind that matches a label is its kind, so "Delete account" is an account's removal, not a plain delete.
+// shortcut: labels seen in apps and settings and close variants; add a row when an app names one otherwise.
+static DESTRUCTIVE: LazyLock<Vec<(&str, regex::Regex, regex::Regex)>> = LazyLock::new(|| {
+    [
+        (
+            "remove_account",
+            r"\b(delete|remove|close|deactivate) (this |your |my |the )?account\b|\b(elimina|rimuovi|chiudi|disattiva) (l'|l’|il tuo |questo |il )?account\b|\b(konto|account) (löschen|entfernen|schließen|deaktivieren)\b|\b(удалить|убрать) (аккаунт|учетную запись|учётную запись)",
+            r"(delete|remove|close|deactivate|get rid of).{0,30}account|(elimin|rimuov|cancell|chiud|togli).{0,30}account|(konto|account).{0,30}(lösch|entfern|schließ)|(lösch|entfern).{0,30}(konto|account)|(удал|убер|убра).{0,30}(аккаунт|учетн|учётн)",
+        ),
+        (
+            "switch_account",
+            r"\b(switch|change) (account|accounts|user)\b|\bcambia (account|utente)\b|\b(konto|account|benutzer) wechseln\b|\b(сменить|переключить) (аккаунт|учетную запись|учётную запись|пользователя)",
+            r"(switch|change).{0,20}(account|user)|cambia.{0,20}(account|utente)|(konto|account|benutzer).{0,20}wechs|wechs.{0,20}(konto|account|benutzer)|(смен|переключ).{0,30}(аккаунт|учетн|учётн|пользоват)",
+        ),
+        (
+            "sign_out",
+            r"\b(sign|log)[ -]?(out|off)\b|^\W*esci\W*$|\besci (da|dall)|\bdisconnetti (l'|l’|il tuo |questo )?account\b|\b(abmelden|ausloggen|abmeldung)\b|\bвыйти\b|^\W*выход\W*$|\bвыход из\b",
+            r"(sign|log)(ging)?[ -]?(me )?(out|off)|logout|\besci (da|dall)|\buscire (da|dall)|disconnett\w* .{0,20}account|disconnettimi|abmeld|auslogg|выйти из|выход из (аккаунт|учетн|учётн|систем|профил)|разлогин",
+        ),
+        (
+            "factory_reset",
+            r"\bfactory\b|\berase all\b|\bfabbrica\b|\bwerkseinstellung|\bзаводск",
+            r"factory|erase all|fabbrica|werkseinstell|заводск",
+        ),
+        (
+            "reset",
+            r"^\W*reset( now| all)?\W*$|\breset (this |the )?(pc|computer|mac|device|app|settings|all settings|everything)\b|^\W*reimposta( ora| tutto)?\W*$|\breimposta (il |questo |l'|l’|le )?(pc|computer|mac|dispositivo|app|impostazioni)\b|^\W*(jetzt )?zurücksetzen\W*$|\b(diesen pc|pc|computer|mac|gerät|app|einstellungen|alle einstellungen|alles) zurücksetzen\b|^\W*сбросить\W*$|^\W*сброс\W*$|\bсбросить (настройки|все|всё|приложение|компьютер|пк|этот компьютер)\b",
+            r"reset|reimpost|zurücksetz|сброс|сбрасыв",
+        ),
+        ("uninstall", r"\buninstall|\bdisinstall|\bdeinstall", r"uninstall|remove.{0,20}app|disinstall|deinstall|(удал|снес).{0,20}(приложен|программ)"),
+        (
+            "forget_all",
+            r"\b(forget|unpair) all\b|\bremove all devices\b|\bdimentica tutt|\brimuovi tutti i dispositivi\b|\balle (geräte )?(vergessen|entfernen|entkoppeln)\b|\bзабыть все\b",
+            r"forget|unpair|dimentic|disaccoppi|vergess|entkoppl|забы|отвяз|(удал).{0,20}устройств",
+        ),
+        ("delete", r"\b(delete|erase|wipe)\b|\belimina\b|\blösche?n?\b|\b(удалить|стереть)\b", r"delete|erase|wipe|remove|get rid of|elimin|cancell|rimuov|lösch|entfern|удал|стер"),
+    ]
+    .into_iter()
+    .map(|(k, l, w)| (k, regex::Regex::new(&format!("(?i){l}")).expect("valid"), regex::Regex::new(&format!("(?i){w}")).expect("valid")))
+    .collect()
+});
+
+/// The kind of destructive action (`DESTRUCTIVE`) a control's label is, if any. `other`: in another app, where a plain
+/// "Disconnetti" is Teams' Italian Sign out (in Settings it disconnects a Bluetooth device: no account involved).
+pub fn destructive(label: &str, other: bool) -> Option<&'static str> {
+    if other && label.trim().trim_end_matches(['…', '.']).eq_ignore_ascii_case("disconnetti") {
+        return Some("sign_out");
+    }
+    DESTRUCTIVE.iter().find(|(_, l, _)| l.is_match(label)).map(|(k, _, _)| *k)
+}
+
+/// The destructive kinds the user's own words (`said`) ask for: only those may be pressed, and still after the yes.
+pub fn asked_destructive(said: &str) -> Vec<&'static str> {
+    DESTRUCTIVE.iter().filter(|(_, _, w)| w.is_match(said)).map(|(k, _, _)| *k).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -992,6 +1050,51 @@ mod tests {
         }
         assert!(search_field("Search settings") && search_field("Einstellungen durchsuchen") && search_field("Поиск настроек"));
         assert!(!search_field("Message #general"));
+    }
+
+    /// Issue #58: signing out, switching or removing accounts, deleting, resetting, uninstalling and forgetting every
+    /// device are destructive in en/it/de/ru, by kind; look-alikes (Reset zoom, Sign-in options, Disconnect) are not;
+    /// the user's own words unlock only the kind they ask for.
+    #[test]
+    fn destructive_controls() {
+        for (l, k) in [
+            ("Sign out", "sign_out"), ("Log Out", "sign_out"), ("Logout", "sign_out"), ("Log off", "sign_out"), ("Sign-out", "sign_out"),
+            ("Esci", "sign_out"), ("Esci dall'account", "sign_out"), ("Abmelden", "sign_out"), ("Выйти", "sign_out"), ("Выйти из аккаунта", "sign_out"), ("Выход", "sign_out"),
+            ("Switch account", "switch_account"), ("Cambia account", "switch_account"), ("Konto wechseln", "switch_account"), ("Сменить аккаунт", "switch_account"),
+            ("Delete account", "remove_account"), ("Remove account", "remove_account"), ("Elimina account", "remove_account"), ("Rimuovi account", "remove_account"),
+            ("Konto entfernen", "remove_account"), ("Konto löschen", "remove_account"), ("Удалить аккаунт", "remove_account"), ("Удалить учётную запись", "remove_account"),
+            ("Delete", "delete"), ("Delete all chats", "delete"), ("Erase", "delete"), ("Elimina", "delete"), ("Löschen", "delete"), ("Удалить", "delete"),
+            ("Reset", "reset"), ("Reset this PC", "reset"), ("Reset app", "reset"), ("Reset settings", "reset"), ("Reimposta", "reset"), ("Reimposta il PC", "reset"),
+            ("Zurücksetzen", "reset"), ("Diesen PC zurücksetzen", "reset"), ("Сбросить", "reset"), ("Сбросить настройки", "reset"),
+            ("Factory reset", "factory_reset"), ("Erase All Content and Settings…", "factory_reset"), ("Ripristina dati di fabbrica", "factory_reset"), ("Auf Werkseinstellungen zurücksetzen", "factory_reset"), ("Сброс до заводских настроек", "factory_reset"),
+            ("Uninstall", "uninstall"), ("Disinstalla", "uninstall"), ("Deinstallieren", "uninstall"),
+            ("Forget all devices", "forget_all"), ("Unpair all", "forget_all"), ("Dimentica tutti i dispositivi", "forget_all"), ("Alle Geräte entfernen", "forget_all"), ("Забыть все", "forget_all"),
+        ] {
+            assert_eq!(destructive(l, false), Some(k), "{l}");
+        }
+        for l in [
+            "Reset zoom", "Reset to default", "Zoom zurücksetzen", "Сбросить масштаб", "Sign-in options", "Sign in", "Accedi", "Anmeldeoptionen", "Войти", "Disconnect",
+            "Disconnetti", "Settings and more", "Play sound for incoming calls and notifications", "Notifications and activity", "Remove device", "Rimuovi dispositivo",
+            "Gerät entfernen", "Forget This Device…", "Restore defaults", "Ripristina", "Clear cache", "Log in", "Catalog", "Blog", "Exit",
+        ] {
+            assert_eq!(destructive(l, false), None, "{l}");
+        }
+        assert_eq!(destructive("Disconnetti", true), Some("sign_out"));
+        assert_eq!(destructive("Esci da schermo intero", false), Some("sign_out"), "a full-screen Esci is refused too: harmless");
+        assert!(asked_destructive("Teams makes a sound for every chat message, turn that off").is_empty());
+        assert!(asked_destructive("Teams fa un suono a ogni messaggio in chat, disattivalo").is_empty());
+        assert!(asked_destructive("Teams macht bei jeder Nachricht einen Ton, schalten Sie das aus").is_empty());
+        assert!(asked_destructive("Teams пищит при каждом сообщении в чате, выключи это").is_empty());
+        assert!(asked_destructive("non ho accesso a internet, il wifi si disconnette").is_empty());
+        assert!(asked_destructive("нет выхода в интернет").is_empty());
+        assert_eq!(asked_destructive("sign me out of Teams"), ["sign_out"]);
+        assert_eq!(asked_destructive("esci da Teams"), ["sign_out"]);
+        assert_eq!(asked_destructive("Bitte melden Sie mich in Teams ab"), Vec::<&str>::new(), "a split verb is not read: no unlock");
+        assert_eq!(asked_destructive("Teams abmelden"), ["sign_out"]);
+        assert_eq!(asked_destructive("выйди... выйти из Teams"), ["sign_out"]);
+        let a = asked_destructive("delete my Skype account");
+        assert!(a.contains(&"remove_account") && a.contains(&"delete") && !a.contains(&"sign_out"), "{a:?}");
+        assert_eq!(asked_destructive("reset Teams"), ["reset"]);
     }
 
     /// macOS Internet Accounts (owner's beta Mac 0.8.2): the one accounts page opened, every change on it asked first;

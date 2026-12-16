@@ -121,7 +121,8 @@ fn consent_script() -> String {
 function V($k) {{ "$((Get-ItemProperty $k -EA SilentlyContinue).Value)" }}
 function Use($k) {{ Get-ChildItem $k -EA SilentlyContinue | ? {{ $_.PSChildName -ne 'NonPackaged' }} | % {{ $p = Get-ItemProperty $_.PSPath -EA SilentlyContinue; @{{name=$_.PSChildName; start=[int64]$p.LastUsedTimeStart; stop=[int64]$p.LastUsedTimeStop}} }} }}
 $apps = @(); if ($sid) {{ $apps = @(Use "Registry::HKU\$sid\{CONSENT}") + @(Use "Registry::HKU\$sid\{CONSENT}\NonPackaged") }}
-@{{sid=$sid; machine=V 'HKLM:\{CONSENT}'; user=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}" }}); desktop=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}\NonPackaged" }}); apps=$apps}}"#
+@{{sid=$sid; machine=V 'HKLM:\{CONSENT}'; user=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}" }}); desktop=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}\NonPackaged" }}); apps=$apps; policy={policy}}}"#,
+        policy = winlogic::app_privacy_ps("LetAppsAccessCamera")
     )
 }
 
@@ -132,7 +133,9 @@ fn privacy(c: &mut Ctx) -> Vec<Finding> {
 fn privacy_of(c: &mut Ctx, mut v: Value) -> Vec<Finding> {
     v.as_object_mut().map(|o| o.remove("apps"));
     c.bad = v.clone();
-    if winlogic::blocked(&v, SWITCHES).is_empty() {
+    if winlogic::policy_denies(&v) {
+        vec![Finding::bad("camera.privacy_policy", Layer::Local, "Your organisation blocks apps from using the camera.", v)]
+    } else if winlogic::blocked(&v, SWITCHES).is_empty() {
         vec![Finding::ok("camera.allowed", Layer::Local, "Apps are allowed to use the camera.", v)]
     } else {
         vec![Finding::bad("camera.blocked", Layer::Local, "Windows privacy settings block apps from using the camera.", v)]
@@ -297,6 +300,8 @@ mod tests {
         assert!(device_of(&mut c, vec![cam(0)])[0].ok);
         assert_eq!(privacy_of(&mut c, json!({"machine": "Deny", "user": "Allow", "desktop": "Allow", "apps": []}))[0].id, "camera.blocked");
         assert!(privacy_of(&mut c, json!({"machine": "Allow", "user": null, "desktop": null}))[0].ok, "nobody signed in is not a block");
+        assert_eq!(privacy_of(&mut c, json!({"machine": "Deny", "user": "Allow", "desktop": "Allow", "policy": 2}))[0].id, "camera.privacy_policy", "the organisation's, not the switch");
+        assert!(consent_script().contains("LetAppsAccessCamera") && consent_script().contains(r"PolicyManager\current\device\Privacy"));
     }
 
     /// The batch output in every shape PowerShell 5.1 gives it: nothing as null, {} or [], one camera unrolled.

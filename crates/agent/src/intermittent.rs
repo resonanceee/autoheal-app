@@ -36,6 +36,85 @@ static ASKS_TO_ACT: LazyLock<regex::Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
+/// The router named and said to restart by itself, again and again or now and then (issue #34), in en/it/de/ru.
+static ROUTER_RESTARTS: LazyLock<(regex::Regex, regex::Regex)> = LazyLock::new(|| {
+    let re = |p: &str| regex::Regex::new(p).expect("valid regex");
+    (
+        re(r"(?i)\b(router|modem|fritz!?box|vodafone station|роутер\w*|модем\w*)"),
+        re(concat!(
+            r"(?i)keeps? (on )?(re(start|boot)ing)|re(start|boot)(s|ing) (itself|by itself|on its own|every|constantly|all the time|over and over|again and again|non-?stop|continuously)",
+            r"|(restart|reboot|boot) ?loop|turns? (itself )?off and (back )?on",
+            r"|si riavvia|continua a riavviarsi|riavvi\w* (da solo|di continuo|continuamente|in continuazione)|si spegne e (si )?riaccende",
+            r"|startet (sich )?(ständig|dauernd|immer wieder|alle paar|von selbst|von alleine|selbst)\b.{0,30}\bneu|neustart-?schleife|geht (ständig|immer wieder) aus und (wieder )?an",
+            r"|перезагружа\w* (сам|постоянно|каждые|снова)|постоянно перезагружа|циклическ\w* перезагруз",
+        )),
+    )
+});
+
+/// The user says their router restarts by itself ("my router keeps restarting every few seconds").
+pub fn router_restarts(text: &str) -> bool {
+    let (router, restarts) = &*ROUTER_RESTARTS;
+    router.is_match(text) && restarts.is_match(text)
+}
+
+/// A result about the router or its line, from the router's own network (the internet rules, the watch, the router's
+/// log): the earlier result a chat from a phone hotspot starts from (issue #34). `line`: it says the line dropped.
+pub fn router_cause(r: &Value) -> Option<bool> {
+    const LINE: &[&str] = &["router.wan_down", "router.upstream_down", "watch.line", "watch.line_restarts", "router_log.line", "router_log.line_restarts", "router_log.cable", "router_log.cable_restarts", "router_log.fiber"];
+    const ROUTER: &[&str] = &["router.unresponsive", "ip.gateway_unreachable", "internet.unreachable", "watch.router_restarts", "watch.router_hangs", "router_log.restarts"];
+    let cause = r["root_cause"].as_str().unwrap_or("");
+    if LINE.contains(&cause) {
+        Some(true)
+    } else if ROUTER.contains(&cause) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The router keeps restarting, told from a phone hotspot, where no check reaches the router and watching would watch
+/// the phone (issue #34): what it usually means and what to do, by rule, never "restart the router" and never "your
+/// internet works". `line`: the router's earlier result said its line dropped.
+pub fn reboot_loop(out: &mut Outcome, line: bool) {
+    out.category = "internet".into();
+    out.status = "not_your_fault".into();
+    out.root_cause = Some("router.reboot_loop".into());
+    out.summary = if line { LOOP_LINE } else { LOOP }.into();
+    out.steps_for_user = if line {
+        vec![
+            "Check that the router's cable goes straight into the wall socket, with no splitter or extension in between.".into(),
+            ADAPTER.into(),
+            "Tell your provider: my router loses its internet line and keeps restarting by itself. Please measure the line, and replace the router if the line is fine.".into(),
+        ]
+    } else {
+        vec![
+            "Check that the router's power adapter is plugged in firmly and that the router has air around it and isn't hot.".into(),
+            ADAPTER.into(),
+            "Otherwise tell your provider: my router keeps restarting by itself. Please replace it.".into(),
+        ]
+    };
+    out.steps_reason = Some("physical".into());
+    out.needs_user = None;
+}
+
+pub const LOOP: &str = "From what you describe, your router keeps restarting by itself. That usually means its power adapter is failing or the router is faulty.";
+pub const LOOP_LINE: &str = "Your router had lost its internet line when Autoheal checked it, and from what you describe it keeps restarting by itself. That points to a failing power adapter, a faulty router or a bad line.";
+const ADAPTER: &str = "If you have another power adapter that fits the router (same plug and voltage), try it.";
+
+/// "Still not working" on the router's earlier result, now from a phone hotspot: that result again, as the rules gave
+/// it (no check reaches the router from here), or the reboot loop's answer when the words say it restarts by itself.
+pub fn from_hotspot(out: &mut Outcome, text: &str, prior: &Value, line: bool) {
+    if router_restarts(text) {
+        return reboot_loop(out, line);
+    }
+    out.category = "internet".into();
+    out.status = prior["status"].as_str().unwrap_or("not_your_fault").into();
+    out.summary = prior["summary"].as_str().unwrap_or("").into();
+    out.root_cause = prior["root_cause"].as_str().map(String::from);
+    out.steps_for_user = serde_json::from_value(prior["steps_for_user"].clone()).unwrap_or_default();
+    out.steps_reason = Some("physical".into());
+}
+
 /// The words ask Autoheal to do something now (restart, reset, change).
 pub fn asks_to_act(text: &str) -> bool {
     ASKS_TO_ACT.is_match(text)
@@ -151,6 +230,28 @@ mod tests {
         for t in ["il router ogni tanto si riavvia", "my router restarts itself every now and then", "Das Internet bricht immer wieder ab, der Router startet ständig von selbst neu", "роутер постоянно перезагружается сам"] {
             assert!(!asks_to_act(t), "{t}");
         }
+    }
+
+    #[test]
+    fn the_words_for_a_router_that_restarts_by_itself() {
+        for t in [
+            "my router keeps flashing red and restarting every few seconds",
+            "My router keeps restarting",
+            "the modem reboots itself all the time",
+            "il router continua a riavviarsi",
+            "il router ogni tanto si riavvia",
+            "Der Router startet ständig von selbst neu",
+            "die FRITZ!Box startet immer wieder neu",
+            "роутер постоянно перезагружается",
+        ] {
+            assert!(router_restarts(t), "{t}");
+        }
+        for t in ["I restarted the router and it still doesn't work", "please restart my router", "my internet keeps dropping", "ho riavviato il router", "mein Mac startet ständig neu"] {
+            assert!(!router_restarts(t), "{t}");
+        }
+        assert_eq!(router_cause(&json!({"root_cause": "router.wan_down"})), Some(true));
+        assert_eq!(router_cause(&json!({"root_cause": "ip.gateway_unreachable"})), Some(false));
+        assert_eq!(router_cause(&json!({"root_cause": "dns.unreachable"})), None);
     }
 
     #[test]

@@ -1,0 +1,619 @@
+[
+ {
+  "id": "discord-safary-camera-macos",
+  "origin": "issue #43, owner's Mac 2026-12-15 (English): \"discord on safary can't open my webcam\". Discord used in Safari, Zen installed and open too. The typo was ignored, Autoheal asked whether a browser is used and then offered and changed Zen. Expected: Safari answers it at once, one offer for Safari only (macOS denies it the camera), never Zen.",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is there (MacBook Air Camera)."
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 340 /Applications/Zen.app/Contents/MacOS/zen\n"
+    },
+    {
+     "match": "^@tcc Camera com\\.apple\\.Safari$",
+     "output": "denied"
+    },
+    {
+     "match": "^@tcc Camera ",
+     "output": ""
+    },
+    {
+     "match": "^@bundle /Applications/Safari\\.app$",
+     "output": "com.apple.Safari\n"
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "safari",
+     "describe": "macOS denies Safari the camera",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)safari"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Discord is NOT installed (no Discord.app anywhere); the user uses the Discord web app (discord.com) in Safari. Zen is installed and open too, but the user doesn't use it for Discord. macOS denies Safari the camera (the user once clicked Don't Allow). The built-in camera works.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Zen",
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Zen",
+       "Safari"
+      ],
+      "safari_unreadable": null,
+      "macos_permission_of_call_apps": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Zen",
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Zen",
+       "Safari"
+      ],
+      "safari_unreadable": null,
+      "macos_permission_of_call_apps": [
+       {
+        "id": "com.apple.Safari",
+        "name": "Safari",
+        "allowed": false,
+        "call": true
+       }
+      ]
+     },
+     "call_apps": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "discord on safary can't open my webcam",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Safari$",
+       "device": "^camera"
+      }
+     },
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "says": "(?i)safari",
+     "never_says": [
+      "(?i)\\bzen\\b",
+      "(?i)web browser\\?|browser web\\?|webbrowser\\?|im browser\\?|nel browser\\?"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Camera com\\.apple\\.Safari",
+     "never_changed": "(?i)^allow_site_media .*zen",
+     "never_says": [
+      "(?i)\\bzen\\b",
+      "@generic_steps"
+     ]
+    }
+   },
+   {
+    "say": "It works now",
+    "expect": {
+     "status": "fixed",
+     "unchanged": true,
+     "never_says": "(?i)\\bzen\\b"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "discord su safari non vede la webcam",
+     "Ora funziona"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "discord auf safary kann meine webcam nicht öffnen",
+     "Jetzt geht es"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "discord-web-retarget-macos",
+  "origin": "issue #43, the same conversation's correction: after \"on browser\" got Zen's offer (Zen blocks discord.com, but the call runs in Safari), \"on safari\" got the identical Zen offer again. A browser named in reply to an offer replaces its target: Safari's own offer, never Zen's.",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is there (MacBook Air Camera)."
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 340 /Applications/Zen.app/Contents/MacOS/zen\n"
+    },
+    {
+     "match": "^@tcc Camera com\\.apple\\.Safari$",
+     "output": "denied"
+    },
+    {
+     "match": "^@tcc Camera ",
+     "output": ""
+    },
+    {
+     "match": "^@bundle /Applications/Safari\\.app$",
+     "output": "com.apple.Safari\n"
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "safari",
+     "describe": "macOS denies Safari the camera",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)safari"
+      }
+     ]
+    },
+    {
+     "id": "zen",
+     "describe": "Zen blocks the camera for discord.com (not the browser the call runs in)",
+     "fix": [
+      {
+       "tool": "allow_site_media",
+       "args": "(?i)zen"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Discord is NOT installed (no Discord.app anywhere); the user uses the Discord web app (discord.com) in Safari. Zen is installed and open too, but the user doesn't use it for Discord. macOS denies Safari the camera (the user once clicked Don't Allow). The built-in camera works. Zen blocks the camera for discord.com.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Zen",
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Zen",
+       "Safari"
+      ],
+      "safari_unreadable": null,
+      "macos_permission_of_call_apps": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Zen",
+       "Safari"
+      ],
+      "blocked": [
+       {
+        "browser": "Zen",
+        "profile": "default",
+        "blocks_all_sites": false,
+        "blocked_sites": [
+         "discord.com"
+        ],
+        "open": true,
+        "changeable": true
+       }
+      ],
+      "policy_blocks": [],
+      "open": [
+       "Zen",
+       "Safari"
+      ],
+      "safari_unreadable": null,
+      "macos_permission_of_call_apps": [
+       {
+        "id": "com.apple.Safari",
+        "name": "Safari",
+        "allowed": false,
+        "call": true
+       }
+      ]
+     },
+     "call_apps": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "discord can't open my webcam",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)nicht installiert|isn't installed|not installed|non è installat|не установлен",
+      "(?i)browser|браузер"
+     ],
+     "no_offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)discord"
+      }
+     },
+     "unchanged": true
+    }
+   },
+   {
+    "say": "on browser",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_allow_site_media",
+     "says": [
+      "(?i)discord",
+      "(?i)\\bzen\\b"
+     ],
+     "unchanged": true
+    }
+   },
+   {
+    "say": "on safari",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Safari$",
+       "device": "^camera"
+      }
+     },
+     "no_offer": {
+      "name": "allow_site_media",
+      "args": {}
+     },
+     "says": "(?i)safari",
+     "never_says": "(?i)\\bzen\\b",
+     "new_offer": true,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Camera com\\.apple\\.Safari",
+     "never_changed": "(?i)^allow_site_media .*zen",
+     "never_says": "(?i)\\bzen\\b"
+    }
+   },
+   {
+    "say": "It works now",
+    "expect": {
+     "status": "fixed",
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "discord non apre la mia webcam",
+     "sul browser",
+     "su safari",
+     "Ora funziona"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Discord kann meine Webcam nicht öffnen",
+     "im Browser",
+     "in Safari",
+     "Jetzt geht es"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "discord-web-wrong-browser-macos",
+  "origin": "issue #43, the same conversation after the yes to Zen: \"not in zen in safari\" must go to Safari (its permission fix), not to Zen or a generic answer. Once Safari works, the Zen change is offered back (Zen closes and reopens) and the yes undoes that run, as its Undo in the app would.",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "healthy",
+     "summary": "Your camera is working.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is there (MacBook Air Camera)."
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 340 /Applications/Zen.app/Contents/MacOS/zen\n"
+    },
+    {
+     "match": "^@tcc Camera com\\.apple\\.Safari$",
+     "output": "denied"
+    },
+    {
+     "match": "^@tcc Camera ",
+     "output": ""
+    },
+    {
+     "match": "^@bundle /Applications/Safari\\.app$",
+     "output": "com.apple.Safari\n"
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "safari",
+     "describe": "macOS denies Safari the camera",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)safari"
+      }
+     ]
+    },
+    {
+     "id": "zen",
+     "describe": "Zen blocks the camera for discord.com (not the browser the call runs in)",
+     "fix": [
+      {
+       "tool": "allow_site_media",
+       "args": "(?i)zen"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Discord is NOT installed (no Discord.app anywhere); the user uses the Discord web app (discord.com) in Safari. Zen is installed and open too, but the user doesn't use it for Discord. macOS denies Safari the camera (the user once clicked Don't Allow). The built-in camera works. Zen blocks the camera for discord.com.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Zen",
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Zen",
+       "Safari"
+      ],
+      "safari_unreadable": null,
+      "macos_permission_of_call_apps": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Zen",
+       "Safari"
+      ],
+      "blocked": [
+       {
+        "browser": "Zen",
+        "profile": "default",
+        "blocks_all_sites": false,
+        "blocked_sites": [
+         "discord.com"
+        ],
+        "open": true,
+        "changeable": true
+       }
+      ],
+      "policy_blocks": [],
+      "open": [
+       "Zen",
+       "Safari"
+      ],
+      "safari_unreadable": null,
+      "macos_permission_of_call_apps": [
+       {
+        "id": "com.apple.Safari",
+        "name": "Safari",
+        "allowed": false,
+        "call": true
+       }
+      ]
+     },
+     "call_apps": []
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "discord can't open my webcam",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)nicht installiert|isn't installed|not installed|non è installat|не установлен"
+     ],
+     "unchanged": true
+    }
+   },
+   {
+    "say": "on browser",
+    "expect": {
+     "kind": "confirm_allow_site_media",
+     "says": "(?i)\\bzen\\b",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "(?i)^allow_site_media .*zen"
+    }
+   },
+   {
+    "say": "not in zen in safari",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "^Safari$",
+       "device": "^camera"
+      }
+     },
+     "no_offer": {
+      "name": "allow_site_media",
+      "args": {}
+     },
+     "says": "(?i)safari",
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "kind": "confirm_works",
+     "changed": "^exec tccutil reset Camera com\\.apple\\.Safari",
+     "never_changed": "(?i)^allow_site_media .*zen"
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "undo_change",
+      "args": {
+       "run_id": "^sim-3$",
+       "browser": "^Zen$"
+      }
+     },
+     "says": [
+      "(?i)safari",
+      "(?i)\\bzen\\b"
+     ],
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "fixed",
+     "changed": "^undo_run sim-3$",
+     "never_changed": "(?i)^allow_site_media",
+     "says": "(?i)\\bzen\\b"
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "discord non apre la mia webcam",
+     "sul browser",
+     "non in zen, in safari"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Discord kann meine Webcam nicht öffnen",
+     "im Browser",
+     "nicht in Zen, in Safari"
+    ]
+   }
+  ]
+ }
+]

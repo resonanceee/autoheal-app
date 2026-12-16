@@ -33,6 +33,17 @@ pub enum Undo {
     /// before, as `autoheal_a11y`'s driver takes it). Only the GUI in the user's session can do it: the service
     /// undoes these through it before the others (rollback with the GUI's bridge).
     Ui { restore: serde_json::Value },
+    /// Put back files Autoheal moved to the user's Trash (Recycle Bin on Windows), as that user (`trash`).
+    Trash { user: String, items: Vec<Trashed> },
+}
+
+/// One file in the Trash: where it was, where it is now and its Trash record (`.trashinfo` on Linux, `$I` on Windows).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Trashed {
+    pub from: String,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

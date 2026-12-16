@@ -338,7 +338,11 @@ pub fn report(samples: &[Sample], offset: i64, stopped: bool) -> Report {
     let root = root(&drops);
     let minutes = samples.first().zip(samples.last()).map_or(0, |(a, b)| (b.t - a.t + 30) / 60);
     let at = times(&drops, offset);
+    // Restarted by itself twice or more with no line trouble: a reboot loop (issue #34), whose usual causes are the
+    // power adapter or the router itself; restarting it again never helps.
+    let looping = root == "watch.router_restarts" && drops.iter().filter(|d| d.kind == Kind::RouterRestarted).count() >= 2;
     let summary = match root {
+        _ if looping => "Your router keeps restarting by itself, usually because its power adapter or the router itself is failing. Your computer is fine.".to_string(),
         "watch.line_restarts" => "Your router keeps losing its internet line and then restarts itself. Your computer is fine.".to_string(),
         "watch.router_restarts" => "Your router restarted itself while I watched. Your computer is fine.".to_string(),
         "watch.line" => "Your router lost its connection to the internet provider while I watched. Your computer and Wi-Fi are fine.".to_string(),
@@ -351,6 +355,11 @@ pub fn report(samples: &[Sample], offset: i64, stopped: bool) -> Report {
     };
     // Whole sentences, so each has its translation.
     let steps: Vec<String> = match root {
+        _ if looping => vec![
+            "Check that the router's power adapter is plugged in firmly and that the router has air around it and isn't hot.".into(),
+            "If you have another power adapter that fits the router (same plug and voltage), try it.".into(),
+            format!("Otherwise tell your provider: my router keeps restarting by itself. It happened at {at}. Please replace it."),
+        ],
         "watch.line_restarts" => vec![
             format!("Tell your provider: my router keeps losing its internet line and then restarts itself. It happened at {at}. My computer and Wi-Fi work."),
             "Ask them to measure your line and to send a technician if the values are bad.".into(),
@@ -549,6 +558,7 @@ pub fn scripted(name: &str) -> Option<Vec<Sample>> {
         "router_hangs" => ("o300 s90 o400 s60 o200", false),
         "router_restarts" => ("o300 r120 o600 r150 o200", true),
         "router_restarts_wired" => ("o300 R120 o600 R150 o200", false),
+        "router_restarts_once" => ("o300 r120 o900", true),
         "line" => ("o300 l60 o500 l90 o200", true),
         "line_reconnect" => ("o300 p5 o500 p5 o200", true),
         // The Vodafone Station of issue #45: the cable line drops, then the router restarts itself; no UPnP status.

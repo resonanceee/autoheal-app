@@ -61,7 +61,10 @@ fn service(c: &mut Ctx) -> Vec<Finding> {
     let text = c.run(&["systemctl", "show", "bluetooth.service", "-p", "LoadState", "-p", "ActiveState", "-p", "UnitFileState"]).unwrap_or_default();
     let p = super::session::props(&text);
     let get = |k: &str| p.get(k).copied().unwrap_or("").to_string();
-    let v = json!({"load": get("LoadState"), "active": get("ActiveState"), "file_state": get("UnitFileState")});
+    // Switched off at startup, masked or not installed: someone chose that (Arch leaves it off until enabled; issue #53),
+    // so its rule is only a possible problem, never raised in the background. Enabled but not running is a real fault.
+    let by_choice = matches!(get("UnitFileState").as_str(), "disabled" | "masked") || matches!(get("LoadState").as_str(), "not-found" | "masked");
+    let v = json!({"load": get("LoadState"), "active": get("ActiveState"), "file_state": get("UnitFileState"), "by_choice": by_choice});
     c.bad = v.clone();
     if matches!(get("ActiveState").as_str(), "active" | "activating" | "reloading") {
         vec![Finding::ok("bluetooth.service", Layer::Local, "The Bluetooth service is running.", v)]
@@ -243,6 +246,37 @@ mod tests {
         f.on(show, Ok("LoadState=loaded\nActiveState=inactive\nUnitFileState=masked\n"));
         service(&mut c);
         assert!(matches!(start_service(&mut c, &mut j), Skipped(_)));
+    }
+
+    /// Issue #53 (Arch Linux on KDE Plasma, 16 Dec 2026): Bluetooth switched off on purpose (the service left disabled,
+    /// the radio soft-blocked, the adapter powered off) is never a background flag; a click on Bluetooth still finds it.
+    /// A service that should run but stopped is still flagged.
+    #[test]
+    fn bluetooth_off_on_purpose_is_never_flagged_in_the_background() {
+        use crate::engine::{Rules, flags};
+        let rules = Rules::parse(RULES).unwrap();
+        let background = |found: Vec<Finding>| -> Vec<String> {
+            let not = crate::linux::categories::NOT_FLAGGED;
+            flags("bluetooth", &rules, &found).into_iter().filter(|f| crate::quick::background(f, not, &[]) && crate::quick::deviates(&f.category, &f.root_cause, f.maybe_deliberate, f.policy, None)).map(|f| f.root_cause).collect()
+        };
+        let f = Fake::new("bt-kde");
+        f.file("/sys/class/bluetooth/hci0/x", "");
+        rfkill(&f, "rfkill0", "wlan", "0", "0");
+        rfkill(&f, "rfkill1", "bluetooth", "1", "0");
+        let show = "systemctl show bluetooth.service -p LoadState -p ActiveState -p UnitFileState";
+        let get = "busctl --auto-start=no call org.bluez /org/bluez/hci0 org.freedesktop.DBus.Properties Get ss org.bluez.Adapter1 Powered";
+        f.on(get, Ok("v b false\n"));
+        let mut c = f.ctx();
+        for state in ["LoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\n", "LoadState=masked\nActiveState=inactive\nUnitFileState=masked\n", "LoadState=not-found\nActiveState=inactive\nUnitFileState=\n", "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n"] {
+            f.on(show, Ok(state));
+            let found = quick(&mut c);
+            assert!(found.iter().any(|x| x.id == "bluetooth.off"), "{state}: the radio is off");
+            assert_eq!(background(found), Vec::<String>::new(), "{state}");
+        }
+        f.on(show, Ok("LoadState=loaded\nActiveState=failed\nUnitFileState=enabled\n"));
+        assert_eq!(background(quick(&mut c)), ["bluetooth.service_stopped"], "enabled but stopped: a real fault");
+        let off = flags("bluetooth", &rules, &quick(&mut c)).into_iter().filter(|f| f.root_cause == "bluetooth.off").count();
+        assert_eq!(off, 1, "a click on Bluetooth still finds it switched off");
     }
 
     #[test]

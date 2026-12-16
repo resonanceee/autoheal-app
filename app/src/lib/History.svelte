@@ -11,7 +11,8 @@
 
   /** `focus`: a run_id whose entry opens and takes focus (a result's "Details" link). */
   // `onreport`: "Report a problem" about that run; missing: no button.
-  let { focus = null, onreport }: { focus?: string | null; onreport?: (r: api.Result) => void } = $props();
+  // `chat`: an Ask Autoheal entry's way back to the chat (continue it, or a new chat about it); null: none.
+  let { focus = null, onreport, chat }: { focus?: string | null; onreport?: (r: api.Result) => void; chat?: (r: api.Result) => { label: string; run: () => void } | null } = $props();
 
   let runs = $state<api.Result[] | null>(null);
   let notes = $state<Record<string, string>>({});
@@ -96,6 +97,7 @@
             {/if}
             {#if (r.status === "healthy" || r.status === "fixed") && r.tips?.length}<Tips category={r.category} tips={r.tips} small />{/if}
             <div class="actions">
+              {#if chat?.(r)}{@const c = chat(r)!}<button class="btn primary" onclick={c.run}>{c.label}</button>{/if}
               {#if r.actions.some((a) => a.status === "applied")}
                 <button class="btn" onclick={() => undoOne(r)} disabled={busy === r.run_id}>{busy === r.run_id ? t.undoing : t.undo}</button>
               {/if}

@@ -370,7 +370,7 @@
   {#if searching}
     <button class="btn" onclick={stop}>{t.stop}</button>
   {:else}
-    <button class="btn" onclick={onback}>{t.back}</button>
+    <button class="btn" data-back aria-keyshortcuts="Escape" onclick={onback}>{t.back}</button>
   {/if}
 </div>
 

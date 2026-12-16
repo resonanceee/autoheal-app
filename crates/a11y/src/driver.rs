@@ -25,6 +25,10 @@
 //! a control that buys or pays is never pressed (`denied`), one that sends, deletes, signs in or out, installs and the
 //! like answers `needs_confirm` until confirmed (`other_check`), anything else (moving between pages, its own
 //! switches and choices) is done after the task's one yes; nothing is typed but into a search box (`no_typing`).
+//!
+//! In any app or settings page that doesn't ask first for every change, signing out, switching or removing an account,
+//! deleting, resetting, uninstalling and forgetting every device (`allow::destructive`) are refused (`denied`) unless
+//! the act carries that kind in `asked`, which the agent sets from the user's own words (issue #58).
 
 use crate::allow::{self, App, Target};
 use crate::outline::{self, Limits, Line, Outline, Refs, Shown};
@@ -74,6 +78,9 @@ pub struct Driver<P: Platform + ?Sized> {
     pub stop: Arc<AtomicBool>,
     /// The router log reader's session (issue #45, `open` with `read_only`): links, menu items, tabs and Refresh only.
     read_only: bool,
+    /// The destructive kinds the user's own words asked for (`allow::asked_destructive`), sent by the agent with each
+    /// act, never by the model: only those are pressed (`act`).
+    asked: Vec<String>,
     /// Between two looks while waiting for a window or for it to settle.
     pub poll: Duration,
     pub open_timeout: Duration,
@@ -145,9 +152,9 @@ fn menu_chain(u: &Value) -> Option<Vec<String>> {
 }
 
 /// Buttons that only lead to another page of the app (Windows 11's Notepad's Settings, where Word wrap now is: the Windows
-/// re-run listed it as a change with no undo): moving between pages, no change.
+/// re-run listed it as a change with no undo; Teams' Settings and more in a gate run): moving between pages, no change.
 static NAV: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"(?i)^(settings|options|preferences|back|more|more options|menu|open navigation|impostazioni|opzioni|preferenze|indietro|altro|altre opzioni|einstellungen|optionen|zurück|mehr|weitere optionen|настройки|параметры|назад|ещё|еще|другие параметры)$").expect("valid")
+    regex::Regex::new(r"(?i)^(settings|options|preferences|back|more|more options|settings and more|menu|open navigation|impostazioni|opzioni|preferenze|indietro|altro|altre opzioni|impostazioni e altro|einstellungen|optionen|zurück|mehr|weitere optionen|einstellungen und mehr|настройки|параметры|назад|ещё|еще|другие параметры|настройки и другое)$").expect("valid")
 });
 
 /// A dialog's OK.
@@ -204,6 +211,7 @@ impl<P: Platform + ?Sized> Driver<P> {
             applied: None,
             stop: Arc::new(AtomicBool::new(false)),
             read_only: false,
+            asked: vec![],
             poll: Duration::from_millis(200),
             open_timeout: Duration::from_secs(10),
             settle_timeout: Duration::from_secs(3),
@@ -236,12 +244,15 @@ impl<P: Platform + ?Sized> Driver<P> {
             "read" => self.read(req["full"] == true),
             "popups" => self.popups(req["app"].as_str().unwrap_or("")),
             "login" => self.login(req["secret"].as_str().unwrap_or("")),
-            "act" => self.act(
-                req["ref"].as_str().unwrap_or(""),
-                req["action"].as_str().unwrap_or(""),
-                req["value"].as_str(),
-                req["confirmed"] == true,
-            ),
+            "act" => {
+                self.asked = req["asked"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+                self.act(
+                    req["ref"].as_str().unwrap_or(""),
+                    req["action"].as_str().unwrap_or(""),
+                    req["value"].as_str(),
+                    req["confirmed"] == true,
+                )
+            }
             // Undo of an earlier run's change (the service's rollback): never from the model.
             // macOS asks for the user's approval to put it back (Low Data Mode on macOS 26): the prompt stays theirs,
             // and `check` says how to read the setting back once they have approved.
@@ -369,10 +380,12 @@ impl<P: Platform + ?Sized> Driver<P> {
         Ok(json!({"ok": true, "app": t.app.name(), "outline": text}))
     }
 
-    /// The open popups (sheets, dialogs) of `app`, after opening it like `open`: each one's title, text and buttons
-    /// (refs for `act`). `auth`: a password, sign-in or payment popup, which is never pressed (`allow::auth_prompt`).
+    /// The open popups (sheets, dialogs) of `app` (any other app, by its name), after opening it like `open`: each
+    /// one's title, text and buttons (refs for `act`). `auth`: a password, sign-in or payment popup, which is never
+    /// pressed (`allow::auth_prompt`).
     fn popups(&mut self, app: &str) -> Result<Value, Fail> {
-        let auth = match self.open(app, None, &Value::Null) {
+        // By its name as another app: "Audacity" is no app of `allow::apps`, so `open` by that name was refused.
+        let auth = match self.open(App::Other.name(), Some(app), &Value::Null) {
             Ok(_) => false,
             Err(f) if f.code == "needs_auth" => true,
             Err(f) => return Err(f),
@@ -477,6 +490,17 @@ impl<P: Platform + ?Sized> Driver<P> {
         }
         let action = act.name();
         let other = self.other();
+        // Issue #58 (a Teams takeover pressed Sign out): signing out, switching or removing an account, deleting,
+        // resetting, uninstalling are never part of a fix, so refused unless the user asked for exactly that; then the
+        // usual yes still applies. Pages that ask first for every change (a browser, Internet Accounts) have their own.
+        if matches!(act, Act::Invoke | Act::Select)
+            && !self.confirms()
+            && let Some(l) = outline::parse(&shown.line)
+            && let Some(kind) = allow::destructive(&l.label, other)
+            && !self.asked.iter().any(|a| a == kind)
+        {
+            return Err(Fail::new("denied", format!("Autoheal never presses \"{}\": signing out, switching or removing accounts, deleting, resetting and uninstalling are no part of a fix unless the user asked for exactly that. Leave it and take another way to the setting (a tab, a menu, the app's Settings), or finish.", l.label)));
+        }
         // The button that opened the sheet still open (macOS keeps the window under a sheet in its tree: Wi-Fi's
         // Details… next to the sheet's OK): never pressed again, the sheet is read where it is.
         if act == Act::Invoke
@@ -1786,6 +1810,37 @@ mod tests {
         d
     }
 
+    /// Issue #40: `popups` by an app's own name ("Audacity", as `close_app` names it) reads it as another app; it was
+    /// refused as no app of `allow::apps`, so no popup was ever read on a real machine.
+    #[test]
+    fn popups_of_an_app_by_its_name() {
+        struct Audacity(Vec<Target>);
+        impl Platform for Audacity {
+            fn launch(&mut self, t: &Target) -> Result<(), Fail> {
+                self.0.push(t.clone());
+                Ok(())
+            }
+            fn snapshot(&mut self, _: App) -> Result<Node, Fail> {
+                let n = |k: &str, role: Role, name: &str, hint: &str, children: Vec<Node>| Node { key: k.into(), role, name: name.into(), hint: hint.into(), children, acts: if role == Role::Button { vec![Act::Invoke] } else { vec![] }, ..Node::default() };
+                Ok(n("w", Role::Window, "Audacity", "", vec![n("w/s", Role::Container, "", "AXSheet", vec![n("w/s/t", Role::Text, "Error opening recording device.", "", vec![]), n("w/s/b", Role::Button, "OK", "", vec![])])]))
+            }
+            fn act(&mut self, _: &str, _: Act, _: Option<&str>) -> Result<(), Fail> {
+                Ok(())
+            }
+            fn pointer(&self) -> Option<(f64, f64)> {
+                None
+            }
+            fn esc_down(&self) -> bool {
+                false
+            }
+        }
+        let mut d = Driver::new(Box::new(Audacity(vec![])), "macos");
+        d.poll = Duration::ZERO;
+        let r = d.handle(&json!({"op": "popups", "app": "Audacity"}));
+        assert_eq!((r["ok"].as_bool(), r["popups"][0]["text"].as_str(), r["popups"][0]["buttons"][0]["name"].as_str()), (Some(true), Some("Error opening recording device."), Some("OK")), "{r}");
+        assert_eq!((d.p.0[0].app, d.p.0[0].page.as_str()), (App::Other, "Audacity"));
+    }
+
     /// The user's yes to "Turn on Signal for you?": only Signal's switch, only on, the sheet answered Later, checked.
     #[test]
     fn grant_turns_on_only_the_named_app() {
@@ -2297,7 +2352,7 @@ mod tests {
             let msg = Node { key: "msg".into(), role: Role::TextField, name: "Message".into(), value: Some("draft to Ann".into()), acts: vec![Act::SetValue], ..Node::default() };
             let nick = Node { key: "nick".into(), role: Role::TextField, name: "Nickname".into(), value: Some("annie".into()), acts: vec![Act::SetValue], ..Node::default() };
             let search = Node { key: "search".into(), role: Role::TextField, name: "Search".into(), acts: vec![Act::SetValue], ..Node::default() };
-            Ok(Node { key: "w".into(), role: Role::Window, name: "Ann Example - Taxes 2026".into(), children: vec![tab, sounds, chat, msg, nick, search, b("send", "Send"), b("buy", "Get Nitro $9.99")], ..Node::default() })
+            Ok(Node { key: "w".into(), role: Role::Window, name: "Ann Example - Taxes 2026".into(), children: vec![tab, sounds, chat, msg, nick, search, b("send", "Send"), b("buy", "Get Nitro $9.99"), b("out", "Sign out"), b("disc", "Disconnetti")], ..Node::default() })
         }
         fn act(&mut self, key: &str, act: Act, value: Option<&str>) -> Result<(), Fail> {
             self.acted.push((key.into(), act, value.map(String::from)));
@@ -2360,5 +2415,32 @@ mod tests {
         let mut k = chat("Notifications");
         assert_eq!(k.handle(&json!({"op": "open", "app": "app", "page": "1Password"}))["error"], "not_allowed");
         assert!(k.p.launched.is_empty());
+    }
+
+    /// Issue #58 (a Teams takeover pressed Sign out): another app's Sign out, and Teams' Italian one ("Disconnetti"), is
+    /// refused, confirmed or not, while the user's words asked for no sign out (another kind doesn't count); asked for,
+    /// it is asked first by name like any press that can't be taken back, and done after that yes.
+    #[test]
+    fn destructive_presses_only_when_the_user_asked() {
+        let mut d = chat("Notifications");
+        assert_eq!(d.handle(&json!({"op": "open", "app": "app", "page": "Teams"}))["ok"], true);
+        let line = |d: &Driver<Chat>, label: &str| d.last.as_ref().unwrap().text.lines().filter_map(outline::parse).find(|l| l.label == label).unwrap().r;
+        for label in ["Sign out", "Disconnetti"] {
+            let r = line(&d, label);
+            for (confirmed, asked) in [(false, json!(null)), (true, json!(null)), (true, json!(["delete", "reset"]))] {
+                let x = d.handle(&json!({"op": "act", "ref": r, "action": "invoke", "confirmed": confirmed, "asked": asked}));
+                assert_eq!(x["error"], "denied", "{label}: {x}");
+                assert!(x["message"].as_str().unwrap().contains(label), "{x}");
+            }
+        }
+        assert!(!d.p.acted.iter().any(|a| ["out", "disc"].contains(&a.0.as_str())), "{:?}", d.p.acted);
+        // The switch next to it is no destructive press.
+        assert_eq!(d.handle(&json!({"op": "act", "ref": line(&d, "Message sounds"), "action": "toggle"}))["ok"], true);
+        let out = line(&d, "Sign out");
+        let q = d.handle(&json!({"op": "act", "ref": out, "action": "invoke", "asked": ["sign_out"]}));
+        assert_eq!((q["error"].as_str(), q["confirm"]["label"].as_str()), (Some("needs_confirm"), Some("Sign out")), "{q}");
+        let done = d.handle(&json!({"op": "act", "ref": out, "action": "invoke", "confirmed": true, "asked": ["sign_out"]}));
+        assert_eq!(done["ok"], true, "{done}");
+        assert!(d.p.acted.iter().any(|a| a.0 == "out"));
     }
 }

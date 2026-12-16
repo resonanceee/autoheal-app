@@ -271,10 +271,9 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
     let Some(name) = targets.first().map(|p| p.browser.clone()) else {
         return Skipped(format!("{browser} was not found on this computer, so nothing was changed."));
     };
-    let sites = and(hosts);
     let open = targets.iter().any(|p| held(&p.file));
     if open && !agreed {
-        return NeedsUser(NeedsUser { router: None, kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, query: None, prompt: Media::allow_question(kinds, &sites, &name, true) });
+        return NeedsUser(NeedsUser { router: None, kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, query: None, prompt: Media::allow_question(kinds, hosts, &name, true) });
     }
     let exes = [targets[0].exe.as_str()];
     let paths = if open { running(&sid, &exes) } else { HashMap::new() };
@@ -302,7 +301,7 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
     if closed {
         reopen(&paths, &targets);
     }
-    Applied(Media::allowed(kinds, &sites, &name))
+    Applied(Media::allowed(kinds, hosts, &name))
 }
 
 /// Read-only summary for the AI agent: per device, what each browser blocks (any site, not only call sites), its

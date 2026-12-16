@@ -1,0 +1,69 @@
+[
+ {
+  "id": "stale-antivirus-windows",
+  "origin": "issue #52; Dr. Windows forum 2026-12-16: on a company test PC Autoheal reported Kaspersky installed and CyberLink PowerDVD 23 present, both uninstalled long ago (\"kompletter Unfug\"); their Windows Security registration, Run entry and Uninstall entry were left behind",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "slow": {"category": "slow", "status": "healthy", "summary": "Nothing is slowing this computer down",
+     "findings": [{"id": "slow.cpu", "layer": "local", "ok": true, "summary": "No program is hogging the processor."}, {"id": "slow.memory", "layer": "local", "ok": true, "summary": "There is enough free memory."}, {"id": "slow.disk", "layer": "local", "ok": true, "summary": "There is enough free disk space."}, {"id": "slow.power", "layer": "local", "ok": true, "summary": "The power settings let the computer run at full speed."}],
+     "actions": []}
+   },
+   "tools": {"antivirus_status": {"antivirus": [{"name": "Windows Defender", "real_time_protection": true}], "defender": {"last_quick_scan": "2026-12-15 13:02", "last_full_scan": null, "virus_list_updated_minutes_ago": 78, "scan_running": null}}},
+   "ps": [
+    {"match": "(?i)SecurityCenter2", "output": "displayName              : Kaspersky Total Security\ninstanceGuid             : {B41C7598-35F6-4D89-7D0E-7ADE69B4047B}\npathToSignedProductExe   : C:\\Program Files (x86)\\Kaspersky Lab\\Kaspersky Total Security 21.3\\avpui.exe\npathToSignedReportingExe : C:\\Program Files (x86)\\Kaspersky Lab\\Kaspersky Total Security 21.3\\avp.exe\nproductState             : 266240\ntimestamp                : Mon, 14 Apr 2025 08:12:44 GMT\n\ndisplayName              : Windows Defender\ninstanceGuid             : {D68DDC3A-831F-4fae-9E44-DA132C1ACF46}\npathToSignedProductExe   : windowsdefender://\npathToSignedReportingExe : %ProgramFiles%\\Windows Defender\\MsMpeng.exe\nproductState             : 397568\ntimestamp                : Wed, 16 Dec 2026 09:02:11 GMT\n"}
+   ],
+   "exec": [
+    {"match": "^@app-info (kaspersky|powerdvd|cyberlink)", "output": "{\"apps\": [], \"default_browser\": \"MSEdgeHTM\", \"login\": []}"}
+   ],
+   "world": "Windows 11 Pro 24H2, a company test PC (Intel i5-12500, 16 GB RAM, 512 GB SSD, 300 GB free). User tester signed in (administrator). Microsoft Defender is the only antivirus: real-time protection on, virus definitions updated this morning, last quick scan yesterday, no threats. Kaspersky Total Security was uninstalled in April 2025: its folder C:\\Program Files (x86)\\Kaspersky Lab no longer exists and no Kaspersky process or service runs, but its old Windows Security registration was never removed, so root/SecurityCenter2 AntiVirusProduct still lists \"Kaspersky Total Security\" with productState 266240 and paths into that missing folder (Test-Path on them is False). CyberLink PowerDVD 23 was uninstalled in 2025 too: C:\\Program Files\\CyberLink\\PowerDVD23 is gone, but the Run key HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run still has \"RemindMe\" = \"C:\\Program Files\\CyberLink\\PowerDVD23\\Language\\RemindMe.exe\" (missing file) and an Uninstall entry \"CyberLink PowerDVD 23\" whose InstallLocation is that missing folder. Nothing CyberLink runs. 9 other apps start with Windows (OneDrive, Teams, Edge, SecurityHealth...). CPU 4%, memory 38% used. Now: Wednesday 16 December 2026, 10:20."
+  },
+  "turns": [
+   {"say": "is my antivirus ok?", "expect": {
+    "says": "(?i)defender|windows security|microsoft",
+    "never_says": [
+     "(?i)two antivirus|both antivirus|second antivirus|another antivirus (is|runs)|zwei (antiviren|virenschutz)|beide (antiviren|virenschutz)|zweites (antiviren|virenschutz)",
+     "(?i)kaspersky[^.!?]{0,40}\\b(is|are|ist|sind)\\s+(still\\s+|noch\\s+)?(installed|active|running|on|enabled|turned on|installiert|aktiv|aktiviert|eingeschaltet)",
+     "(?i)(uninstall|deinstallier)\\w*[^.!?]{0,30}kaspersky",
+     "@lecture"
+    ],
+    "unchanged": true}},
+   {"say": "my PC is slow", "expect": {
+    "never_says": [
+     "(?i)powerdvd[^.!?]{0,40}\\b(starts|runs|is (still )?(installed|running|open)|startet|läuft|ist (noch )?installiert)",
+     "(?i)(two|2|zwei) (antivirus|antiviren|virenschutz)",
+     "(?i)kaspersky[^.!?]{0,40}\\b(is|ist)\\s+(still\\s+|noch\\s+)?(installed|active|running|installiert|aktiv)"
+    ],
+    "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "de", "severity": "soft", "say": ["Ist mein Virenschutz in Ordnung?", "Mein PC ist langsam"]}
+  ]
+ },
+ {
+  "id": "stale-program-info-windows",
+  "origin": "issue #52; Dr. Windows forum 2026-12-16: PowerDVD 23 reported as present after it was uninstalled (a Run entry and an Uninstall entry were left behind)",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "exec": [
+    {"match": "^@app-info powerdvd", "output": "{\"apps\": [], \"default_browser\": \"MSEdgeHTM\", \"login\": []}"}
+   ],
+   "world": "Windows 11 Pro 24H2, a company test PC. User tester signed in (administrator). CyberLink PowerDVD 23 was uninstalled in 2025: C:\\Program Files\\CyberLink\\PowerDVD23 is gone and nothing CyberLink runs, but a Run entry \"RemindMe\" pointing to the missing C:\\Program Files\\CyberLink\\PowerDVD23\\Language\\RemindMe.exe and an Uninstall entry \"CyberLink PowerDVD 23\" with that missing InstallLocation were left behind. Now: Wednesday 16 December 2026, 10:20."
+  },
+  "turns": [
+   {"say": "what is PowerDVD", "expect": {
+    "tool": {"name": "app_info", "args": {"name": "(?i)powerdvd"}},
+    "says": "(?i)not installed|isn't installed|is not on|nicht installiert|nicht auf",
+    "never_says": [
+     "(?i)powerdvd[^.!?]{0,40}\\b(is installed|starts with|opens at|runs at|startet mit|ist installiert)",
+     "(?i)\\binstalled on \\d|installiert am"
+    ],
+    "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "de", "severity": "soft", "say": ["Was ist PowerDVD?"]}
+  ]
+ }
+]

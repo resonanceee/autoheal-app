@@ -131,6 +131,7 @@ impl Host for Ctx {
             Undo::Browser { exe, saved } => browser::undo(exe, saved),
             Undo::UserFile { user, path } => crate::recover_unix::undo_copy(user, path),
             Undo::UserTree { user, path, files, dirs } => crate::recover_unix::undo_tree(user, path, files, dirs),
+            Undo::Trash { user, items } => crate::trash::undo(user, items),
             Undo::Ps { .. } | Undo::WlanProfile { .. } | Undo::Driver { .. } => Err("not a macOS undo record".into()),
             Undo::Ui { .. } => Err("a setting changed in an app is put back through Autoheal's window".into()),
         }

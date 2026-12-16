@@ -93,9 +93,12 @@ fn usable(addrs: &[(Ipv4Addr, u32)]) -> Option<(Ipv4Addr, u32)> {
 
 /// Gateway of the lowest-metric default route in `ip -j route show default`.
 pub fn default_gateway(v: &Value) -> Option<Ipv4Addr> {
-    let mut r: Vec<&Value> = v.as_array()?.iter().filter(|r| r["gateway"].is_string()).collect();
-    r.sort_by_key(|r| r["metric"].as_u64().unwrap_or(0));
-    r.first()?["gateway"].as_str()?.parse().ok()
+    default_route(v)?["gateway"].as_str()?.parse().ok()
+}
+
+/// The default route in use (`ip -j -4 route show default`): the lowest metric one with a gateway.
+pub fn default_route(v: &Value) -> Option<&Value> {
+    v.as_array()?.iter().filter(|r| r["gateway"].is_string()).min_by_key(|r| r["metric"].as_u64().unwrap_or(0))
 }
 
 /// A neighbour entry with a link-layer address that is not failed: the router answered ARP.

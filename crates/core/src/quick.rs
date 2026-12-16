@@ -19,12 +19,76 @@ pub struct Flag {
     /// rounds leave it alone; it clears when the condition ends. Sent only when true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_use: bool,
+    /// Set by the organisation (the rule's `policy`): never asked, never fixed, never shown as a background flag; the
+    /// first scan lists it read-only. Sent only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub policy: bool,
 }
 
 impl Flag {
     pub fn new(category: &str, root_cause: &str, title: &str, summary: &str) -> Self {
-        Flag { category: category.into(), root_cause: root_cause.into(), title: title.into(), summary: summary.into(), maybe_deliberate: false, in_use: false }
+        Flag { category: category.into(), root_cause: root_cause.into(), title: title.into(), summary: summary.into(), maybe_deliberate: false, in_use: false, policy: false }
     }
+}
+
+/// What Autoheal says about a state the organisation set (`Flag::policy`) instead of offering a fix.
+pub const ORGANISATION: &str = "Your organisation set this. Ask your IT department.";
+
+/// What the user said about a possibly deliberate state (the first scan's "Is this on purpose?", a flag's keep, a fix),
+/// or that the organisation set it. One per (category, root_cause) in a user's baseline.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    /// On purpose: the state is the baseline, never flagged while it stays.
+    Keep,
+    /// Fixed: the baseline is the state without it, so it is flagged when it comes back.
+    Fixed,
+    /// The organisation's (`Flag::policy`): never flagged, never offered as a fix.
+    Policy,
+}
+
+/// One baseline entry: the rule, the observed state (the flag's summary when it was recorded, for Settings and
+/// History; the comparison is by rule), the decision and when (Unix seconds).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub category: String,
+    pub root_cause: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub state: String,
+    pub decision: Decision,
+    #[serde(default)]
+    pub at: u64,
+}
+
+impl Choice {
+    pub fn of(f: &Flag, decision: Decision, at: u64) -> Choice {
+        let decision = if f.policy { Decision::Policy } else { decision };
+        Choice { category: f.category.clone(), root_cause: f.root_cause.clone(), title: f.title.clone(), state: f.summary.clone(), decision, at }
+    }
+}
+
+/// Whether a background flag shows for a user whose baseline is `baseline` (None: none yet, before their first scan or
+/// right after an update; the service builds it then). Real faults always; the organisation's never; a possibly
+/// deliberate state only when it departs from the baseline in the problem direction: it is there now and the baseline
+/// has it absent or fixed (mic on in the baseline, muted now). Kept on purpose and still so: nothing. The tour's opt-ins
+/// (`OPT_IN`) also keep their own switch (`Flags::hidden_from`) and are never baseline entries unless kept from a flag.
+pub fn deviates(category: &str, root_cause: &str, maybe_deliberate: bool, policy: bool, baseline: Option<&[Choice]>) -> bool {
+    let kept = baseline.is_some_and(|b| b.iter().any(|c| c.category == category && c.root_cause == root_cause && c.decision != Decision::Fixed));
+    !policy && !kept && (!maybe_deliberate || baseline.is_some())
+}
+
+/// The baseline a user without one gets from what the checks see now (an update from a version without baselines, or
+/// another user of a computer whose first scan is done): every possibly deliberate or organisation state there now
+/// counts as kept, so nobody gets a flood of questions after updating. `extra`: entries they had already (dismissed).
+pub fn baseline_from(flags: &[Flag], mut extra: Vec<Choice>, at: u64) -> Vec<Choice> {
+    for f in flags.iter().filter(|f| (f.maybe_deliberate || f.policy) && !f.in_use && !OPT_IN.contains(&f.root_cause.as_str())) {
+        if !extra.iter().any(|c| c.category == f.category && c.root_cause == f.root_cause) {
+            extra.push(Choice::of(f, Decision::Keep, at));
+        }
+    }
+    extra
 }
 
 /// The internet watcher's flag (and the internet quick check's): one key for "the internet is down", whatever the
@@ -113,6 +177,15 @@ pub fn auto_fix(category: &str, root_cause: &str) -> Option<crate::Report> {
 #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub(crate) fn flagged(root_cause: &str, not_flagged: &[&str], opt_in: &[&str]) -> bool {
     !not_flagged.contains(&root_cause) || opt_in.contains(&root_cause)
+}
+
+/// Whether a quick check returns `f`: `flagged`. A state that may be the user's choice (`maybe_deliberate`: muted,
+/// blocked permissions, a site blocked in the browser...) and the organisation's (`policy`) come back marked as such:
+/// the first scan asks about them, and the service shows one in the background only when it departs from that user's
+/// baseline (`deviates`, issue #53).
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
+pub(crate) fn background(f: &Flag, not_flagged: &[&str], opt_in: &[&str]) -> bool {
+    flagged(&f.root_cause, not_flagged, opt_in)
 }
 
 /// `quick_check`, also flagging the root causes in `opt_in` (from `OPT_IN`) that it would otherwise leave out.
@@ -205,6 +278,106 @@ mod tests {
         }
         assert_eq!(opted_in(true, true), OPT_IN);
         assert!(opted_in(false, false).is_empty());
+    }
+
+    /// Issue #53: a state that may be the user's choice (a site blocked in the browser, blocked permissions, muted, an
+    /// extreme pointer speed, the touchpad off) never becomes a background flag on any OS; a real fault in the same
+    /// category still does, and an opt-in one still shows for who asked.
+    #[test]
+    fn possibly_deliberate_states_are_never_raised_in_the_background() {
+        use crate::engine::{Rules, flags};
+        let ev = serde_json::json!({"browser": "Google Chrome", "site": "Microsoft Teams"});
+        // Shown for a user with `baseline` (None: before their first scan or a migration).
+        let shown = |category: &str, rules: &Rules, id: &str, opt_in: &[&str], baseline: Option<&[Choice]>| {
+            assert!(rules.find(id).is_some(), "{category}: no rule {id}");
+            let f = flags(category, rules, &[crate::Finding::bad(id, crate::Layer::Local, "x", ev.clone())]);
+            f.iter().any(|f| background(f, &[], opt_in) && deviates(&f.category, &f.root_cause, f.maybe_deliberate, f.policy, baseline))
+        };
+        let raised = |category: &str, rules: &Rules, id: &str, opt_in: &[&str]| shown(category, rules, id, opt_in, None);
+        let cases: &[(&str, &str, &[&str], &str)] = &[
+            // Windows (the forum report: Chrome blocking the camera for a site).
+            ("camera", include_str!("../../../rules/camera.toml"), &["camera.site_camera_blocked", "camera.browser_camera_off_for_all_sites", "camera.browser_camera_policy", "camera.blocked", "camera.disabled"], "camera.driver_problem"),
+            ("audio", include_str!("../../../rules/audio.toml"), &["audio.site_mic_blocked", "audio.browser_mic_off_for_all_sites", "audio.mic_blocked", "audio.speaker_muted", "audio.speaker_volume_low", "audio.mic_muted", "audio.mic_volume_low", "audio.device_disabled"], "audio.service_stopped"),
+            ("pointer", include_str!("../../../rules/pointer.toml"), &["pointer.touchpad_off", "pointer.touchpad_disabled"], "pointer.touchpad_driver_problem"),
+            ("keyboard", include_str!("../../../rules/keyboard.toml"), &["keyboard.accessibility_recent", "keyboard.wrong_layout"], ""),
+            ("bluetooth", include_str!("../../../rules/bluetooth.toml"), &["bluetooth.adapter_disabled", "bluetooth.off"], "bluetooth.service_stopped"),
+            ("slow", include_str!("../../../rules/slow.toml"), &["slow.cpu_capped", "slow.power_saver"], "slow.disk_full"),
+            // macOS (the forum report: the pointer speed at the maximum on 27.3).
+            ("pointer", include_str!("../../../rules/macos/pointer.toml"), &["pointer.speed_extreme", "pointer.off_with_mouse"], "pointer.bt_battery_low"),
+            ("camera", include_str!("../../../rules/macos/camera.toml"), &["camera.site_camera_blocked", "camera.app_denied"], "camera.usb_unrecognized"),
+            ("audio", include_str!("../../../rules/macos/audio.toml"), &["audio.site_mic_blocked", "audio.speaker_muted", "audio.app_denied"], "audio.no_speaker"),
+            ("keyboard", include_str!("../../../rules/macos/keyboard.toml"), &["keyboard.accessibility_recent", "keyboard.wrong_layout"], ""),
+            ("display", include_str!("../../../rules/macos/display.toml"), &["display.night_shift", "display.scaling_odd"], "display.external_not_detected"),
+            // Linux.
+            ("pointer", include_str!("../../../rules/linux/pointer.toml"), &["pointer.speed_extreme", "pointer.touchpad_off", "pointer.device_disabled"], "pointer.mouse_not_working"),
+            ("camera", include_str!("../../../rules/linux/camera.toml"), &["camera.site_camera_blocked", "camera.blocked"], "camera.driver_problem"),
+            ("audio", include_str!("../../../rules/linux/audio.toml"), &["audio.site_mic_blocked", "audio.mic_blocked", "audio.mic_muted"], "audio.service_stopped"),
+            ("display", include_str!("../../../rules/linux/display.toml"), &["display.rotated", "display.screen_unused", "display.blank_too_soon", "display.scaling_odd"], ""),
+            ("keyboard", include_str!("../../../rules/linux/keyboard.toml"), &["keyboard.wrong_layout"], ""),
+            ("slow", include_str!("../../../rules/linux/slow.toml"), &["slow.cpu_powersave"], "slow.disk_full"),
+            ("driver", include_str!("../../../rules/linux/driver.toml"), &["driver.blacklisted"], "driver.module_missing"),
+        ];
+        for (category, text, deliberate, real) in cases {
+            let rules = Rules::parse(text).unwrap();
+            for id in *deliberate {
+                assert!(!raised(category, &rules, id, &[]), "{id} is raised in the background");
+                if rules.find(id).unwrap().policy {
+                    continue; // the organisation's: below
+                }
+                // The owner's baseline (16 Dec): kept on purpose and still so, nothing; absent or fixed in the
+                // baseline and there now, a departure: flagged.
+                let keep = [Choice { category: category.to_string(), root_cause: id.to_string(), title: String::new(), state: String::new(), decision: Decision::Keep, at: 0 }];
+                let fixed = [Choice { decision: Decision::Fixed, ..keep[0].clone() }];
+                assert!(!shown(category, &rules, id, &[], Some(&keep)), "{id}: kept on purpose");
+                assert!(shown(category, &rules, id, &[], Some(&fixed)), "{id}: fixed in the baseline, back now");
+                assert!(shown(category, &rules, id, &[], Some(&[])), "{id}: absent in the baseline, there now");
+            }
+            if !real.is_empty() {
+                assert!(raised(category, &rules, real, &[]), "{real}: a real fault is still raised");
+            }
+        }
+        let bt = Rules::parse(include_str!("../../../rules/bluetooth.toml")).unwrap();
+        assert!(shown("bluetooth", &bt, "bluetooth.off", &opted_in(false, true), Some(&[])), "the tour's opt-in still shows it");
+        // The organisation's: never, whatever the baseline; a real fault: always.
+        let policy: &[(&str, &str)] = &[
+            ("camera", include_str!("../../../rules/camera.toml")),
+            ("audio", include_str!("../../../rules/audio.toml")),
+            ("camera", include_str!("../../../rules/macos/camera.toml")),
+            ("audio", include_str!("../../../rules/macos/audio.toml")),
+            ("camera", include_str!("../../../rules/linux/camera.toml")),
+            ("audio", include_str!("../../../rules/linux/audio.toml")),
+        ];
+        for (category, text) in policy {
+            let rules = Rules::parse(text).unwrap();
+            let ids: Vec<&str> = rules.rules.iter().filter(|r| r.policy).map(|r| r.id.as_str()).collect();
+            assert!(ids.iter().any(|id| id.contains("browser_")), "{category}: the browser policy rule is the organisation's");
+            for id in ids {
+                assert!(rules.find(id).unwrap().fixes.is_empty(), "{id}: never fixed");
+                for b in [None, Some(&[][..])] {
+                    assert!(!shown(category, &rules, id, &[], b), "{id}: never flagged");
+                }
+            }
+        }
+        assert!(shown("bluetooth", &bt, "bluetooth.service_stopped", &[], Some(&[])) && shown("bluetooth", &bt, "bluetooth.service_stopped", &[], None));
+    }
+
+    /// An update from a version without baselines: what is there now counts as kept, so nothing new is flagged; what
+    /// the user had dismissed stays; real faults and the tour's opt-ins aren't baseline entries.
+    #[test]
+    fn baseline_from_the_current_state_after_an_update() {
+        let md = |c: &str, r: &str| Flag { maybe_deliberate: true, ..Flag::new(c, r, "t", "s") };
+        let now = [md("audio", "audio.mic_muted"), Flag { policy: true, ..md("camera", "camera.browser_camera_policy") }, Flag::new("audio", "audio.service_stopped", "t", "s"), md("bluetooth", "bluetooth.off")];
+        let old = vec![Choice { category: "slow".into(), root_cause: "slow.power_saver".into(), title: "Power saver is on".into(), state: String::new(), decision: Decision::Keep, at: 1 }];
+        let b = baseline_from(&now, old, 9);
+        let of = |r: &str| b.iter().find(|c| c.root_cause == r).map(|c| c.decision);
+        assert_eq!((of("audio.mic_muted"), of("camera.browser_camera_policy"), of("slow.power_saver")), (Some(Decision::Keep), Some(Decision::Policy), Some(Decision::Keep)));
+        assert_eq!((of("audio.service_stopped"), of("bluetooth.off")), (None, None));
+        for f in &now {
+            let shown = deviates(&f.category, &f.root_cause, f.maybe_deliberate, f.policy, Some(&b));
+            assert_eq!(shown, f.root_cause == "audio.service_stopped" || f.root_cause == "bluetooth.off", "{}", f.root_cause);
+        }
+        assert!(deviates("audio", "audio.mic_volume_low", true, false, Some(&b)), "a new departure after the update is flagged");
+        assert_eq!(serde_json::to_value(&b[1]).unwrap()["decision"], "keep");
     }
 
     #[test]

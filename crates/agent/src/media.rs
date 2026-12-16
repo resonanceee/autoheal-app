@@ -184,6 +184,36 @@ fn question(os: crate::agent::Os, app: &str, dev: Device, denied: bool) -> Strin
     }
 }
 
+/// The Mac's permission question (`question`) when the app shows an error now (issue #40): the app's own words
+/// first, its first sentence cut short, so the one-line question stays short. None: a question without "Fix it?".
+pub fn popup_question(q: &str, app: &str, text: &str) -> Option<String> {
+    // Only the Mac's question that restarts the app (`question`).
+    if !(q.ends_with(" will restart.") || q.ends_with(", ending any call.")) {
+        return None;
+    }
+    let text = text.strip_prefix(&format!("{app}: ")).unwrap_or(text);
+    let first = text.split(['.', '\n']).next()?.trim();
+    let mut short = String::new();
+    for w in first.split_whitespace() {
+        if short.chars().count() + w.chars().count() > 44 {
+            if !short.is_empty() {
+                short.push('…');
+            }
+            break;
+        }
+        short = if short.is_empty() { w.to_string() } else { format!("{short} {w}") };
+    }
+    if short.is_empty() {
+        return None;
+    }
+    Some(match (q.contains("camera"), q.ends_with("ending any call.")) {
+        (false, false) => format!("{app} shows \"{short}\". Fix its microphone permission? {app} will restart."),
+        (true, false) => format!("{app} shows \"{short}\". Fix its camera permission? {app} will restart."),
+        (false, true) => format!("{app} shows \"{short}\". Fix its microphone permission? {app} will restart, ending any call."),
+        (true, true) => format!("{app} shows \"{short}\". Fix its camera permission? {app} will restart, ending any call."),
+    })
+}
+
 /// The check after the change, asked of the user (`agent::answer_action`: `works`). `ask_app`: a Mac app whose
 /// permission was reset, which asks the next time it uses the device.
 fn works(dev: Device, ask_app: Option<&str>) -> String {
@@ -278,7 +308,7 @@ pub fn app_media_access(os: crate::agent::Os, args: &Value, exec: &mut Exec, pau
         return next_step(os, &want, dev, exec, args["ui"] == true);
     }
     match os {
-        crate::agent::Os::MacOs => mac(&want, dev, args["agreed"] == true, exec, pause),
+        crate::agent::Os::MacOs => mac(&want, dev, args["agreed"] == true, &args["press"], exec, pause),
         crate::agent::Os::Windows => windows(&want, dev, args["agreed"] == true, exec),
         crate::agent::Os::Linux => linux(&want, dev, args["agreed"] == true, exec),
     }
@@ -310,7 +340,8 @@ fn missing(os: crate::agent::Os, want: &str) -> Value {
     json!({"outcome": "refused", "summary": s, "missing": true})
 }
 
-fn mac(want: &str, dev: Device, agreed: bool, exec: &mut Exec, pause: std::time::Duration) -> Value {
+/// `press`: "save" or "discard", the user's pick for the app's own "Save changes?" (`close_app`), else Null.
+fn mac(want: &str, dev: Device, agreed: bool, press: &Value, exec: &mut Exec, pause: std::time::Duration) -> Value {
     let (found, running) = mac_app(want, exec);
     let Some((id, app)) = found else { return missing(crate::agent::Os::MacOs, want) };
     let state = exec(&["@tcc".to_string(), dev.tcc().into(), id.clone()]).unwrap_or_default();
@@ -328,18 +359,49 @@ fn mac(want: &str, dev: Device, agreed: bool, exec: &mut Exec, pause: std::time:
     }
     // Quit it so the next start asks; a closed app is opened all the same. A popup that kept it open (`close_app`
     // reads it) is said first; the permission is already reset, so the user is told how it asks again.
-    let close = if running.is_none() { json!({"outcome": "applied"}) } else { crate::repair::close_app(&json!({"name": app, "agreed": true}), exec, pause) };
+    let close = if running.is_none() { json!({"outcome": "applied"}) } else { crate::repair::close_app(&json!({"name": app, "agreed": true, "press": press}), exec, pause) };
+    // "Save changes?" kept it open (issue #39): the user picks Save, Don't save or Cancel; the pick presses that button,
+    // quits and reopens the app (never chosen by Autoheal); the permission reset stays as is until then.
+    if close["outcome"] == "needs_user" {
+        let q = format!("{app} asks whether to save your work before it restarts. Save it, or don't save?");
+        let cancel = format!("Nothing was pressed in {app}. Quit and reopen {app} yourself once your work is saved, then click Allow when it asks.");
+        return json!({"outcome": "needs_user", "summary": q, "details": close["details"], "popup": close["popup"],
+            "needs_user": crate::repair::save_choice(&q, &app, json!({"tool": "app_media_access", "args": {"app": want, "device": dev.arg()}}), &cancel)});
+    }
+    // The popup buttons pressed on the way (issue #40), for "What Autoheal changed".
+    let pressed: Vec<&str> = close["pressed"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if close["outcome"] != "applied" || exec(&["@open".to_string(), id.clone()]).is_err() {
         let again = match (call_app(&app), dev) {
             (true, _) => format!("Autoheal could not restart {app}. Quit {app}, open it again, start a call and click Allow when it asks."),
             (false, Device::Mic) => format!("Autoheal could not restart {app}. Quit {app}, open it again, use the microphone in it and click Allow when it asks."),
             (false, Device::Camera) => format!("Autoheal could not restart {app}. Quit {app}, open it again, use the camera in it and click Allow when it asks."),
         };
-        let why = if close.get("popup").is_some() { close["summary"].as_str().unwrap_or("").replace(", then try again.", ".") } else { String::new() };
-        let summary = [why, again].join(" ").trim().to_string();
-        return json!({"outcome": "failed", "summary": summary, "verified": false});
+        // A popup in the way: what it asks of the user is the whole line (it ends with "then try again").
+        let summary = match close["summary"].as_str().filter(|_| close.get("popup").is_some()) {
+            Some(why) => why.to_string(),
+            None => again,
+        };
+        let mut r = json!({"outcome": "failed", "summary": summary, "verified": false});
+        if !pressed.is_empty() {
+            r["changed"] = json!(pressed.join(" "));
+        }
+        return r;
     }
-    unsure(dev, Some(&app))
+    let mut r = unsure(dev, Some(&app));
+    // What changed, for "What Autoheal changed": the answer itself is the check question (issue #43: shown twice).
+    let reset = match dev {
+        Device::Mic => format!("Reset {app}'s permission for the microphone."),
+        Device::Camera => format!("Reset {app}'s permission for the camera."),
+    };
+    r["changed"] = json!([reset.as_str()].into_iter().chain(pressed.iter().copied()).collect::<Vec<_>>().join(" "));
+    // An error alert it showed was read and closed on the way (issue #40): said in the (one short line) question, its
+    // text in the details (it is often the real error).
+    if let Some(alerts) = close["alerts"].as_array().filter(|a| !a.is_empty()) {
+        let q = format!("Autoheal closed an error message in {app} and restarted it. Click Allow when it asks. Does it work now?");
+        (r["summary"], r["works"]) = (json!(q), json!(q));
+        r["details"] = json!(alerts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+    }
+    r
 }
 
 /// `step: settings`: the fix was applied and the user says it still doesn't work (or the app never asked). Never the
@@ -568,18 +630,23 @@ pub struct WinPlan {
     pub switches: bool,
 }
 
-pub fn win_plan(v: &Value, want: &str, dev: Device) -> Result<WinPlan, String> {
-    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+/// The organisation's AppPrivacy policy decides this device for apps (force deny, or a force-deny list): what to say.
+fn org_policy(v: &Value, dev: Device) -> Option<String> {
     let policy = autoheal_core::winlogic::ps_items(&v["policy"]);
     let managed = policy.iter().any(|p| {
         let (n, val) = (p["name"].as_str().unwrap_or(""), p["value"].as_str().unwrap_or("").trim());
         (n == format!("LetAppsAccess{}", dev.policy()) && val == "2") || (n.contains("ForceDeny") && !val.is_empty() && val != "0")
     });
-    if managed {
-        return Err(match dev {
-            Device::Mic => "Your organization's settings decide which apps may use the microphone on this computer. Ask whoever manages it.".into(),
-            Device::Camera => "Your organization's settings decide which apps may use the camera on this computer. Ask whoever manages it.".into(),
-        });
+    managed.then(|| match dev {
+            Device::Mic => "Your organisation set which apps may use the microphone. Ask your IT department.".into(),
+            Device::Camera => "Your organisation set which apps may use the camera. Ask your IT department.".into(),
+    })
+}
+
+pub fn win_plan(v: &Value, want: &str, dev: Device) -> Result<WinPlan, String> {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    if let Some(e) = org_policy(v, dev) {
+        return Err(e);
     }
     let sid = s("sid");
     if !valid_sid(&sid) {
@@ -613,6 +680,10 @@ fn windows(want: &str, dev: Device, agreed: bool, exec: &mut Exec) -> Value {
         Ok(v) => v,
         Err(e) => return refused(format!("Autoheal could not read the Windows privacy settings: {e}")),
     };
+    // The organisation's policy first: whether the app is installed or not, nothing here can change it.
+    if let Some(e) = org_policy(&v, dev) {
+        return json!({"outcome": "refused", "summary": e, "policy": true, "next": NEXT});
+    }
     // No consent key: Windows never saw the app use the device; then it must at least be installed.
     let seen = autoheal_core::winlogic::ps_items(&v["keys"]).iter().any(|k| k["key"].as_str().is_some_and(|k| names(&key_app(k), want)));
     if !seen && !win_installed(want, exec) {
@@ -683,6 +754,22 @@ pub fn flatpak_camera_argv(id: &str, value: Option<&str>) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::agent::Os;
+
+    /// Issue #40: the app's error on screen starts the question, cut short so the line stays short, in every language.
+    #[test]
+    fn the_apps_error_starts_the_question() {
+        let q = question(Os::MacOs, "Audacity", Device::Mic, false);
+        let p = popup_question(&q, "Audacity", "Error opening recording device. Error code: -9986 Internal PortAudio error").unwrap();
+        assert_eq!(p, "Audacity shows \"Error opening recording device\". Fix its microphone permission? Audacity will restart.");
+        assert!(p.chars().count() <= 120);
+        let long = popup_question(&question(Os::MacOs, "Zoom", Device::Camera, true), "Zoom", "Zoom: The camera could not be started because another application is using it").unwrap();
+        assert_eq!(long, "Zoom shows \"The camera could not be started because…\". Fix its camera permission? Zoom will restart, ending any call.");
+        assert_eq!(popup_question(&question(Os::Windows, "Zoom", Device::Mic, false), "Zoom", "Error"), None, "Windows asks no restart");
+        for l in ["it", "de", "ru"] {
+            assert_ne!(autoheal_core::i18n::tr(&p, l), p, "{l}");
+            assert_ne!(autoheal_core::i18n::tr(&long, l), long, "{l}");
+        }
+    }
 
     #[test]
     fn recording_apps_get_their_own_words() {
@@ -845,8 +932,8 @@ mod tests {
         assert_eq!(win_plan(&v("Allow", "Deny", signal.clone(), Value::Null), "Signal", Device::Mic), Ok(WinPlan { sid: sid.into(), denied: vec![], switches: true }));
         assert!(win_plan(&v("Allow", "Allow", signal.clone(), Value::Null), "Signal", Device::Mic).unwrap_err().starts_with("Windows already lets Signal"));
         assert_eq!(win_plan(&v("Allow", "Deny", signal.clone(), Value::Null), "Teams", Device::Mic), Ok(WinPlan { sid: sid.into(), denied: vec!["MSTeams_8wekyb3d8bbwe".into()], switches: false }), "a Store app needs no desktop switch; only its own key changes");
-        assert!(win_plan(&v("Allow", "Deny", signal.clone(), json!({"name": "LetAppsAccessMicrophone", "value": "2"})), "Signal", Device::Mic).unwrap_err().contains("organization"));
-        assert!(win_plan(&v("Allow", "Deny", signal.clone(), json!([{"name": "LetAppsAccessCamera_ForceDenyTheseNamespaces", "value": "x"}])), "Signal", Device::Camera).unwrap_err().contains("organization"));
+        assert!(win_plan(&v("Allow", "Deny", signal.clone(), json!({"name": "LetAppsAccessMicrophone", "value": "2"})), "Signal", Device::Mic).unwrap_err().contains("organisation"));
+        assert!(win_plan(&v("Allow", "Deny", signal.clone(), json!([{"name": "LetAppsAccessCamera_ForceDenyTheseNamespaces", "value": "x"}])), "Signal", Device::Camera).unwrap_err().contains("organisation"));
         assert!(win_plan(&v("Allow", "Deny", signal, json!([{"name": "LetAppsAccessMicrophone", "value": "0"}])), "Signal", Device::Mic).is_ok(), "user in control");
         assert!(win_plan(&json!({"sid": null, "machine": "Deny"}), "Signal", Device::Mic).is_err());
         assert_eq!(

@@ -9,6 +9,7 @@ healthy_tips = [
 
 [[rule]]
 id = "driver.blacklisted"
+maybe_deliberate = true
 title = "A device's driver is switched off"
 fixes = ["unblacklist_module", "load_module"]
 problem = "A driver the computer needs is switched off by a setting file, so its device doesn't work."

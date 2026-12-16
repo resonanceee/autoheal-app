@@ -7,6 +7,7 @@ use super::{Ctx, ps, ps_json, q};
 use crate::engine::{Fix, FixOutcome};
 use crate::health::{self, Item, Startup, Target};
 use crate::journal::{Journal, Undo};
+use crate::winlogic::GONE;
 use FixOutcome::*;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -32,6 +33,7 @@ const APPROVED: &str = r"\Microsoft\Windows\CurrentVersion\Explorer\StartupAppro
 fn script() -> String {
     format!(
         r#"{CONSOLE}
+{GONE}
 {AV}
 $os = Get-CimInstance Win32_OperatingSystem; $cs = Get-CimInstance Win32_ComputerSystem
 $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
@@ -43,21 +45,21 @@ $bin = 0; if ($sid) {{ Get-ChildItem "$env:SystemDrive\`$Recycle.Bin\$sid" -Forc
   if ($_.PSIsContainer) {{ $bin += [double](Get-ChildItem $_.FullName -Recurse -File -Force -EA SilentlyContinue | Measure-Object Length -Sum).Sum }} else {{ $bin += $_.Length }} }} }}
 function hk($h) {{ if ($h -eq 'HKLM') {{ 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE' }} else {{ "Registry::HKEY_USERS\$sid\Software" }} }}
 function hex($h, $k, $n) {{ $v = (Get-ItemProperty -LiteralPath "$(hk $h){APPROVED}\$k" -Name $n -EA SilentlyContinue).$n; if ($v -is [byte[]]) {{ ($v | % {{ $_.ToString('x2') }}) -join '' }} }}
-$skip = 'PSPath','PSParentPath','PSChildName','PSDrive','PSProvider'
+$prof = if ($sid) {{ @(Get-CimInstance Win32_UserProfile | ? SID -eq $sid)[0].LocalPath }}
 $st = @(); $runs = @(@('HKLM','Microsoft\Windows\CurrentVersion\Run', 'Run'), @('HKLM', 'WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'Run32'))
 if ($sid) {{ $runs += ,@("HKU\$sid", 'Microsoft\Windows\CurrentVersion\Run', 'Run') }}
-foreach ($r in $runs) {{ $p = Get-ItemProperty -LiteralPath "$(hk $r[0])\$($r[1])" -EA SilentlyContinue
-  if ($p) {{ $p.PSObject.Properties | ? {{ $skip -notcontains $_.Name }} | % {{ $st += @{{name=$_.Name; cmd="$($_.Value)"; hive=$r[0]; key=$r[2]; old=(hex $r[0] $r[2] $_.Name)}} }} }} }}
-$prof = if ($sid) {{ @(Get-CimInstance Win32_UserProfile | ? SID -eq $sid)[0].LocalPath }}
+foreach ($r in $runs) {{ $k = Get-Item -LiteralPath "$(hk $r[0])\$($r[1])" -EA SilentlyContinue; $pf = if ($r[0] -ne 'HKLM') {{ $prof }}
+  if ($k) {{ $k.GetValueNames() | ? {{ $_ }} | % {{ $c = "$($k.GetValue($_, $null, 'DoNotExpandEnvironmentNames'))"
+    $st += @{{name=$_; cmd=$c; hive=$r[0]; key=$r[2]; old=(hex $r[0] $r[2] $_); gone=(gone $c $pf)}} }} }} }}
 $folders = @(,@('HKLM', "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp"))
 if ($prof) {{ $folders += ,@("HKU\$sid", "$prof\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup") }}
 foreach ($f in $folders) {{ Get-ChildItem -LiteralPath $f[1] -File -Force -EA SilentlyContinue | ? Name -ne 'desktop.ini' | % {{
-  $st += @{{name=$_.Name; cmd=$_.Name; hive=$f[0]; key='StartupFolder'; old=(hex $f[0] 'StartupFolder' $_.Name)}} }} }}
+  $st += @{{name=$_.Name; cmd=$_.Name; hive=$f[0]; key='StartupFolder'; old=(hex $f[0] 'StartupFolder' $_.Name); gone=(lnkgone $_.FullName)}} }} }}
 $fx = if ($sid) {{ @{{transparency=(Get-ItemProperty -LiteralPath "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -EA SilentlyContinue).EnableTransparency;
   anim=(Get-ItemProperty -LiteralPath "Registry::HKEY_USERS\$sid\Control Panel\Desktop\WindowMetrics" -EA SilentlyContinue).MinAnimate}} }}
 $top = @(if ($u) {{ Get-Process -IncludeUserName -EA SilentlyContinue | ? UserName -eq $u | sort PrivateMemorySize64 -Descending | select -First 3 | % {{ @{{name=$_.ProcessName; mb=[math]::Round($_.PrivateMemorySize64 / 1MB)}} }} }})
 $keys = @('HKEY_LOCAL_MACHINE\SOFTWARE', 'HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node') + @(if ($sid) {{ "HKEY_USERS\$sid\Software" }})
-$apps = @($keys | % {{ (Get-ItemProperty "Registry::$_\Microsoft\Windows\CurrentVersion\Uninstall\*" -EA SilentlyContinue).DisplayName }} | ? {{ $_ }} | sort -Unique)
+$apps = @($keys | % {{ Get-ItemProperty "Registry::$_\Microsoft\Windows\CurrentVersion\Uninstall\*" -EA SilentlyContinue }} | ? {{ $_.DisplayName -and -not (left $_) }} | % DisplayName | sort -Unique)
 @{{ram_mb=[math]::Round($os.TotalVisibleMemorySize / 1KB); avail_mb=[math]::Round($os.FreePhysicalMemory / 1KB); cpus=$cs.NumberOfLogicalProcessors; free=[double]$d.FreeSpace; size=[double]$d.Size;
   media=$media; temp=[double]$temp; bin=[double]$bin; sid=$sid; startup=$st; av=$av; fx=$fx; top=$top; apps=$apps}}"#
     )
@@ -178,5 +180,44 @@ mod tests {
         assert!(approved_key(r"HKU\..\x", "Run").is_none() && approved_key("HKCU", "Run").is_none() && approved_key("HKLM", "RunOnce").is_none());
         assert_eq!(bytes("02000000").as_deref(), Some("[byte[]](0x02,0x00,0x00,0x00)"));
         assert!(bytes("0g").is_none() && bytes("020").is_none() && bytes("").is_none());
+    }
+
+    /// `winlogic::GONE` on this machine (issue #52): only a full path that isn't there is a leftover; whatever it
+    /// can't tell (a bare name, a link, another user's %APPDATA%) is not. Read-only: Test-Path only.
+    #[test]
+    fn gone_is_only_a_missing_full_path() {
+        let cases = [
+            (r#""C:\Program Files\CyberLink\PowerDVD23\PDVD23Serv.exe" /tray"#, true),
+            (r"C:\Program Files (x86)\Kaspersky Lab\Kaspersky 21.3\avp.exe -s", true),
+            (r"%ProgramFiles%\Kaspersky Lab\avpui.exe", true),
+            (r"%ProgramFiles%\Windows Defender\MsMpEng.exe", false),
+            (r"%windir%\system32\SecurityHealthSystray.exe", false),
+            (r"C:\Windows\System32\rundll32.exe C:\gone\x.dll,Start", false),
+            (r"C:\Windows\explorer.exe", false),
+            (r#""C:\Windows\notepad.exe""#, false),
+            ("windowsdefender://", false),
+            ("ctfmon.exe", false),
+            (r"%LOCALAPPDATA%\Gone\gone.exe", false),
+            (r"\\server\share\gone.exe", false),
+            (r"C:\Gone Folder\app -flag", false),
+            ("", false),
+        ];
+        let calls: Vec<String> = cases.iter().map(|(c, _)| format!("[bool](gone {} $null)", q(c))).collect();
+        let out = ps_json(&format!("{GONE}\n@({})", calls.join(", "))).unwrap();
+        for ((c, want), got) in cases.iter().zip(crate::winlogic::ps_items(&out)) {
+            assert_eq!(got, json!(want), "{c}");
+        }
+        let prof = ps_json(&format!("{GONE}\n@([bool](gone '%LOCALAPPDATA%\\Gone\\gone.exe' $env:USERPROFILE), [bool](gone '%APPDATA%' $env:USERPROFILE))")).unwrap();
+        assert_eq!(prof, json!([true, false]), "a user's own folders, from their profile");
+        let left = ps_json(&format!(
+            r#"{GONE}
+@([bool](left @{{InstallLocation='C:\Program Files\CyberLink\PowerDVD23\'; UninstallString='C:\Windows\explorer.exe'}}),
+  [bool](left @{{InstallLocation=''; DisplayIcon='C:\Gone\pdvd.exe,0'; UninstallString='"C:\Gone\uninst.exe" /x'}}),
+  [bool](left @{{InstallLocation='C:\Windows\'; DisplayIcon='C:\Gone\x.ico'}}),
+  [bool](left @{{UninstallString='MsiExec.exe /X{{0B4F3EF1-06F1-46E4-B662-A33DECC02141}}'}}),
+  [bool](left @{{DisplayIcon='C:\Gone\x.ico'; UninstallString='C:\Windows\explorer.exe'}}))"#
+        ))
+        .unwrap();
+        assert_eq!(left, json!([true, true, false, false, false]));
     }
 }

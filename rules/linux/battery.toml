@@ -64,6 +64,7 @@ steps = [
 
 [[rule]]
 id = "battery.saver_on"
+maybe_deliberate = true
 title = "Power saver is on with a charged battery"
 fixes = ["balanced_power"]
 problem = "Power saver is on although the battery isn't low. That dims the screen and slows the computer down."

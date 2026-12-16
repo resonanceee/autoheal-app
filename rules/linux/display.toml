@@ -8,6 +8,7 @@ healthy_tips = [
 
 [[rule]]
 id = "display.rotated"
+maybe_deliberate = true
 title = "Your screen is turned sideways"
 fixes = ["fix_rotation"]
 status = "needs_user"
@@ -18,6 +19,7 @@ steps = ["Open {ui:settings} Settings and choose Displays.", "Set \"Orientation\
 
 [[rule]]
 id = "display.screen_unused"
+maybe_deliberate = true
 title = "A connected screen is off"
 fixes = ["extend_display"]
 status = "needs_user"
@@ -38,6 +40,7 @@ steps = ["Press the brightness-up key (a sun picture, often on F-keys, sometimes
 
 [[rule]]
 id = "display.external_dark"
+maybe_deliberate = true
 title = "Your monitor's brightness is very low"
 status = "needs_user"
 problem = "The external monitor's own brightness is turned almost all the way down."
@@ -45,6 +48,7 @@ steps = ["Use the buttons on the monitor (usually under or behind its edge) to o
 
 [[rule]]
 id = "display.blank_too_soon"
+maybe_deliberate = true
 title = "The screen goes dark after a few seconds"
 fixes = ["longer_screen_blank"]
 problem = "The screen is set to go dark after less than a minute without use."
@@ -54,6 +58,7 @@ steps = ["Open {ui:settings} Settings, choose Power, and set \"Screen Blank\" to
 
 [[rule]]
 id = "display.scaling_odd"
+maybe_deliberate = true
 title = "Things on the screen are an unusual size"
 status = "needs_user"
 problem = "Text and pictures on the screen are set to an unusual size, so they look tiny or huge."
@@ -64,6 +69,7 @@ steps = [
 
 [[rule]]
 id = "display.night_light"
+maybe_deliberate = true
 title = "Night Light is tinting the screen"
 fixes = ["turn_off_night_light"]
 status = "needs_user"

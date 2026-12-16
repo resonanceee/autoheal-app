@@ -52,6 +52,7 @@ steps = ["The green dot at the top of the screen means the camera is on: open {u
 # Web browsers (Chrome, Edge, Brave, Arc, Vivaldi, Opera, Firefox, Safari): {browser} and {site} come from the finding.
 [[rule]]
 id = "camera.browser_camera_off_for_all_sites"
+maybe_deliberate = true
 os_limit = false
 title = "{browser} blocks the camera for all websites"
 fixes = ["unblock_site_camera"]
@@ -67,6 +68,7 @@ steps = [
 
 [[rule]]
 id = "camera.site_camera_blocked"
+maybe_deliberate = true
 os_limit = false
 title = "{site} can't use your camera"
 fixes = ["unblock_site_camera"]
@@ -82,8 +84,10 @@ steps = [
 
 [[rule]]
 id = "camera.browser_camera_policy"
+maybe_deliberate = true
+policy = true
 os_limit = false
 title = "{browser} isn't allowed to use the camera"
 status = "needs_user"
-problem = "A setting put on this Mac by whoever manages it (for example work or school) stops {browser} from using the camera. Autoheal doesn't change those settings."
-steps = ["Ask whoever manages this Mac to allow the camera in {browser}.", "Until then, join the call in another browser or in the call's own app."]
+problem = "{browser} may not use the camera. Your organisation set this. Ask your IT department."
+steps = ["Ask your IT department to allow the camera in {browser}.", "Until then, join the call in another browser or in the call's own app."]

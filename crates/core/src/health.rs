@@ -169,9 +169,11 @@ pub fn items() -> Vec<Item> {
     ranked(found)
 }
 
-/// One flag per item, for the first scan (`first_scan` in the service): top ones first.
+/// One flag per item, for the first scan (`first_scan` in the service): top ones first. Never an item that may be the
+/// user's choice (power saver, a graphics card switched off, effects): the sweep a click or a question starts still
+/// offers it (issue #53).
 pub fn flags(items: &[Item]) -> Vec<Flag> {
-    items.iter().map(|i| Flag { maybe_deliberate: i.deliberate, ..Flag::new(CATEGORY, i.id, &i.problem, &i.problem) }).collect()
+    items.iter().filter(|i| !i.deliberate).map(|i| Flag::new(CATEGORY, i.id, &i.problem, &i.problem)).collect()
 }
 
 fn base(run_id: &str, category: &str, findings: Vec<Finding>) -> Report {
@@ -307,15 +309,23 @@ pub fn av_on(state: i64) -> bool {
     state & 0x1000 != 0
 }
 
-/// Names of the antivirus programs with real-time protection on (`[{name, state}]`).
+/// Names of the antivirus programs with real-time protection on (`[{name, state, gone}]`); a leftover registration of
+/// an uninstalled one (`gone`) never counts, whatever state it still claims.
 pub fn active_av(list: &Value) -> Vec<String> {
-    let mut v: Vec<String> = crate::winlogic::ps_items(list)
+    let mut v: Vec<String> = crate::winlogic::present(list)
         .iter()
         .filter(|a| a["state"].as_i64().is_some_and(av_on))
         .filter_map(|a| a["name"].as_str().map(String::from))
         .collect();
     v.dedup();
     v
+}
+
+/// What `antivirus_status` tells the assistant, from `win::slow::defender_status` (`s`): each antivirus program
+/// Windows Security knows of that is still installed, with real-time protection on or off, and Defender's state.
+pub fn antivirus_report(s: &Value) -> Value {
+    let av: Vec<Value> = crate::winlogic::present(&s["av"]).iter().map(|a| json!({"name": a["name"], "real_time_protection": a["state"].as_i64().is_some_and(av_on)})).collect();
+    json!({"antivirus": av, "defender": {"last_quick_scan": s["last_quick"], "last_full_scan": s["last_full"], "virus_list_updated_minutes_ago": s["sig_min"], "scan_running": s["scan"]}})
 }
 
 /// The two antivirus item (also the slow rules' `slow.two_antivirus`), when two or more run at once.
@@ -345,7 +355,8 @@ pub fn windows_items(v: &Value) -> Vec<Item> {
     let weak = weak(f("ram_mb"), v["cpus"].as_u64().unwrap_or(0));
     let mut out = vec![];
     out.extend(two_av(&v["av"]));
-    let starts: Vec<Startup> = crate::winlogic::ps_items(&v["startup"]).into_iter().filter_map(|s| serde_json::from_value(s).ok()).collect();
+    // A startup entry whose program is gone starts nothing: it is no app that starts with Windows.
+    let starts: Vec<Startup> = crate::winlogic::present(&v["startup"]).into_iter().filter_map(|s| serde_json::from_value(s).ok()).collect();
     let on: Vec<&Startup> = starts.iter().filter(|s| startup_enabled(s.old.as_deref())).collect();
     let off: Vec<&Startup> = on.iter().copied().filter(|s| heavy(s)).collect();
     if on.len() >= 10 || off.len() >= 3 {
@@ -483,7 +494,62 @@ pub fn unix_items(login_items: usize, free: f64, size: f64, avail_mb: f64, total
     out
 }
 
-// ---- Microsoft Defender in the slow rules (Windows). --------------------------------------------------------------
+/// A login item that still starts a program: a launch agent (`.plist`, read with plutil) or an autostart entry
+/// (`.desktop`). One whose program is gone is a leftover of an uninstalled app (issue #52): it isn't counted, and
+/// nothing says that app opens at login. What can't be read counts.
+pub fn login_item_live(path: &std::path::Path) -> bool {
+    match path.extension().and_then(|x| x.to_str()) {
+        Some("plist") => {
+            let out = std::process::Command::new("/usr/bin/plutil").args(["-convert", "json", "-o", "-"]).arg(path).output();
+            let v = out.ok().filter(|o| o.status.success()).and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok());
+            v.is_none_or(|v| launch_agent_live(&v, program_exists))
+        }
+        Some("desktop") => std::fs::read_to_string(path).map_or(true, |t| autostart_live(&t, program_exists)),
+        _ => true,
+    }
+}
+
+/// A launch agent's program (Program, else the first of ProgramArguments) is there, or isn't a full path.
+pub fn launch_agent_live(plist: &Value, exists: impl Fn(&str) -> bool) -> bool {
+    let p = plist["Program"].as_str().or_else(|| plist["ProgramArguments"][0].as_str());
+    p.is_none_or(|p| !p.starts_with('/') || exists(p))
+}
+
+/// An autostart entry (a freedesktop desktop entry) the user hasn't deleted (Hidden=true) whose TryExec, else the
+/// program of its Exec, is there.
+pub fn autostart_live(desktop: &str, exists: impl Fn(&str) -> bool) -> bool {
+    let (mut entry, mut hidden, mut try_exec, mut exec) = (false, false, None, None);
+    for l in desktop.lines().map(str::trim) {
+        if l.starts_with('[') {
+            entry = l == "[Desktop Entry]";
+        } else if let Some((k, v)) = l.split_once('=').filter(|_| entry) {
+            match k.trim() {
+                "Hidden" => hidden = v.trim() == "true",
+                "TryExec" => try_exec = Some(v.trim().to_string()),
+                "Exec" => exec = v.trim().strip_prefix('"').map_or_else(|| v.split_whitespace().next(), |q| q.split('"').next()).map(String::from),
+                _ => {}
+            }
+        }
+    }
+    !hidden && try_exec.or(exec).filter(|p| !p.is_empty()).is_none_or(|p| exists(&p))
+}
+
+/// A program is there: a full path that exists, or a bare name found on the PATH (or the usual bin folders, as a
+/// service's PATH is short). Anything else can't be told and counts as there.
+fn program_exists(p: &str) -> bool {
+    if p.starts_with('/') {
+        return std::path::Path::new(p).exists();
+    }
+    if p.contains('/') {
+        return true;
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    path.split(':')
+        .chain(["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games", "/snap/bin", "/var/lib/flatpak/exports/bin", "/opt/homebrew/bin"])
+        .any(|d| !d.is_empty() && std::path::Path::new(d).join(p).exists())
+}
+
+// ---- Microsoft Defender in the slow rules (Windows).--------------------------------------------------------------
 
 /// Microsoft Defender (MsMpEng) is the cause when it uses at least 80% of one core or 25% of the machine, whichever is
 /// less, and no program uses more. A scan runs mostly on one core: on 16 cores that is about 6% of the machine, which a
@@ -610,6 +676,45 @@ mod tests {
         let three: Vec<&Item> = items.iter().filter(|i| i.fix.is_some()).take(MAX).collect();
         assert!(three.len() == 3 && !crate::fits_short(&question(&three)), "a third would make the question too long");
         assert!(items.iter().find(|i| i.id == "health.effects").unwrap().deliberate, "effects may be the user's choice");
+    }
+
+    /// Issue #52: an uninstalled Kaspersky left in Windows Security, a Run entry and a Startup shortcut whose programs
+    /// are gone (`gone`, from `winlogic::GONE`): none of them is an antivirus or an app that starts with Windows.
+    #[test]
+    fn leftovers_of_uninstalled_programs_count_for_nothing() {
+        let mut v = old_laptop();
+        v["av"] = json!([{"name": "Kaspersky Anti-Virus", "state": 266240, "gone": true}, {"name": "Windows Defender", "state": 397568, "gone": false}]);
+        let mut st: Vec<Value> = (0..8).map(|i| startup(&format!("Driver{i}"), None)).collect();
+        for n in ["PowerDVD23", "CLMLServer", "Spotify"] {
+            let mut s = startup(n, None);
+            s["gone"] = json!(true);
+            st.push(s);
+        }
+        v["startup"] = json!(st);
+        assert_eq!(active_av(&v["av"]), ["Windows Defender"]);
+        let items = windows_items(&v);
+        let ids: Vec<&str> = items.iter().map(|i| i.id).collect();
+        assert!(!ids.contains(&"health.two_antivirus"), "{ids:?}");
+        assert!(!ids.contains(&"health.startup_apps"), "8 live entries are not 'too many', the 3 leftovers start nothing: {ids:?}");
+        assert!(items.iter().all(|i| !i.problem.contains("Kaspersky") && !i.problem.contains("PowerDVD")), "{items:?}");
+        v["startup"].as_array_mut().unwrap().extend((8..12).map(|i| startup(&format!("Driver{i}"), None)));
+        let st = windows_items(&v).into_iter().find(|i| i.id == "health.startup_apps").expect("12 live entries");
+        assert!(st.problem.starts_with("12 apps start with Windows"), "{}", st.problem);
+    }
+
+    #[test]
+    fn login_items_whose_program_is_gone_are_leftovers() {
+        let there = |p: &str| p == "/Applications/Zoom.app/Contents/MacOS/zoom" || p == "/usr/bin/syncthing" || p == "syncthing";
+        assert!(launch_agent_live(&json!({"Label": "us.zoom", "ProgramArguments": ["/Applications/Zoom.app/Contents/MacOS/zoom", "--tray"]}), there));
+        assert!(!launch_agent_live(&json!({"Label": "com.cyberlink.x", "Program": "/Applications/PowerDVD.app/Contents/MacOS/helper"}), there));
+        assert!(launch_agent_live(&json!({"Label": "x", "BundleProgram": "Contents/MacOS/x"}), there), "can't tell: counts");
+        let entry = |body: &str| format!("[Desktop Entry]\nType=Application\nName=X\n{body}\n[Desktop Action New]\nExec=/gone/too\n");
+        assert!(autostart_live(&entry("Exec=syncthing serve --no-browser"), there));
+        assert!(autostart_live(&entry("Exec=\"/usr/bin/syncthing\" %U"), there));
+        assert!(!autostart_live(&entry("Exec=/opt/powerdvd/pdvd --tray"), there));
+        assert!(!autostart_live(&entry("TryExec=/opt/powerdvd/pdvd\nExec=env A=1 sh -c pdvd"), there), "TryExec decides");
+        assert!(!autostart_live(&entry("Exec=syncthing\nHidden=true"), there), "Hidden means deleted");
+        assert!(autostart_live("[Desktop Entry]\nName=no exec\n", there));
     }
 
     /// Every sentence of `q` comes out translated in every language, and a question about one item is one short line.
@@ -786,7 +891,7 @@ mod tests {
     }
 
     /// The lab laptop (2026-12-02): the RTX 3070 switched off in Device Manager on purpose, nothing else to say. The
-    /// sweep (first scan, "is my PC ok") names it and only offers it; the yes switches on exactly that device.
+    /// sweep ("is my PC ok") names it and only offers it; the yes switches on exactly that device.
     #[test]
     fn a_switched_off_graphics_card_is_offered_never_changed() {
         crate::TEST_DATA.set(Some(std::env::temp_dir().join(format!("autoheal-health-gpu-{}", std::process::id()))));
@@ -799,7 +904,7 @@ mod tests {
         let r = run(&mut c, false, items.clone(), ON, "g1", CATEGORY);
         assert_eq!((r.status, r.summary.as_str()), (Status::NeedsUser, "The NVIDIA GeForce RTX 3070 Laptop GPU is switched off in Device Manager. Switch it back on?"));
         assert!(c.ran.is_empty(), "never switched on without the yes");
-        assert!(flags(&items)[0].maybe_deliberate, "the first scan flags it as a possible problem");
+        assert!(flags(&items).is_empty(), "the first scan never raises it (issue #53)");
         let de = crate::i18n::tr(&r.summary, "de");
         assert!(de.contains("NVIDIA GeForce RTX 3070 Laptop GPU") && !de.contains("switched off"), "{de}");
         all_translated(&r.summary);
@@ -825,6 +930,11 @@ mod tests {
         assert_eq!(defender_cause(Some(60.0), 4.0, 5.0, &s(json!({"sig_min": 4})), false), Some("slow.defender_update"));
         let two = json!({"av": [{"name": "Windows Defender", "state": 397568}, {"name": "Norton 360", "state": 266240}]});
         assert_eq!(defender_cause(Some(60.0), 4.0, 5.0, &s(two), false), Some("slow.two_antivirus"));
+        // Issue #52: an uninstalled Kaspersky still registered in Windows Security, claiming protection on.
+        let stale = json!({"av": [{"name": "Windows Defender", "state": 397568, "gone": false}, {"name": "Kaspersky Anti-Virus", "state": 266240, "gone": true}]});
+        assert_eq!(defender_cause(Some(60.0), 4.0, 5.0, &s(stale.clone()), false), Some("slow.defender_busy"), "a leftover is no second antivirus");
+        let r = antivirus_report(&s(stale));
+        assert_eq!(r["antivirus"], json!([{"name": "Windows Defender", "real_time_protection": true}]), "the assistant never sees the leftover");
         assert_eq!(defender_cause(Some(10.0), 4.0, 5.0, &s(json!({})), false), None, "not busy");
         assert_eq!(defender_cause(Some(40.0), 4.0, 70.0, &s(json!({})), false), None, "a program uses more: the cpu hog rule");
         assert_eq!(defender_cause(None, 4.0, 0.0, &s(json!({})), true), Some("slow.defender_busy"), "the user's yes stands");

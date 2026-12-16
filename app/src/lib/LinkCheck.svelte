@@ -1,10 +1,13 @@
 <script lang="ts">
   // The phones: "Check with your computer" (issue #42). Asks the computer signed in to the same account to open Autoheal
   // and check this phone over USB, then follows it every 2 s: opened, phone seen, checking, the result. No computer
-  // within 30 s (or signed out): how to get Autoheal there, with the plug-in steps (`onsteps`). Android also says when
+  // within 30 s (or signed out): how to get Autoheal there, with the plug-in steps (`onsteps`); the request closes then,
+  // as it does when the sheet closes, so the computer's view closes too (linkwait.ts). Android also says when
   // a cable is in (its own USB state); the iPhone can't tell an app.
   import { onDestroy, onMount } from "svelte";
   import * as api from "./api";
+  import LinkArt from "./LinkArt.svelte";
+  import { closed, giveUp } from "./linkwait";
   import { t } from "./strings.svelte";
 
   let { signedIn, onsteps, onclose }: { signedIn: boolean; onsteps: () => void; onclose: () => void } = $props();
@@ -17,25 +20,45 @@
   let fallback = $state(false);
   let timer: ReturnType<typeof setInterval> | undefined;
   const started = Date.now();
-  const closed = (s: string) => ["done", "failed", "expired"].includes(s);
+  let id = "";
+  let left = false;
+  let told = false;
+
+  // The phone stops following (sheet closed, no computer in time): the request closes on the proxy too, so a computer
+  // that picks it up later, or is waiting for the cable, drops its view at its next poll.
+  function stop() {
+    clearInterval(timer);
+    if (!id || told || closed(phase)) return;
+    told = true;
+    api.linkCancel(id).catch(() => {});
+  }
 
   onMount(async () => {
     if (!signedIn) return void (fallback = true);
     const link = await api.linkStart().catch(() => null);
     if (!link?.id) return void (fallback = true);
+    id = link.id;
+    if (left) return stop();
     timer = setInterval(async () => {
       const s = await api.linkState(link.id).catch(() => null);
-      if (s) {
+      if (s && !told) {
         phase = s.state;
         summary = s.summary ?? "";
         findings = s.findings ?? [];
       }
       if (!ios) cable = !!(await api.usbState().catch(() => null))?.connected;
-      if (phase === "pending" && Date.now() - started > 30_000) fallback = true;
+      // Also after the app was in the background: the clock, not the ticks.
+      const end = giveUp(phase, Date.now() - started, link.expires_in);
+      if (end) stop();
+      if (end === "fallback") fallback = true;
+      if (end === "expired") phase = "expired";
       if (closed(phase)) clearInterval(timer);
     }, 2000);
   });
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => {
+    left = true;
+    stop();
+  });
 
   const line = $derived(
     phase === "opened" ? (ios ? L.openedIos : L.opened)
@@ -49,13 +72,8 @@
 <div class="scrim" role="dialog" aria-modal="true" aria-labelledby="link-title">
   <div class="sheet">
     <h2 id="link-title">{ios ? L.titleIos : L.title}</h2>
+    <LinkArt {phase} {ios} loose={fallback} />
     {#if phase !== "done"}
-      <svg class="anim" class:live={!fallback} viewBox="0 0 220 90" aria-hidden="true">
-        <rect x="8" y="14" width="34" height="62" rx="7" class="dev" />
-        <rect x="150" y="16" width="62" height="42" rx="4" class="dev" />
-        <path d="M140 66h82" class="dev" />
-        <path d="M25 76 C25 88, 70 88, 110 70 S 175 62, 181 58" class="cable" />
-      </svg>
       {#if fallback}
         <p>{ios ? L.fallbackIos : L.fallback}</p>
         <div class="row">
@@ -90,11 +108,4 @@
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .row.end { justify-content: flex-end; }
   .btn { min-height: 44px; }
-  .anim { width: 100%; max-width: 280px; height: auto; justify-self: center; }
-  .dev { fill: none; stroke: var(--w-fg); stroke-width: 3; }
-  .cable { fill: none; stroke: var(--acc); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 6 6; }
-  @media (prefers-reduced-motion: no-preference) {
-    .live .cable { animation: flow 1s linear infinite; }
-  }
-  @keyframes flow { to { stroke-dashoffset: -12; } }
 </style>

@@ -23,6 +23,7 @@ pub mod recover;
 pub mod recover_unix;
 pub mod router;
 pub mod speed;
+pub mod trash;
 pub mod usedetect;
 pub mod watch;
 #[cfg(windows)]
@@ -430,7 +431,8 @@ pub fn new_run_id() -> String {
     format!("{}-{tag:04x}", utc(now.as_secs()))
 }
 
-pub(crate) fn utc(secs: u64) -> String {
+/// `secs` since 1970 as `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn utc(secs: u64) -> String {
     // Civil-from-days (Howard Hinnant), avoids a date crate for one timestamp.
     let (days, rem) = ((secs / 86400) as i64, secs % 86400);
     let z = days + 719468;

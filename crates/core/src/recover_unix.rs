@@ -52,11 +52,13 @@ impl User {
     }
 
     /// One of the user's folders by name (macOS: in the home; Linux: xdg-user-dirs, else in the home).
-    fn named(&self, name: &str) -> PathBuf {
+    pub(crate) fn named(&self, name: &str) -> PathBuf {
         let (key, dir) = match name {
             "desktop" => ("DESKTOP", "Desktop"),
             "documents" => ("DOCUMENTS", "Documents"),
             "downloads" => ("DOWNLOAD", "Downloads"),
+            "videos" => ("VIDEOS", if cfg!(target_os = "macos") { "Movies" } else { "Videos" }),
+            "music" => ("MUSIC", "Music"),
             _ => ("PICTURES", "Pictures"),
         };
         if cfg!(target_os = "linux")

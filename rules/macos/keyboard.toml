@@ -9,6 +9,7 @@ healthy_tips = [
 
 [[rule]]
 id = "keyboard.accessibility_recent"
+maybe_deliberate = true
 os_limit = false
 title = "A keyboard or screen helper switched on by accident"
 fixes = ["reset_accessibility_toggle"]
@@ -35,6 +36,7 @@ steps = [
 
 [[rule]]
 id = "keyboard.wrong_layout"
+maybe_deliberate = true
 os_limit = false
 title = "Your keyboard is typing in another language"
 status = "needs_user"
@@ -46,6 +48,7 @@ steps = [
 
 [[rule]]
 id = "keyboard.repeat_off"
+maybe_deliberate = true
 os_limit = false
 title = "Holding a key down doesn't repeat it"
 status = "needs_user"
@@ -54,6 +57,7 @@ steps = ["Open {ui:settings} System Settings, click Keyboard, and move the \"Key
 
 [[rule]]
 id = "keyboard.repeat_extreme"
+maybe_deliberate = true
 os_limit = false
 title = "Keys repeat by themselves"
 status = "needs_user"
@@ -62,6 +66,7 @@ steps = ["Open {ui:settings} System Settings, click Keyboard, and move the \"Key
 
 [[rule]]
 id = "keyboard.accessibility_on"
+maybe_deliberate = true
 os_limit = false
 title = "A keyboard or screen helper is on"
 fixes = ["reset_accessibility_toggle"]

@@ -82,6 +82,13 @@ pub fn check(script: &str, tier: u8, iface: Option<&str>) -> Static {
     if let Some((_, why)) = DENY.iter().find(|(re, _)| re.is_match(&deny_text)) {
         return Static::Blocked(format!("Not allowed: {why}."));
     }
+    // Issue #52: that list keeps uninstalled antivirus programs; antivirus_status leaves those out.
+    if deny_text.contains("antivirusproduct") || deny_text.contains("antispywareproduct") {
+        return Static::Blocked("Not allowed: Windows Security's antivirus list keeps programs uninstalled long ago. Use antivirus_status.".into());
+    }
+    if user_delete(&deny_text) {
+        return Static::Blocked(format!("Not allowed: {}.", crate::shfilter::TRASH_WHY.replace("the Trash", "the Recycle Bin")));
+    }
     if NET_PATH.is_match(&low) || NET_CMD.is_match(&format!(" {} ", strip(&low).0)) {
         return Static::Blocked("Not allowed: it uses the network from PowerShell. Use run_probes for network checks.".into());
     }
@@ -93,6 +100,25 @@ pub fn check(script: &str, tier: u8, iface: Option<&str>) -> Static {
         Err(_) if iface.is_some() && low.contains("ethernet") => Static::Blocked("Not allowed: it would change the Ethernet adapter.".into()),
         Err(_) => Static::Allowed { mutating: true },
     }
+}
+
+/// Deleting the user's own files (issue #48): they go to the Recycle Bin with Autoheal's card and an Undo instead.
+/// Any delete in a script that names a user location (the profile, Documents, Desktop, another drive...) once
+/// temporary and app-data paths are left out: emptying the Recycle Bin too, which stays the user's own act.
+fn user_delete(low: &str) -> bool {
+    static DEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"remove-item\b|\b(ri|rm|del|erase|rd|rmdir|sdelete)\b|::delete\s*\(|\.delete\s*\(|deletefile|deletedirectory").unwrap());
+    static USER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"\\users\\|\$env:(userprofile|homepath|homedrive|onedrive\w*|public)|%(userprofile|homepath|onedrive)%|\$home\b|^~|\b(documents|desktop|downloads|pictures|videos|music|onedrive)\b|(^|[^\w])[d-z]:\\|\$recycle\.bin"#).unwrap()
+    });
+    static TEMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"appdata|\$env:(temp|tmp|localappdata|appdata)|%(temp|tmp|localappdata|appdata)%|\\windows\\temp|gettemppath|\\inetcache|\\temporary internet files").unwrap());
+    if low.contains("clear-recyclebin") {
+        return true;
+    }
+    if !DEL.is_match(low) {
+        return false;
+    }
+    let rest: Vec<&str> = low.split(|c: char| c.is_whitespace() || "'\"(),;|=".contains(c)).filter(|t| !TEMP.is_match(t) || t.contains("..")).collect();
+    rest.iter().any(|t| USER.is_match(t))
 }
 
 /// PowerShell reads typographic quotes as ' or " and en/em dashes as - (language spec 2.2.3, 2.3.5.2). Mapped first,
@@ -322,6 +348,25 @@ mod tests {
         matches!(check(s, 3, None), Static::Blocked(_))
     }
 
+    /// Issue #48: the user's files never get deleted for good from a script; temporary files and caches still can.
+    #[test]
+    fn deleting_user_files_is_refused_temp_files_are_not() {
+        for s in [
+            r#"Remove-Item "C:\Users\anna\Documents\Clip 1.mov""#,
+            r#"del /q "%USERPROFILE%\Videos\big.mp4""#,
+            r"Get-ChildItem $env:USERPROFILE\Downloads -Filter *.iso | Remove-Item",
+            r"[System.IO.File]::Delete('D:\Movies\film.mkv')",
+            r"ri $HOME\Desktop\old.zip -Force",
+            "Clear-RecycleBin -Force",
+        ] {
+            assert!(blocked(s), "{s}");
+            assert!(matches!(check(s, 3, None), Static::Blocked(w) if w.contains("trash_files") && w.contains("Recycle Bin")), "{s}");
+        }
+        for s in [r"Remove-Item $env:TEMP\x.tmp -Force", r"Remove-Item C:\Users\anna\AppData\Local\Temp\x.tmp", r"Remove-Item C:\Windows\System32\spool\PRINTERS\*.SHD", r"Remove-Item 'HKCU:\Software\Contoso\Cache'"] {
+            assert!(matches!(check(s, 3, None), Static::Allowed { mutating: true }), "{s}");
+        }
+    }
+
     #[test]
     fn read_only_scripts_pass_tier2() {
         for s in [
@@ -439,6 +484,15 @@ mod tests {
         assert!(ro("Get-NetAdapter -Name Ethernet"), "reading Ethernet is fine");
         // Non-recursive delete of one file is a judge question, not a static block.
         assert_eq!(check("Remove-Item C:\\Windows\\Temp\\autoheal.tmp", 3, None), Static::Allowed { mutating: true });
+    }
+
+    /// Issue #52: Windows Security's antivirus list keeps uninstalled programs, so the model asks antivirus_status.
+    #[test]
+    fn antivirus_list_goes_through_antivirus_status() {
+        for s in ["Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | Format-List", "gwmi -n root\\SecurityCenter2 AntiSpywareProduct"] {
+            assert!(matches!(check(s, 2, None), Static::Blocked(w) if w.contains("antivirus_status")), "{s}");
+        }
+        assert!(ro("Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled"), "Defender's own state stays readable");
     }
 
     #[test]

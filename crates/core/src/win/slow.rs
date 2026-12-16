@@ -5,6 +5,7 @@ use super::categories::Part;
 use super::{Ctx, ps, ps_json, q};
 use crate::engine::{Fix, FixOutcome, Probe};
 use crate::journal::{Journal, Undo};
+use crate::winlogic::GONE;
 use crate::{Finding, Layer, NeedsUser};
 use FixOutcome::*;
 use serde::Deserialize;
@@ -182,18 +183,29 @@ $top = @(Get-Process -IncludeUserName | ? {{ $_.SessionId -ne 0 -and $_.StartTim
 /// sees it: its processor time comes from Win32_Process, which reads it without opening the process.
 const MSMPENG: &str = r#"$m = @(Get-CimInstance Win32_Process -Filter "Name='MsMpEng.exe'" -EA SilentlyContinue)[0]; if ($m) { ([double]$m.KernelModeTime + [double]$m.UserModeTime) / 1e7 } else { $null }"#;
 
-/// The antivirus programs Windows Security knows of, as `$av` (`health::active_av`); none on Windows Server.
-pub(crate) const AV: &str = r#"$av = @(try { Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -EA Stop | % { @{name=$_.displayName; state=[int64]$_.productState} } } catch {})"#;
+/// The antivirus programs Windows Security knows of, as `$av` (`health::active_av`); none on Windows Server. An
+/// uninstalled one often stays registered: `gone` when every path it gives to its program is missing (needs
+/// `winlogic::GONE`; Defender's product path is a windowsdefender:// link, so its reporting exe decides).
+pub(crate) const AV: &str = r#"$av = @(try { Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -EA Stop | % { $f = @(@($_.pathToSignedProductExe, $_.pathToSignedReportingExe) | ? { $_ })
+  @{name=$_.displayName; state=[int64]$_.productState; gone=($f.Count -gt 0 -and @($f | ? { -not (gone $_ $null) }).Count -eq 0)} } } catch {})"#;
 
 /// Microsoft Defender's state (`health::defender_cause`). A running scan comes from the Defender/Operational log
 /// (`health::defender_scan`): Get-MpComputerStatus keeps the previous scan's start and end until a scan is over, so its
 /// times only say when the last scan ended. Event fields are read by name from the event XML (names aren't localized);
 /// the scan id falls back to the first GUID among the values.
+/// The assistant's `antivirus_status` (read-only): the antivirus programs this computer has, from Windows Security's
+/// list without the leftovers of uninstalled ones (issue #52), and Microsoft Defender's scans and virus list.
+pub fn antivirus_status() -> Value {
+    let s = defender_status();
+    crate::health::antivirus_report(&s)
+}
+
 fn defender_status() -> Value {
     let mut s = ps_json(&format!(
         r#"$s = Get-MpComputerStatus -EA SilentlyContinue; $now = Get-Date
 function mins($t) {{ if ($t) {{ [int]($now - $t).TotalMinutes }} else {{ $null }} }}
 function day($t) {{ if ($t) {{ $t.ToString('yyyy-MM-dd HH:mm') }} else {{ $null }} }}
+{GONE}
 {AV}
 $ev = @(try {{ Get-WinEvent -FilterHashtable @{{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1000,1001,1002,1005; StartTime=$now.AddHours(-6)}} -EA Stop | % {{
   $d = @{{}}; foreach ($x in ([xml]$_.ToXml()).Event.EventData.Data) {{ $d[$x.Name] = $x.InnerText }}
@@ -203,6 +215,8 @@ $ev = @(try {{ Get-WinEvent -FilterHashtable @{{LogName='Microsoft-Windows-Windo
     ))
     .unwrap_or_default();
     s["scan"] = crate::health::defender_scan(&s["events"]);
+    // A leftover registration is no antivirus at all, not even in the evidence the assistant reads.
+    s["av"] = json!(crate::winlogic::present(&s["av"]));
     if let Some(o) = s.as_object_mut() {
         o.remove("events");
     }

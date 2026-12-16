@@ -1,9 +1,10 @@
 // Fake engine for demos and UI work. Pick a scenario with ?scenario=<name> (and ?offline, ?stepMs=),
 // VITE_AUTOHEAL_SCENARIO / VITE_AUTOHEAL_OFFLINE=1, or the dev panel at the bottom of the window.
 // Every scenario has content for every category; confirm_* scenarios are Slow-computer questions.
-import type { Account, Action, Finding, Flag, Found, Known, NeedsUser, PhoneResult, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, ServiceStatus, Status } from "./api";
+import type { Account, Action, Choice, Finding, Flag, Found, Known, NeedsUser, PhoneResult, Prefs, Progress, RecoverFolder, RecoverPoint, RecoverPoints, RecoverSearch, Result, RunParams, ServiceEvent, ServiceStatus, Status } from "./api";
 import { lang } from "./strings.svelte";
 import { demoRecover } from "./demo-content";
+import { declined, heldItems, pickOne, pickStory, TAXES_ID, type ChatStory, type DemoLang } from "./demo-chat";
 
 // A healthy result as the service sends it (rules/macos/bluetooth.toml `healthy` + `healthy_tips`, translated by the
 // service: English and German here), whatever the category.
@@ -22,6 +23,24 @@ const healthy = {
       "Schalten Sie Kopfhörer, Ohrhörer oder Lautsprecher aus und wieder ein, und achten Sie darauf, dass sie geladen sind.",
       "Klicken Sie in der Menüleiste auf das {ui:control_center} Kontrollzentrum, dann auf {ui:bluetooth} „Bluetooth“, und wählen Sie Ihre Kopfhörer oder Ihren Lautsprecher aus.",
       "Wenn Ihre Kopfhörer oder Ihr Lautsprecher verbunden sind, aber kein Ton kommt, öffnen Sie {ui:settings} Systemeinstellungen, dann {ui:sound} „Ton“, und wählen Sie sie unter „Ausgabe“.",
+    ],
+  },
+};
+
+// Issue #53: a click on Pointer with the speed at the fastest setting (a tip, never a problem).
+const pointerTip = {
+  en: {
+    summary: "The trackpad or mouse is working",
+    tips: [
+      "Your pointer speed is set to the fastest or slowest setting. If the pointer feels hard to control, change it.",
+      "Open {ui:settings} System Settings, click Trackpad (or Mouse), and move the \"Tracking speed\" slider towards the middle.",
+    ],
+  },
+  de: {
+    summary: "Trackpad oder Maus funktioniert",
+    tips: [
+      "Die Zeigergeschwindigkeit ist auf die schnellste oder langsamste Stufe gestellt. Wenn sich der Zeiger schwer steuern lässt, ändern Sie sie.",
+      "Öffnen Sie die {ui:settings} Systemeinstellungen, klicken Sie auf „Trackpad“ (oder „Maus“) und schieben Sie den Regler „Zeigerbewegung“ zur Mitte.",
     ],
   },
 };
@@ -54,6 +73,18 @@ export const scenarios = [
   // Ask Autoheal on "Bluetooth is switched off. Switch it on?"; Yes switches it on. With `?assistant=sign_in_required`
   // the sign-in popup comes first.
   "bt_off",
+  // Ask Autoheal, an Android phone over USB (issue #49): an adb server holds it (phone_busy: only "Check again"), it
+  // can't be read (phone_unreadable: one step, "Done"), or the answer is only a raw error (raw_error: plain words, the
+  // raw text under Details).
+  "phone_busy", "phone_unreadable", "raw_error",
+  // The phones' Ask Autoheal answer (crates/android chat.rs): one line and four steps, no checks (issue #47 layout).
+  "chat_phone",
+  // Ask Autoheal on a nearly full disk (issue #48): the card of big files; a pick goes to the Trash (Recycle Bin on
+  // `?os=windows`) with Undo, "Copy first" copies them, then asks for the move. English and German texts.
+  "space_full",
+  // Issue #53, a Mac with the pointer speed at the maximum and Chrome blocking the camera for Teams, both on purpose:
+  // nothing is flagged; a click on Pointer ends fine with a neutral tip (rules/macos/pointer.toml pointer.speed_extreme).
+  "deliberate",
 ] as const;
 export type Scenario = (typeof scenarios)[number];
 
@@ -72,7 +103,12 @@ export const settings = {
   account: q.has("account") ? ada : (null as Account | null),
   /** Website demo (lib/Demo.svelte): resolves when it may go on (paused while the visitor looks). */
   gate: undefined as (() => Promise<void>) | undefined,
+  /** Website demo, variant B: shows Autoheal operating Settings; the fix waits for it. */
+  ui: undefined as ((ui: NonNullable<ChatStory["ui"]>) => Promise<void>) | undefined,
 };
+/** Website demo (?variant=a|b): its Ask Autoheal conversations (lib/demo-chat.ts), in the page's language and OS. */
+export const chatScripts: ChatStory[] = [];
+const chatOf = new Map<string, ChatStory>();
 /** Website demo: what the service has already noticed when the page opens. */
 export const noticed: Flag[] = [];
 /** Website demo: its own runs by category (progress lines and result, in the page's language and OS). */
@@ -116,7 +152,7 @@ const agentSteps = [
 
 /** `after`: findings once a question was answered yes (default: the fine ones). */
 interface Content { summary: string; findings: Finding[]; actions?: Action[]; steps?: string[]; need?: NeedsUser; yes?: string; no?: string; after?: Finding[] }
-type Kind = Exclude<Scenario, "service_down" | "agent_long" | "agent_offline" | "agent_failed" | "agent_healthy" | "chat_followup" | "bt_disconnected" | "bt_off" | `flagged_${string}` | `spawned_${string}` | `printer_${string}`>;
+type Kind = Exclude<Scenario, "deliberate" | "service_down" | "agent_long" | "agent_offline" | "agent_failed" | "agent_healthy" | "chat_followup" | "chat_phone" | "bt_disconnected" | "bt_off" | "space_full" | `flagged_${string}` | `spawned_${string}` | `printer_${string}` | `phone_${string}` | "raw_error">;
 
 const slowConfirm: Record<"confirm_empty_recycle_bin" | "confirm_close_app", Content> = {
   confirm_empty_recycle_bin: {
@@ -362,13 +398,18 @@ function result(s: Scenario, p: RunParams): Result {
     return { ...r, summary: "Understanding a problem in your own words needs the internet, and this computer is offline. Go back and pick one of the big buttons instead, or try again once you're connected." };
   if (s === "agent_failed" && p.category === "freeform") return { ...battery, run_id: r.run_id };
   if (s === "agent_healthy") return { ...soundOk, run_id: r.run_id };
+  if (s === "chat_phone" && p.category === "freeform") return phoneSteps();
   if (p.escalate && p.run_id && !p.answer) return stillBroken(past.find((x) => x.run_id === p.run_id) ?? r);
   if (s === "bt_disconnected") return { ...btDisconnected, run_id: r.run_id };
+  if (s === "deliberate" && p.category === "pointer")
+    return { ...r, status: "healthy", ...pointerTip[lang.current === "de" ? "de" : "en"], findings: [bad("pointer.speed_extreme", "The pointer speed is set all the way to slow or fast.")] };
+  if ((s === "phone_busy" || s === "phone_unreadable" || s === "raw_error") && p.category === "freeform") return { ...phoneStory(s), run_id: r.run_id };
   if (s === "bt_off" && (p.category === "bluetooth" || p.assist || p.answer?.confirm_ui)) return { ...btOff(p), run_id: r.run_id };
   if (p.category === "freeform" && /firefox/i.test(p.text ?? "")) return { ...firefox(p.answer?.confirm_action), run_id: r.run_id };
+  if (s === "space_full" && (p.category === "freeform" || p.answer?.choose_trash)) return { ...spaceStory(p.answer?.choose_trash), run_id: r.run_id };
   if ((s === "printer_choose" || s === "printer_off") && p.category === "printer") return { ...printerStory(s, p.answer?.choose_printer), run_id: r.run_id };
   if (s === "chat_followup" && p.category === "freeform") return { ...(said(p.conversation_id) ? meetAllow : meetCamera), run_id: r.run_id };
-  const kind: Kind = s === "agent_long" || s === "agent_failed" ? "failed" : /^(flagged|spawned|chat|bt)_/.test(s) ? "fixed" : (s as Kind);
+  const kind: Kind = s === "agent_long" || s === "agent_failed" ? "failed" : /^(flagged|spawned|chat|bt|space)_/.test(s) || s === "deliberate" ? "fixed" : (s as Kind);
   if (kind === "healthy")
     return { ...r, status: "healthy", ...(healthy[lang.current === "de" ? "de" : "en"]), findings: [ok("all", "Everything Autoheal knows how to check is working")] };
   const c = content[p.category as Known]?.[kind] ?? (slowConfirm as Partial<Record<Kind, Content>>)[kind] ?? other;
@@ -455,6 +496,29 @@ const btDisconnected: Result = {
   ],
 };
 
+// The texts of crates/agent phone_android.rs `not_read`, as the service sends them (English and German).
+const phoneTexts = {
+  en: {
+    busy: "Another program on this computer is using the phone (Android tools). Close it, then check again.",
+    unreadable: "Autoheal could not read the phone.",
+    step: "Unplug the phone, plug it in again and unlock it, then try again.",
+  },
+  de: {
+    busy: "Ein anderes Programm auf diesem Computer verwendet das Telefon (Android-Tools). Schließen Sie es und prüfen Sie dann erneut.",
+    unreadable: "Autoheal konnte das Telefon nicht auslesen.",
+    step: "Ziehen Sie das Telefon ab, schließen Sie es wieder an und entsperren Sie es, dann versuchen Sie es erneut.",
+  },
+};
+function phoneStory(s: "phone_busy" | "phone_unreadable" | "raw_error"): Omit<Result, "run_id"> {
+  const x = phoneTexts[lang.current === "de" ? "de" : "en"];
+  const raw = "USB Error: Access denied (insufficient permissions)";
+  const base = { category: "phone", status: "needs_user" as Status, actions: [], needs_user: null, steps_for_user: [] as string[] };
+  if (s === "phone_busy") return { ...base, root_cause: "phone.busy", summary: x.busy, findings: [bad("phone.busy", x.busy)] };
+  if (s === "phone_unreadable")
+    return { ...base, root_cause: "phone.unreadable", summary: x.unreadable, findings: [{ ...bad("phone.unreadable", x.unreadable), evidence: { error: raw } }], steps_for_user: [x.step] };
+  return { ...base, status: "failed", root_cause: "phone.unreadable", summary: raw, findings: [bad("phone.unreadable", raw)] };
+}
+
 // The texts of rules/macos/bluetooth.toml (bluetooth.off) and ui::bluetooth_offer / bluetooth_answer, as the service
 // sends them (English and German).
 const btTexts = {
@@ -484,6 +548,60 @@ function btOff(p: RunParams): Omit<Result, "run_id"> {
 
 // Ask Autoheal, any scenario, a message naming Firefox (Linux snap): a fix offered as one line (confirm_action), the
 // why only in `details` (History, the report). Yes: reinstalled; no: left as it is.
+/** "Copy first": the folder the system's picker returns in the browser preview. */
+export const pickedFolder = () => (document.documentElement.dataset.os === "windows" ? "D:\\Backup" : "/Volumes/Backup");
+
+// The texts of crates/agent/src/space.rs as the service sends them (English and German).
+const spaceTexts = (bin: "Trash" | "Recycle Bin") => ({
+  en: {
+    ask: `Only 4 GB free of 256 GB. Move some of these to the ${bin}?`,
+    moved: (what: string, n: number) => (n === 1 ? `Moved ${what} to the ${bin}.` : `Moved ${n} files (${what}) to the ${bin}.`),
+    hint: `Empty the ${bin} to free the space.`,
+    copied: (what: string, n: number, to: string) => (n === 1 ? `Copied ${what} to ${to}. Move the original to the ${bin}?` : `Copied ${n} files (${what}) to ${to}. Move the originals to the ${bin}?`),
+    kept: "Autoheal left your files as they are.",
+  },
+  de: {
+    ask: "Nur 4 GB von 256 GB frei. Einige davon in den Papierkorb verschieben?",
+    moved: (what: string, n: number) => (n === 1 ? `${what} in den Papierkorb verschoben.` : `${n} Dateien (${what}) in den Papierkorb verschoben.`),
+    hint: "Leeren Sie den Papierkorb, um den Platz freizugeben.",
+    copied: (what: string, n: number, to: string) => (n === 1 ? `${what} nach ${to} kopiert. Das Original in den Papierkorb verschieben?` : `${n} Dateien (${what}) nach ${to} kopiert. Die Originale in den Papierkorb verschieben?`),
+    kept: "Autoheal hat Ihre Dateien unverändert gelassen.",
+  },
+});
+
+function spaceStory(answer?: string): Omit<Result, "run_id"> {
+  const win = document.documentElement.dataset.os === "windows";
+  const l = lang.current === "de" ? "de" : "en";
+  const tx = spaceTexts(win ? "Recycle Bin" : "Trash")[l];
+  const home = win ? "C:\\Users\\Anna" : "/Users/anna";
+  const dir = (d: string) => (win ? `${home}\\${d}` : `${home}/${d}`);
+  const files = [
+    { id: "f1", name: "IMG_4021.MOV", from: dir(win ? "Videos" : "Movies"), size: 12_455_000_000, when: "2026-08-14T17:02:00Z", video: true },
+    { id: "f2", name: "Wedding raw.mp4", from: dir("Documents"), size: 6_120_000_000, when: "2025-06-21T12:30:00Z", video: true },
+    { id: "f3", name: "Ubuntu 24.04.iso", from: dir("Downloads"), size: 6_200_000_000, when: "2026-03-02T09:10:00Z", video: false },
+    { id: "f4", name: "Holiday 2024.zip", from: dir("Desktop"), size: 2_310_000_000, when: "2024-09-01T08:00:00Z", video: false },
+  ];
+  const destinations = win
+    ? [{ name: "USB (E:)", path: "E:\\", kind: "drive" as const }]
+    : [{ name: "USB Stick", path: "/Volumes/USB Stick", kind: "drive" as const }, { name: "iCloud Drive", path: `${home}/Library/Mobile Documents/com~apple~CloudDocs`, kind: "icloud" as const }];
+  const gb = (b: number) => `${(b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0)} GB`;
+  const base = { category: "slow", root_cause: "slow.disk_full", findings: [], actions: [], steps_for_user: [], language: l };
+  const [act0, rest = ""] = answer ? [answer.split(":")[0], answer.slice(answer.indexOf(":") + 1)] : [];
+  const ids = rest.split("|")[0].split(",");
+  const picked = files.filter((f) => ids.includes(f.id));
+  const size = picked.reduce((n, f) => n + f.size, 0);
+  const what = picked.length === 1 ? picked[0].name : gb(size);
+  if (!answer) return { ...base, status: "needs_user", summary: tx.ask, needs_user: { kind: "choose_trash", prompt: tx.ask, files, free: 4 * 2 ** 30, size: 256 * 2 ** 30, destinations } };
+  if (answer === "keep") return { ...base, status: "healthy", summary: tx.kept, needs_user: null };
+  if (act0 === "copy") {
+    const to = rest.slice(rest.indexOf("|") + 1);
+    const q = tx.copied(what, picked.length, destinations.find((d) => d.path === to)?.name ?? to.split(/[\\/]/).filter(Boolean).pop() ?? to);
+    return { ...base, status: "needs_user", summary: q, needs_user: { kind: "choose_trash", prompt: q, files: picked, copied: true } };
+  }
+  const done = tx.moved(what, picked.length);
+  return { ...base, status: "fixed", summary: done, tips: [tx.hint], needs_user: null, actions: [act("trash_files", done)] };
+}
+
 function firefox(answer?: string): Omit<Result, "run_id"> {
   const base = { category: "freeform", root_cause: "app.snap_launch_denied", steps_for_user: [], needs_user: null };
   const broken = bad("app.snap_launch_denied", "Firefox stops as soon as it starts");
@@ -513,6 +631,14 @@ const battery: Result = {
   actions: [],
   steps_for_user: ["Lower the screen brightness a little; it uses the most power.", "If the battery runs out within an hour, a shop can replace it."],
 };
+
+// The phones' assistant: a summary and at most 4 short steps (crates/android chat.rs), in English or Russian.
+const phoneSteps = (): Result => ({
+  run_id: runId(), category: "freeform", status: "needs_user", root_cause: null, needs_user: null, findings: [], actions: [],
+  ...(lang.current === "ru"
+    ? { summary: "Похоже, телефон не видит вашу сеть Wi-Fi. Попробуйте так:", steps_for_user: ["Откройте Настройки, затем Wi-Fi.", "Выключите Wi-Fi и через 10 секунд включите снова.", "Выберите свою сеть и введите пароль.", "Если не помогло, перезагрузите роутер."] }
+    : { summary: "It looks like the phone can't see your Wi-Fi network. Try this:", steps_for_user: ["Open Settings, then Wi-Fi.", "Turn Wi-Fi off, wait 10 seconds, turn it on.", "Pick your network and type its password.", "If that didn't help, restart your router."] }),
+});
 
 // The assistant's healthy answer, as the service sends it: its steps come as tips (crates/agent `healthy_tips`).
 const soundOk: Result = {
@@ -578,26 +704,27 @@ const past: Result[] = demo ? [] : [
 
 const flag = (category: string, root_cause: string, title: string, summary: string, maybe_deliberate = false): Flag =>
   ({ category, root_cause, title, summary, ...(maybe_deliberate && { maybe_deliberate }) });
+// Only what the service really raises in the background: never a state that may be the user's choice (muted, blocked
+// permissions, a device or the touchpad switched off, keyboard helpers; issue #53), except the opt-in ones.
 const known: Record<string, Flag> = {
   internet: flag("internet", "internet.down", "The internet isn't working", "WiFi is switched off", true),
   slow: flag("slow", "slow.disk_full", "The disk is almost full", "The disk is almost full."),
-  audio: flag("audio", "audio.mic_muted", "The microphone is muted", "The microphone is muted."),
+  audio: flag("audio", "audio.service_stopped", "The sound service is off", "The Windows sound service is switched off, so the computer can't play or record any sound."),
   printer: flag("printer", "printer.offline", "The printer is offline", "The printer is offline."),
-  pointer: flag("pointer", "pointer.off", "The touchpad is switched off", "The touchpad is switched off."),
+  pointer: flag("pointer", "pointer.touchpad_driver_problem", "The touchpad's driver isn't working", "The touchpad's driver has stopped working, so the pointer doesn't move."),
   bluetooth: flag("bluetooth", "bluetooth.off", "Bluetooth is switched off", "Bluetooth was switched off.", true),
-  camera: flag("camera", "camera.privacy_off", "Your camera is turned off", "Apps aren't allowed to use the camera."),
+  camera: flag("camera", "camera.driver_problem", "Your camera's driver isn't working", "The camera's driver isn't working, so apps can't use the camera."),
   display: flag("display", "display.too_dark", "The screen is very dark", "Brightness is set to 0%.", true),
-  keyboard: flag("keyboard", "keyboard.filter_keys", "Keys only work when held down", "Filter Keys is switched on."),
   driver: flag("driver", "driver.error", "A device has a driver problem", "The fingerprint reader reports an error."),
-  driver2: flag("driver", "driver.disabled", "A device is switched off", "The SD card reader is turned off in Device Manager."),
+  driver2: flag("driver", "driver.recent_broken", "A device stopped working after a driver update", "A device stopped working after its driver was updated recently."),
   battery: flag("battery", "battery.not_charging", "The battery isn't charging", "The laptop is plugged in, but the battery isn't charging."),
 };
 const scenarioFlags = (s: Scenario): string[] =>
   s === "flagged_two" ? ["internet", "audio"]
   : s === "spawned_camera" ? ["camera"]
   : s === "bt_off" ? ["bluetooth"]
-  : s === "spawned_three" || s === "flagged_clearing" ? ["internet", "camera", "display", "printer", "keyboard"]
-  : s === "spawned_more" ? ["camera", "display", "audio", "keyboard", "driver", "driver2", "battery"]
+  : s === "spawned_three" || s === "flagged_clearing" ? ["internet", "camera", "display", "printer", "battery"]
+  : s === "spawned_more" ? ["camera", "display", "audio", "driver", "driver2", "battery"]
   : s.startsWith("flagged_") ? [s.slice(8)]
   : [];
 
@@ -652,31 +779,45 @@ export async function signOut(): Promise<{ ok: true }> {
 }
 export const deleteAccount = signOut;
 
-const mockPrefs: Prefs = { auto_brightness: false, dismissed: [], share_chats: true, warn_bluetooth: false };
+// The baseline (issue #53) is the truth; `dismissed` is its keep entries, as the service still sends it.
+const mockPrefs: Prefs = { auto_brightness: false, share_chats: true, warn_bluetooth: false, baseline: [] };
+const baseline = () => mockPrefs.baseline!;
 /** The service's per-user preferences (in memory here). */
 export async function prefs(set?: Partial<Prefs>) {
   if (settings.scenario === "service_down") throw new Error("mock: service not reachable");
   Object.assign(mockPrefs, set);
-  return { ...mockPrefs, dismissed: [...mockPrefs.dismissed!] };
+  const dismissed = baseline().filter((c) => c.decision === "keep").map(({ category, root_cause, title }) => ({ category, root_cause, title }));
+  return { ...mockPrefs, baseline: [...baseline()], dismissed };
 }
 
-// Like the service: a possible problem is dismissed for good, a true one (and internet.down) hidden until it clears.
+// Like the service: a possible problem is kept for good, a true one (and internet.down) hidden until it clears.
 const key = (f: { category: string; root_cause: string }) => `${f.category}/${f.root_cause}`;
 let hiddenNow: string[] = [];
 // Bluetooth switched off (service `quick::OPT_IN`) only for a user who asked for it (the website demo shows it anyway).
 const optedOut = (f: Flag) => !demo && f.category === "bluetooth" && !!f.maybe_deliberate && !mockPrefs.warn_bluetooth;
-const shown = (f: Flag) => !hiddenNow.includes(key(f)) && !mockPrefs.dismissed!.some((d) => key(d) === key(f)) && !optedOut(f);
+const shown = (f: Flag) => !hiddenNow.includes(key(f)) && !baseline().some((c) => c.decision !== "fixed" && key(c) === key(f)) && !optedOut(f);
+/** One baseline entry per state: a new answer replaces the old one. */
+function record(f: { category: string; root_cause: string; title: string }, decision: Choice["decision"]) {
+  mockPrefs.baseline = [...baseline().filter((c) => key(c) !== key(f)), { category: f.category, root_cause: f.root_cause, title: f.title, decision, at: Math.floor(Date.now() / 1000) }];
+}
 export async function dismiss(f: { category: string; root_cause: string }, again: boolean) {
   const k = key(f);
   if (again) {
-    mockPrefs.dismissed = mockPrefs.dismissed!.filter((d) => key(d) !== k);
+    mockPrefs.baseline = baseline().filter((c) => key(c) !== k);
     hiddenNow = hiddenNow.filter((h) => h !== k);
     return prefs();
   }
   const up = flags.find((x) => key(x) === k);
   if (!up) throw new Error("That problem isn't showing any more.");
-  if (up.maybe_deliberate && up.root_cause !== "internet.down") mockPrefs.dismissed!.push({ category: up.category, root_cause: up.root_cause, title: up.title });
+  if (up.maybe_deliberate && up.root_cause !== "internet.down") record(up, "keep");
   else hiddenNow.push(k);
+  return prefs();
+}
+/** The first scan's "On purpose?" answers and Settings' "Ask again" (reset: forgotten, asked at the next scan). */
+export async function choose(f: { category: string; root_cause: string }, decision: "keep" | "fixed" | "reset") {
+  const k = key(f);
+  if (decision === "reset") mockPrefs.baseline = baseline().filter((c) => key(c) !== k);
+  else record({ ...f, title: baseline().find((c) => key(c) === k)?.title ?? flags.find((x) => key(x) === k)?.title ?? f.root_cause }, decision);
   return prefs();
 }
 
@@ -687,7 +828,7 @@ export function raise(f: Flag) {
 
 /** Dev panel: the service notices one more problem (cycles through the spawned examples); null when hidden from this user. */
 export function newFlag(): Flag | null {
-  const f = ["camera", "display", "keyboard", "driver", "driver2", "battery"].map((k) => known[k]).find((f) => !flags.includes(f)) ?? known.camera;
+  const f = ["camera", "display", "driver", "driver2", "battery"].map((k) => known[k]).find((f) => !flags.includes(f)) ?? known.camera;
   if (!flags.includes(f)) flags.push(f);
   return shown(f) ? f : null;
 }
@@ -719,6 +860,7 @@ export const cancel = () => current++;
 
 export async function run(p: RunParams, onProgress: (p: Progress) => void): Promise<Result> {
   const me = ++current;
+  if (demo && chatScripts.length && p.conversation_id && !p.escalate) return chatRun(p, onProgress, me);
   const long = settings.scenario === "agent_long";
   const script = scripted.get(p.category);
   const list = script ? script.steps : p.answer ? ["Finishing the repair", "Checking that it worked"]
@@ -741,6 +883,39 @@ export async function run(p: RunParams, onProgress: (p: Progress) => void): Prom
   return r;
 }
 
+/** Website demo: a scripted conversation. The typed words pick the story (a visitor's own words by keywords, else
+ *  "pick one"); in the same conversation a yes runs its fix, a no leaves it. */
+async function chatRun(p: RunParams, onProgress: (p: Progress) => void, me: number): Promise<Result> {
+  const l = (lang.current in demoRecover ? lang.current : "en") as DemoLang;
+  const [k, v] = Object.entries(p.answer ?? {})[0] ?? [];
+  const conv = p.conversation_id!;
+  const story = k === "choose_demo" ? chatScripts.find((s) => s.ask === v)
+    : k ? chatOf.get(conv)
+    : pickStory(chatScripts, p.text ?? "");
+  if (story) chatOf.set(conv, story);
+  const offering = !k || k === "choose_demo";
+  const list = !story ? [] : offering ? story.steps : v === "yes" ? story.fixSteps : [];
+  for (const [i, step] of list.entries()) {
+    onProgress({ step });
+    if (i === 0 && !offering && story?.ui) await settings.ui?.(story.ui);
+    await wait(settings.stepMs);
+    await settings.gate?.();
+    if (me !== current) throw new Error("cancelled");
+  }
+  const base = { run_id: runId(), category: story?.category ?? "freeform", root_cause: null, findings: [], actions: [], needs_user: null, steps_for_user: [] };
+  const r: Result = !story
+    ? { ...base, status: "needs_user", summary: pickOne(l)[0], needs_user: { kind: "choose_demo", prompt: pickOne(l)[1], options: chatScripts.map((s) => s.ask) } }
+    : offering
+      ? { ...base, status: "needs_user", summary: story.offer, needs_user: { kind: "confirm_action", prompt: story.offer, ...(story.finds && { finds: story.finds }) } }
+      : v === "yes"
+        ? { ...base, status: "fixed", summary: story.done, actions: [story.noUndo ? { fix: "ui", status: "applied", summary: story.change } : act("demo_fix", story.change)] }
+        : story.manual
+          ? { ...base, status: "needs_user", summary: story.manual[0], steps_for_user: story.manual.slice(1) }
+          : { ...base, status: "failed", summary: declined(l), actions: [act("demo_fix", declined(l), "skipped")] };
+  past.unshift(r);
+  return r;
+}
+
 export async function rollback(id: string): Promise<Result> {
   await wait(settings.stepMs * 2);
   const r = past.find((x) => x.run_id === id)!;
@@ -756,18 +931,40 @@ export async function reportProblem(about: import("./api").ReportAbout, comment:
   return { conv: about.conversationId ?? null, comment, meta: { os: "macos", lang: "en-US", version: "0.0.0", build: null }, messages: about.messages ?? [], runs };
 }
 
+// `?firstscan=company`: the forum's company PC (issue #53). [root cause, ask (true) or policy (false), en, de]; the
+// summary of a possibly deliberate or policy-set finding is its rule's title, as the service sends it.
+const company: [string, boolean, string, string][] = [
+  ["audio.mic_volume_low", true, "Your microphone volume is at 0", "Die Lautstärke Ihres Mikrofons steht auf 0"],
+  ["audio.speaker_muted", true, "Your speakers are muted", "Ihre Lautsprecher sind stummgeschaltet"],
+  ["bluetooth.service_stopped", true, "The Bluetooth service is switched off", "Der Bluetooth-Dienst ist ausgeschaltet"],
+  ["camera.privacy_policy", false, "Your organisation blocks apps from using the camera", "Ihre Organisation sperrt die Kamera für Apps"],
+  ["audio.mic_privacy_policy", false, "Your organisation blocks apps from using the microphone", "Ihre Organisation sperrt das Mikrofon für Apps"],
+  ["camera.browser_camera_policy", false, "Microsoft Edge isn't allowed to use the camera", "Microsoft Edge darf die Kamera nicht verwenden"],
+  ["audio.browser_mic_policy", false, "Microsoft Edge isn't allowed to use the microphone", "Microsoft Edge darf das Mikrofon nicht verwenden"],
+];
+
 /** `?firstscan`: the first scan (once per page load) finds the disk almost full and Bluetooth off (a possible
- *  problem); without it the scan already ran. */
+ *  problem); `?firstscan=company` the company PC above plus the full disk. Without it the scan already ran. Like the
+ *  service, it records every asked state as kept and every policy-set one as "policy". */
 let scanned = !q.has("firstscan");
 export async function firstScan(): Promise<Result | null> {
   if (scanned) return null;
   scanned = true;
   await wait(settings.stepMs * 4);
-  const found = [known.slow, known.bluetooth];
+  const de = lang.current === "de";
+  const findings: Finding[] = q.get("firstscan") === "company"
+    ? [
+        ...company.map(([id, ask, en, deText]) => ({ id, layer: "local", ok: false, summary: de ? deText : en, evidence: { category: id.split(".")[0], maybe_deliberate: true, ...(!ask && { policy: true }) } })),
+        { id: known.slow.root_cause, layer: "local", ok: false, summary: de ? "Der Datenträger ist fast voll" : known.slow.title, evidence: { category: "slow", maybe_deliberate: false } },
+      ]
+    : [known.slow, known.bluetooth].map((f) => ({ id: f.root_cause, layer: "local", ok: false, summary: f.summary, evidence: { category: f.category, maybe_deliberate: !!f.maybe_deliberate } }));
+  for (const f of findings) {
+    const e = f.evidence as { category: string; maybe_deliberate: boolean; policy?: boolean };
+    if (e.maybe_deliberate) record({ category: e.category, root_cause: f.id, title: f.summary }, e.policy ? "policy" : "keep");
+  }
   const r: Result = {
-    run_id: `${Date.now()}-scan`, category: "first_scan", status: "failed", summary: "Autoheal checked your computer and found 2 things.", root_cause: null,
-    findings: found.map((f) => ({ id: f.root_cause, layer: "local", ok: false, summary: f.summary, evidence: { category: f.category, maybe_deliberate: !!f.maybe_deliberate } })),
-    actions: [], needs_user: null, steps_for_user: [],
+    run_id: `${Date.now()}-scan`, category: "first_scan", status: "failed", summary: `Autoheal checked your computer and found ${findings.length} things.`, root_cause: null,
+    findings, actions: [], needs_user: null, steps_for_user: [],
   };
   past.unshift(r);
   return r;
@@ -841,6 +1038,7 @@ export async function recoverMissing(folder: RecoverFolder | undefined, point: R
 /** The thesis folder lists its first items, a notes file its first lines; anything else only its name and details. */
 export async function recoverPreview(id: string): Promise<import("./api").RecoverPreview> {
   await wait(300);
+  if (id === TAXES_ID) return { kind: "folder", items: heldItems((lang.current in demoRecover ? lang.current : "en") as DemoLang), more: 10 };
   const f = [...found(), ...missing()].find((x) => x.id === id);
   if (f?.kind === "folder") return { kind: "folder", items: [{ name: "Chapters", folder: true }, { name: "Figures", folder: true }, { name: "Thesis.docx", folder: false }, { name: "Sources.bib", folder: false }], more: (f.files ?? 4) - 2 };
   if (f && /notes|budget/i.test(f.name)) return { kind: "text", text: "Rent 950\nPower 64\nInternet 29" };
@@ -875,7 +1073,8 @@ export function backgroundFix(): Result {
 
 // The phone check (PhoneCheck.svelte): `?phone=wait` never finds a phone, `?phone=seen` finds a locked iPhone, else
 // nothing twice and then a phone is read. `?link=ios|android`: a phone asks for a check a moment after the window opens
-// (`&expire=1`: it already gave up, so the view closes at its first report).
+// (`&expire=1`: it already gave up, so the view closes at its first report; `&gaveup=1`: it gives up 6 s (or `=N` s) later, so the
+// service's next poll closes the view).
 let phoneCalls = 0;
 export async function phoneCheck(): Promise<PhoneResult> {
   await wait(500);
@@ -905,3 +1104,12 @@ export async function linkReport(r: { id: string; state: string }): Promise<{ ok
 }
 const link = q.get("link");
 if (link) setTimeout(() => emit({ event: "phone_link", id: "mockmockmockmock0001", platform: link === "android" ? "android" : "ios", model: link === "android" ? "Pixel 8" : "iPhone 15" }), 800);
+if (link && q.get("gaveup")) setTimeout(() => emit({ event: "phone_link_closed", id: "mockmockmockmock0001" }), 800 + 1000 * (Number(q.get("gaveup")) || 6));
+
+// The phone's side (LinkCheck.svelte): no computer ever opens it, or `?linkstate=opened|failed|...` at once.
+export const linkStart = async () => ({ id: "mockmockmockmock0002", expires_in: 600 });
+export const linkState = async () => ({ state: q.get("linkstate") ?? "pending" });
+export async function linkCancel(id: string) {
+  console.info("link_cancel", id);
+  return { ok: true };
+}

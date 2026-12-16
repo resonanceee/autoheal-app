@@ -38,5 +38,5 @@ steps = [
 
 [rule."pointer.speed_extreme"]
 title = "La velocità del puntatore è al minimo o al massimo"
-problem = "La velocità del puntatore è impostata al minimo o al massimo, quindi il puntatore si muove pianissimo o salta."
+problem = "La velocità del puntatore è impostata al massimo o al minimo. Se il puntatore è difficile da controllare, cambiala."
 steps = ["Apri {ui:settings} Impostazioni di Sistema, fai clic su Trackpad (o Mouse) e sposta il cursore \"Velocità di trascinamento\" verso il centro."]

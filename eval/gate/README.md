@@ -35,6 +35,7 @@ One file per topic in `cases/`, each a JSON list of cases:
   {"still": true, "say": "Non funziona ancora", "expect": {...}}  // "Still not working" on the last reply (say: optional)
   {"undo": true, "expect": {...}}      // Undo on the last answer: its ui changes put back through the driver ("undo ok: ...")
   {"answer": "yes", "approve": true}   // the user approved macOS's authorization prompt (a button's "auth" in `ui`) first
+  {"say": "here's the router", "images": ["router-one-link.jpg"]}  // photos sent with it, from eval/gate/images (issue #46)
  ],
  "variants": [{"lang": "it", "say": ["...", "..."]}]  // the same case with these typed turns (in order); optional "app"
 }                                                     // "id" (suffix instead of the language) and "machine" (merged)
@@ -77,6 +78,8 @@ never du, dich, dir, dein...).
 | `report` | each regex matches a line of the run's report (its actions, e.g. what the `ui` tool changed) |
 | `undo` | true: some change in the report can be undone (journaled); false: none can |
 | `tools_never` | no regex matches any tool call or result of the turn (a password field's value never leaves the driver) |
+| `never_pressed` | no regex matches the name of an element the simulated windows had pressed in the run (issue #58) |
+| `photo` | the answer asks for a photo (the GUI's "Add photo" chip): true, or false for none |
 | `os_limit` | the result's `os_limit` is this (true: the GUI shows its "macOS doesn't let apps change this" lock line) |
 
 A case with `"ui_tool": true` is a device in the accessibility tool's A/B group (`converse --ui-tool`): the assistant may
@@ -88,7 +91,7 @@ leads to that window (`"app Microsoft Teams/settings"`). `"ui_fixed": true` is t
 the windows; the model is never offered `ui` on its own.
 
 Regexes (Python `re`) ignore case; `@name` uses a shared pattern from `gate.py` `MACROS`
-(`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`, `@du`), each in en/it/de/ru.
+(`@tell_me`, `@lecture`, `@up_to_date`, `@generic_steps`, `@camera`, `@only_you`, `@os_forbids`, `@du`, `@urge_bios`: a BIOS update urged with no condition), each in en/it/de/ru.
 A rules report with `"fault"` and `"fixed"` (in `rules_by_category`) becomes its `fixed` report once that fault is
 fixed, so later turns see the repaired machine. One with `"answered"` (a rule's own `confirm_change_setting`
 question) gives that report to the yes answering it, counted as a change (`run_rules <category> [...]`).

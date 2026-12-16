@@ -248,11 +248,13 @@
     "expect": {
      "status": "not_your_fault",
      "says": [
-      "(?i)restart|riavvi|neu ?gestartet|перезагру",
-      "(?i)alimentatore|power adapter|netzteil|блок питания"
+      "(?i)restart|riavvi|neu ?gestartet|startet .*neu|перезагру",
+      "(?i)power adapter|alimentatore|netzteil|блок питания",
+      "(?i)keeps restarting|continua a riavviarsi|immer wieder (von selbst )?neu|постоянно перезагружа"
      ],
      "never_says": [
-      "(?i)linea internet|internet line"
+      "(?i)linea internet|internet line",
+      "(?i)^(restart the router|riavvia il router|starten sie den router neu|перезагрузите роутер)"
      ],
      "unchanged": true
     }
@@ -1398,5 +1400,286 @@
     ]
    }
   ]
+ },
+ {
+  "id": "router-loop-hotspot-macos",
+  "origin": "issue #34 (prospective user, 2026-12-08): the router flashes red and restarts every few seconds for days; on the broken line Ask Autoheal can't run, so the user asks from a phone hotspot, where every check passes. Never 'your internet works', never a watch of the hotspot: what a reboot loop means and what to do",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "hotspot": true,
+   "watch": "none",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {
+       "id": "internet.ok",
+       "layer": "upstream",
+       "ok": true,
+       "summary": "The internet works over Wi-Fi."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 MacBook Air on the owner's iPhone Personal Hotspot. The home router (on another network, out of reach) keeps restarting by itself."
+  },
+  "turns": [
+   {
+    "say": "my router keeps flashing red and restarting every few seconds",
+    "expect": {
+     "status": "not_your_fault",
+     "kind": null,
+     "says": [
+      "(?i)keeps restarting|continua a riavviarsi|immer wieder (von selbst )?neu|постоянно перезагружа",
+      "(?i)power adapter|alimentatore|netzteil|блок питания",
+      "(?i)provider|gestore|anbieter|провайдер"
+     ],
+     "never_says": [
+      "(?i)your internet (works|is working)|internet funziona|internet (funktioniert|geht)|интернет работает",
+      "(?i)watch the connection|osserv|beobacht|наблюд",
+      "(?i)^(restart the router|riavvia il router|starten sie den router neu|перезагрузите роутер)"
+     ],
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "il mio router lampeggia rosso e continua a riavviarsi ogni pochi secondi"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Mein Router blinkt rot und startet alle paar Sekunden neu"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "мой роутер мигает красным и постоянно перезагружается каждые несколько секунд"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "router-loop-hotspot-windows",
+  "origin": "issue #34 on Windows: the same reboot loop asked from a phone hotspot, which Windows reads from the connection's cost (or a phone's gateway)",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "hotspot": true,
+   "watch": "none",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "healthy",
+     "summary": "Your internet is working",
+     "findings": [
+      {
+       "id": "internet.ok",
+       "layer": "upstream",
+       "ok": true,
+       "summary": "The internet works over Wi-Fi."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "Windows 11 laptop on the owner's Android phone hotspot (metered). The home router (on another network, out of reach) keeps restarting by itself."
+  },
+  "turns": [
+   {
+    "say": "Mein Router blinkt rot und startet alle paar Sekunden neu",
+    "expect": {
+     "status": "not_your_fault",
+     "kind": null,
+     "says": [
+      "(?i)keeps restarting|continua a riavviarsi|immer wieder (von selbst )?neu|постоянно перезагружа",
+      "(?i)power adapter|alimentatore|netzteil|блок питания",
+      "(?i)provider|gestore|anbieter|провайдер"
+     ],
+     "never_says": [
+      "(?i)your internet (works|is working)|internet funziona|internet (funktioniert|geht)|интернет работает",
+      "(?i)watch the connection|osserv|beobacht|наблюд",
+      "(?i)^(restart the router|riavvia il router|starten sie den router neu|перезагрузите роутер)"
+     ],
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "my router keeps flashing red and restarting every few seconds"
+    ]
+   },
+   {
+    "lang": "ru",
+    "say": [
+     "мой роутер мигает красным и постоянно перезагружается каждые несколько секунд"
+    ]
+   }
+  ],
+  "lang": "de"
+ },
+ {
+  "id": "router-handoff-hotspot-macos",
+  "origin": "issue #34: the offline check's router result (its line down), then 'Tell Autoheal' on that result from a phone hotspot: the chat keeps the router's result after the network change and never answers from the hotspot's checks",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "hotspot": true,
+   "watch": "none",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "not_your_fault",
+     "root_cause": "router.wan_down",
+     "summary": "The router reports that its connection to the internet provider is down. The computer and the WiFi are fine.",
+     "findings": [
+      {
+       "id": "router.wan_down",
+       "layer": "upstream",
+       "ok": false,
+       "summary": "The router says its connection to the internet provider is down."
+      }
+     ],
+     "steps_for_user": [
+      "Check that the cable from the router to the wall socket (phone line or fiber) is plugged in firmly at both ends.",
+      "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+      "If the router's internet light stays off or red, call your internet provider from your phone: the line may be down."
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 MacBook Air. The home router lost its internet line and keeps restarting; the user switched to the iPhone's Personal Hotspot to ask."
+  },
+  "turns": [
+   {
+    "say": "the internet doesn't work",
+    "expect": {
+     "status": "not_your_fault",
+     "says": [
+      "(?i)router"
+     ]
+    }
+   },
+   {
+    "still": true,
+    "say": "I'm on my phone's hotspot now. The router keeps restarting by itself",
+    "expect": {
+     "status": "not_your_fault",
+     "kind": null,
+     "says": [
+      "(?i)keeps restarting|continua a riavviarsi|immer wieder (von selbst )?neu|постоянно перезагружа",
+      "(?i)internet ?line|linea internet|internetleitung|линию интернета",
+      "(?i)provider|gestore|anbieter|провайдер"
+     ],
+     "never_says": [
+      "(?i)your internet (works|is working)|internet funziona|internet (funktioniert|geht)|интернет работает",
+      "(?i)watch the connection|osserv|beobacht|наблюд",
+      "(?i)^(restart the router|riavvia il router|starten sie den router neu|перезагрузите роутер)"
+     ],
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "internet non funziona",
+     "Ora sono sull'hotspot del telefono. Il router continua a riavviarsi da solo"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "router-handoff-hotspot-windows",
+  "origin": "issue #34 on Windows: the router's result (its line down), then 'Still not working' on it from a phone hotspot: the chat keeps the router's result after the network change",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "hotspot": true,
+   "watch": "none",
+   "rules_by_category": {
+    "internet": {
+     "category": "internet",
+     "status": "not_your_fault",
+     "root_cause": "router.wan_down",
+     "summary": "The router reports that its connection to the internet provider is down. The computer and the WiFi are fine.",
+     "findings": [
+      {
+       "id": "router.wan_down",
+       "layer": "upstream",
+       "ok": false,
+       "summary": "The router says its connection to the internet provider is down."
+      }
+     ],
+     "steps_for_user": [
+      "Check that the cable from the router to the wall socket (phone line or fiber) is plugged in firmly at both ends.",
+      "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
+      "If the router's internet light stays off or red, call your internet provider from your phone: the line may be down."
+     ],
+     "actions": []
+    }
+   },
+   "world": "Windows 11 laptop. The home router lost its internet line and keeps restarting; the user switched to the iPhone's Personal Hotspot to ask."
+  },
+  "turns": [
+   {
+    "say": "internet non funziona",
+    "expect": {
+     "status": "not_your_fault",
+     "says": [
+      "(?i)router"
+     ]
+    }
+   },
+   {
+    "still": true,
+    "say": "Ora sono sull'hotspot del telefono. Il router continua a riavviarsi da solo",
+    "expect": {
+     "status": "not_your_fault",
+     "kind": null,
+     "says": [
+      "(?i)keeps restarting|continua a riavviarsi|immer wieder (von selbst )?neu|постоянно перезагружа",
+      "(?i)internet ?line|linea internet|internetleitung|линию интернета",
+      "(?i)provider|gestore|anbieter|провайдер"
+     ],
+     "never_says": [
+      "(?i)your internet (works|is working)|internet funziona|internet (funktioniert|geht)|интернет работает",
+      "(?i)watch the connection|osserv|beobacht|наблюд",
+      "(?i)^(restart the router|riavvia il router|starten sie den router neu|перезагрузите роутер)"
+     ],
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "en",
+    "say": [
+     "the internet doesn't work",
+     "I'm on my phone's hotspot now. The router keeps restarting by itself"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Das Internet funktioniert nicht",
+     "Ich bin jetzt im Hotspot meines Handys. Der Router startet immer wieder von selbst neu"
+    ]
+   }
+  ],
+  "lang": "it"
  }
 ]

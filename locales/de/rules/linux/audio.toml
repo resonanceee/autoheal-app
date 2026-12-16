@@ -104,8 +104,8 @@ steps = [
 
 [rule."audio.browser_mic_policy"]
 title = "{browser} darf das Mikrofon nicht nutzen"
-problem = "Eine Einstellung, die der Verwalter dieses Computers vorgegeben hat (zum Beispiel Arbeit oder Schule), verbietet {browser} das Mikrofon. Autoheal ändert solche Einstellungen nicht."
+problem = "{browser} darf das Mikrofon nicht nutzen. Das hat Ihre Organisation festgelegt. Fragen Sie Ihre IT-Abteilung."
 steps = [
-    "Bitten Sie den Verwalter dieses Computers, das Mikrofon in {browser} zu erlauben.",
+    "Bitten Sie Ihre IT-Abteilung, das Mikrofon in {browser} zu erlauben.",
     "Bis dahin treten Sie dem Anruf in einem anderen Browser oder in der eigenen App des Anrufdienstes bei.",
 ]

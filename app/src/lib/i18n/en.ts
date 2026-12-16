@@ -11,7 +11,7 @@ export const en = {
   /** For dates and numbers (Intl). */
   locale: "en-GB",
   categories: {
-    internet: { label: "Internet / WiFi", hint: "No internet, WiFi keeps dropping", working: "Fixing your internet", fixed: "The internet is working again", stuck: "Still can't get online?" },
+    internet: { label: "Internet / Wi-Fi", hint: "No internet, Wi-Fi keeps dropping", working: "Fixing your internet", fixed: "The internet is working again", stuck: "Still can't get online?" },
     slow: { label: "Slow computer", hint: "Everything takes ages", working: "Speeding up your computer", fixed: "Your computer is quicker again", stuck: "Still slow?" },
     audio: { label: "Sound or microphone", hint: "People can't hear me in calls", working: "Fixing sound and microphone", fixed: "Sound is working again", stuck: "Still no sound?" },
     printer: { label: "Printer", hint: "Nothing comes out", working: "Fixing your printer", fixed: "The printer is working again", stuck: "Still not printing?" },
@@ -29,6 +29,8 @@ export const en = {
     camera: { label: "Camera", hint: "", working: "Fixing your camera", fixed: "The camera is working again", stuck: "Camera still not working?" },
     display: { label: "Screen", hint: "", working: "Fixing your screen", fixed: "The screen is fine again", stuck: "Screen still not right?" },
     keyboard: { label: "Keyboard", hint: "", working: "Fixing your keyboard", fixed: "The keyboard is working again", stuck: "Keys still not working?" },
+    // Ask Autoheal's "Is my computer up to date?" (issue #51; History lists it).
+    uptodate: { label: "Up to date?", hint: "", working: "Checking what is up to date", fixed: "Done", stuck: "Still not sure?" },
     driver: { label: "Device drivers", hint: "", working: "Fixing a device", fixed: "The device is working again", stuck: "Device still not working?" },
     // Windows: a file copied back by Recover a deleted file (History lists it).
     recover: { label: "Recover a deleted file or folder", hint: "", working: "Searching", fixed: "The file is back", stuck: "Still missing?" },
@@ -85,7 +87,7 @@ export const en = {
     ] as { icon: string; title: string; body: string }[],
     // App Store guideline 5.1.2: who gets what, asked once before the first question.
     consentTitle: "Before your first question",
-    consent: "Your question and network results go to Autoheal, OpenRouter and the AI maker (Z.ai or Anthropic). Leave out passwords and personal details.",
+    consent: "Your question, any photos and network results go to Autoheal, OpenRouter and the AI maker (Z.ai or Anthropic). Leave out passwords and personal details.",
     consentYes: "Agree",
     privacy: "Privacy policy",
     email: "Email address",
@@ -126,7 +128,8 @@ export const en = {
   },
 
   appName: "Autoheal",
-  nav: { fix: "Fix a problem", chat: "Ask Autoheal", past: "History", settings: "Settings", label: "Sections" },
+  // phoneFix, phoneChat: the phones' bottom bar, one short word under the icon (issue #47).
+  nav: { fix: "Fix a problem", chat: "Ask Autoheal", phoneFix: "Fix", phoneChat: "Ask", past: "History", settings: "Settings", label: "Sections" },
   // The health card and the tray show only what is true right now: a flag the service raised, or a run in progress.
   health: { ok: "Everything looks OK", fixing: "Fixing…" },
   // `maybe`: every flag may be the user's choice (WiFi or Bluetooth switched off), so it is only a possible problem.
@@ -149,6 +152,13 @@ export const en = {
   describeSubmit: "Get help",
   busy: "Autoheal is already working on something. It will be free in a moment.",
   back: "Back to start",
+  // History opened from a result's Details: back to that result (or wherever Details was).
+  goBack: "Back",
+  // The window header's Back / Forward pair (issue #56).
+  goForward: "Forward",
+  // History, an Ask Autoheal entry: the conversation still open goes on; an older one starts a new chat from it.
+  chatContinue: "Continue chat",
+  chatAbout: "New chat about this",
   done: "Done",
 
   workingLead: "You don't need to do anything. This usually takes a minute or two.",
@@ -173,6 +183,8 @@ export const en = {
   notYourFaultTitle: "It's not your computer",
   notYourFaultSteps: "Please try this",
   providerHint: "Still not working? On your phone (using mobile data), visit your internet provider's website or app to see if there's an outage in your area.",
+  // An internet result while Autoheal's assistant can't be reached (issue #34): Ask Autoheal on a phone hotspot starts from it.
+  hotspotHint: "Need more help? Connect to your phone's hotspot and tell Autoheal: it keeps this result.",
   checkAgain: "Check again",
 
   needsUserTitle: "Autoheal needs one thing from you",
@@ -256,6 +268,16 @@ export const en = {
   // A message typed while Autoheal is busy waits its turn: the bubble's label, and its remove button (screen readers).
   chatQueued: "Queued",
   chatUnqueue: "Don't send",
+  // Photos in the chat box (issue #46): the attach button and chip, a thumbnail's remove button (screen readers), the
+  // one line shown while photos wait to be sent, the words sent with photos alone, and the errors.
+  photo: {
+    add: "Add photo",
+    remove: "Remove photo",
+    note: "Photos go to the AI to read them, like your messages. Leave out passwords and documents.",
+    only: "Here's a photo.",
+    max: "Up to 3 photos",
+    failed: "Couldn't read that photo. Try another one",
+  },
   router: { loggedIn: "Logged in to the router.", typed: "I typed the new Wi-Fi password.", cancel: "Don't change the Wi-Fi password.", wrong: "The router did not accept that password. Check the sticker on the router and try again." },
   chatSecret: "(hidden)",
   chatWorks: "It works now",
@@ -263,10 +285,13 @@ export const en = {
   // The same after an order ("close Teams"): nothing was broken, so thanks instead of "it works".
   orderWorks: "Thanks",
   orderGlad: "You're welcome.",
-  // Under an answer with steps: the other two send that reply to the same conversation; "done" closes it.
-  replyDone: "Done, it works now",
-  replyNoHelp: "That didn't help",
-  replyCantFind: "I can't find the option",
+  // Reply buttons (1 to 3 words, lib/replies.ts): "works" after a fix closes it; "still" and "can't find" send that
+  // reply to the same conversation; "done" (after steps) checks again. `rawError`: an answer that is only a raw error.
+  replyWorks: "Works now",
+  replyStill: "Still broken",
+  replyDone: "Done",
+  replyCantFind: "Can't find it",
+  rawError: "Autoheal could not finish the check.",
   // The microphone button in the chat box (screen readers) and the line above it: speech turned into text on this
   // computer. `voiceSetup`: the one-time speech model download. Errors are one line.
   voice: "Speak instead of typing",
@@ -348,7 +373,7 @@ export const en = {
     // Beta notice, not a question: sharing is on, and the switch turns it off in one click.
     share: {
       title: "Help us fix bugs during the beta",
-      body: "During the beta, your Ask Autoheal conversations are shared with us to find and fix bugs. You can turn this off anytime in Settings.",
+      body: "During the beta, your Ask Autoheal conversations are shared with us to find and fix bugs. Photos are never shared. You can turn this off anytime in Settings.",
       switch: "Share my conversations",
     },
     // Windows only: offer to keep the tray icon out of the ^ overflow.
@@ -406,6 +431,18 @@ export const en = {
     macOnly: "iPhone needs a Mac",
     checked: "Phone checked",
     again: "Check again",
+  },
+
+  // Ask Autoheal's card of big files (issue #48): the ticked ones go to the Trash (Windows: the Recycle Bin), with Undo.
+  trash: {
+    move: "Move to Trash",
+    moveBin: "Move to Bin",
+    copy: "Copy first",
+    keep: "Keep",
+    copyTo: "Copy to",
+    other: "Other folder",
+    total: (size: string) => `Total ${size}`,
+    picked: (files: string, size: string) => `${files} · ${size}`,
   },
 
   // Windows: Recover a deleted file. `{ui:NAME}` marks what to click (icons.ts uiIcons).
@@ -584,8 +621,16 @@ export const en = {
   flagKeep: (forGood: boolean): string => (forGood ? "I did this on purpose" : "Not now"),
   hidden: (forGood: boolean): string => (forGood ? "Dismissed. It won't show again." : "Hidden for now."),
   undoHide: "Undo",
-  settingsDismissed: "Dismissed problems",
   showAgain: "Show again",
+  // Issue #53: the first scan asks once about states that may be on purpose; Settings lists the answers.
+  onPurpose: "On purpose?",
+  keep: "Keep",
+  keepAll: "Keep all",
+  policyLabel: "Locked",
+  policyNote: "Your organisation set this. Ask your IT department.",
+  settingsChoices: "Your choices",
+  choiceTag: { keep: "Kept", fixed: "Fixed" },
+  askAgain: "Ask again",
   notifyFixedTitle: "Autoheal fixed a problem",
   notifyProblemTitle: "Autoheal found a problem",
   watchStop: "Stop watching",

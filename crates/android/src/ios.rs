@@ -75,6 +75,13 @@ fn transport_of(names: &[String]) -> Option<&'static str> {
 }
 
 /// Names of the interfaces that have a routable address (not loopback, not IPv6 link-local).
+#[cfg(not(unix))]
+fn interfaces() -> Vec<String> {
+    vec![] // the iPhone build is unix; this only lets `cargo test --workspace` build on Windows
+}
+
+/// Names of the interfaces that have a routable address (not loopback, not IPv6 link-local).
+#[cfg(unix)]
 fn interfaces() -> Vec<String> {
     let mut out = vec![];
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -108,6 +115,12 @@ fn interfaces() -> Vec<String> {
 /// `(free, total)` bytes of the volume holding `path` (the app's data folder: the iPhone's user volume).
 // shortcut: statvfs leaves out space iOS can purge, so Settings may show more free; upgrade to NSURL's
 // volumeAvailableCapacityForImportantUsage if testers report the gap.
+#[cfg(not(unix))]
+pub fn disk(_path: &std::path::Path) -> Option<(u64, u64)> {
+    None
+}
+
+#[cfg(unix)]
 pub fn disk(path: &std::path::Path) -> Option<(u64, u64)> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -310,6 +323,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn measure_runs_on_this_host() {
         // No network assumptions: it must only come back, with a transport when it reached something.
         let n = measure();

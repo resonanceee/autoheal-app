@@ -88,7 +88,7 @@ pub fn quick_check(category: &str, opt_in: &[&str]) -> Option<Vec<Flag>> {
     let rules = Rules::parse(text).ok()?;
     let v = prefetched(category).unwrap_or_else(|| ps_batch(&quick_parts()));
     let findings = judge(&mut Ctx::new(None, HashMap::new()), &v);
-    Some(crate::engine::flags(category, &rules, &findings).into_iter().filter(|f| crate::quick::flagged(&f.root_cause, NOT_FLAGGED, opt_in)).collect())
+    Some(crate::engine::flags(category, &rules, &findings).into_iter().filter(|f| crate::quick::background(f, NOT_FLAGGED, opt_in)).collect())
 }
 
 /// Each category's share of a round, in the PowerShell run: from its start until the category is left behind.

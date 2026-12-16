@@ -28,5 +28,6 @@ LangString webview2DownloadSuccess ${LANG_GERMAN} "WebView2 Bootstrapper erfolgr
 LangString webview2Downloading ${LANG_GERMAN} "Herunterladen des WebView2 Bootstrappers..."
 LangString webview2InstallError ${LANG_GERMAN} "Fehler: Die Installation von WebView2 ist mit Exit Code $1 fehlgeschlagen"
 LangString webview2InstallSuccess ${LANG_GERMAN} "WebView2 erfolgreich installiert"
-LangString deleteAppData ${LANG_GERMAN} "Auch den gespeicherten Verlauf und die Sicherungen von Autoheal löschen"
+LangString deleteAppData ${LANG_GERMAN} "Auch meine Daten löschen (Verlauf, Backups, Anmeldung, Einstellungen)"
 LangString serviceFailed ${LANG_GERMAN} "Autoheal konnte seinen Hintergrunddienst nicht starten."
+LangString restartToFinish ${LANG_GERMAN} "Starten Sie den Computer neu, um die Entfernung von Autoheal abzuschließen."

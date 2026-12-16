@@ -100,6 +100,39 @@ pub fn ps_items(v: &Value) -> Vec<Value> {
     }
 }
 
+/// PowerShell helpers for leftovers of uninstalled programs (issue #52: an uninstalled Kaspersky and PowerDVD were
+/// reported as installed). `gone $cmd $prof`: true only when the program a command line, path or shortcut target
+/// starts is a full local path that is not there; `$prof` is the profile folder its user's %APPDATA% and the like
+/// stand for (SYSTEM's own would point elsewhere). Anything it can't tell (a bare name, a URI, a share) is not gone.
+/// `lnkgone $file`: a shortcut whose target is gone. `left $e`: an Uninstall entry whose InstallLocation is gone, or
+/// without one, whose icon and uninstaller (not msiexec) are all gone. A path Test-Path can't read counts as there.
+pub const GONE: &str = r#"function there($p) { try { Test-Path -LiteralPath $p } catch { $true } }
+function gone($c, $prof) {
+  $c = "$c".Trim(); if (!$c) { return $false }
+  if ($prof) { $c = $c -replace '(?i)%USERPROFILE%', $prof -replace '(?i)%APPDATA%', "$prof\AppData\Roaming" -replace '(?i)%LOCALAPPDATA%', "$prof\AppData\Local" }
+  if ($c -match '(?i)%(USERPROFILE|APPDATA|LOCALAPPDATA|TEMP|TMP|HOMEPATH)%') { return $false }
+  $c = [Environment]::ExpandEnvironmentVariables($c)
+  $p = if ($c -match '^"([^"]+)"') { $matches[1] } elseif ($c -match '^(.+?\.(exe|com|bat|cmd|ico|dll|lnk|msc|vbs|ps1))(\s|,|$)') { $matches[1] } elseif ($c -notmatch '\s') { $c } else { return $false }
+  $p = $p.Trim()
+  ($p -match '^[a-z]:\\') -and ($p -notmatch '%|\\systemprofile\\') -and -not (there $p) -and -not (there $c)
+}
+function lnkgone($f) {
+  if ($f -notlike '*.lnk') { return $false }
+  $t = try { (New-Object -ComObject WScript.Shell).CreateShortcut($f).TargetPath } catch { '' }
+  if ($t) { gone "`"$t`"" $null } else { $false }
+}
+function left($e) {
+  $l = "$($e.InstallLocation)".Trim().Trim('"')
+  if ($l -match '^[a-z]:\\') { return -not (there $l) }
+  $f = @(("$($e.DisplayIcon)" -replace ',\s*-?\d+$', ''), "$($e.UninstallString)") | ? { $_ -and $_ -notmatch '(?i)msiexec' }
+  @($f).Count -gt 0 -and @($f | ? { -not (gone $_ $null) }).Count -eq 0
+}"#;
+
+/// The entries of a PowerShell list that are not leftovers (`gone`: their program file is missing, `GONE`).
+pub fn present(v: &Value) -> Vec<Value> {
+    ps_items(v).into_iter().filter(|a| a["gone"] != true).collect()
+}
+
 // ---------- driver ----------
 
 /// A device of a kind the engine knows (audio, bluetooth, touchpad, camera, display, wifi) as the driver probe reads it.
@@ -224,6 +257,19 @@ pub fn disabled(devs: &[Dev]) -> Vec<Dev> {
 /// apps"): the AutomationId suffix of each switch that is off.
 pub fn blocked<'a>(consent: &Value, switches: [&'a str; 3]) -> Vec<&'a str> {
     ["machine", "user", "desktop"].iter().zip(switches).filter(|(k, _)| consent[**k] == "Deny").map(|(_, s)| s).collect()
+}
+
+/// PowerShell for the organisation's AppPrivacy value `name` (LetAppsAccessCamera, LetAppsAccessMicrophone): Group
+/// Policy first, then MDM (Policy CSP Privacy); "" when neither sets it. 0 user in control, 1 force allow, 2 force deny.
+pub fn app_privacy_ps(name: &str) -> String {
+    format!(
+        r#"$(foreach ($k in 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy','HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Privacy') {{ $x = (Get-ItemProperty $k -EA SilentlyContinue).{name}; if ($null -ne $x) {{ "$x"; break }} }})"#
+    )
+}
+
+/// The consent read's `policy` (`app_privacy_ps`) denies every app: the organisation's setting, never the user's.
+pub fn policy_denies(consent: &Value) -> bool {
+    consent["policy"].as_str().map(str::trim) == Some("2") || consent["policy"].as_i64() == Some(2)
 }
 
 /// Apps Windows records as using the camera right now (consent store: started, not stopped). `apps` = [{name, start, stop}].
@@ -695,6 +741,18 @@ mod tests {
 
     fn dev(kind: &str, problem: i64, installed: i64) -> Dev {
         Dev { id: format!("{kind}1"), kind: kind.into(), problem, installed: Some(installed), first: Some(NOW - 400 * DAY), version: "6.0.9500.1".into(), provider: "Realtek".into(), ..Dev::default() }
+    }
+
+    /// The organisation's AppPrivacy value (Group Policy, then MDM): only force deny (2) is theirs; nothing set, 0 (the
+    /// user decides) or 1 (force allow) is not.
+    #[test]
+    fn app_privacy_policy_force_deny_only() {
+        let ps = app_privacy_ps("LetAppsAccessCamera");
+        assert!(ps.contains(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy") && ps.contains(r"PolicyManager\current\device\Privacy") && ps.contains(".LetAppsAccessCamera;"));
+        assert!(ps.find("Policies").unwrap() < ps.find("PolicyManager").unwrap(), "Group Policy first");
+        for (v, denies) in [(json!("2"), true), (json!(" 2 "), true), (json!(2), true), (json!("0"), false), (json!("1"), false), (json!(""), false), (Value::Null, false)] {
+            assert_eq!(policy_denies(&json!({"policy": v})), denies, "{v}");
+        }
     }
 
     #[test]

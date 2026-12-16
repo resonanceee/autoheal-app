@@ -225,7 +225,8 @@ fn consent_script() -> String {
         r#"$sid = $null; $u = (Get-CimInstance Win32_ComputerSystem).UserName
 if ($u) {{ $sid = ([Security.Principal.NTAccount]$u).Translate([Security.Principal.SecurityIdentifier]).Value }}
 function V($k) {{ "$((Get-ItemProperty $k -EA SilentlyContinue).Value)" }}
-@{{machine=V 'HKLM:\{CONSENT}'; user=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}" }}); desktop=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}\NonPackaged" }})}}"#
+@{{machine=V 'HKLM:\{CONSENT}'; user=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}" }}); desktop=$(if ($sid) {{ V "Registry::HKU\$sid\{CONSENT}\NonPackaged" }}); policy={policy}}}"#,
+        policy = crate::winlogic::app_privacy_ps("LetAppsAccessMicrophone")
     )
 }
 
@@ -243,7 +244,9 @@ fn privacy(c: &mut Ctx) -> Vec<Finding> {
 
 fn privacy_of(c: &mut Ctx, v: Value) -> Vec<Finding> {
     c.bad = v.clone();
-    if blocked_switches(&v).is_empty() {
+    if crate::winlogic::policy_denies(&v) {
+        vec![Finding::bad("audio.mic_privacy_policy", Layer::Local, "Your organisation blocks apps from using the microphone.", v)]
+    } else if blocked_switches(&v).is_empty() {
         vec![Finding::ok("audio.mic_allowed", Layer::Local, "Apps are allowed to use the microphone.", v)]
     } else {
         vec![Finding::bad("audio.mic_blocked", Layer::Local, "Windows privacy settings block apps from using the microphone.", v)]
@@ -360,6 +363,10 @@ mod tests {
         assert_eq!(devices_of(&mut c, &json!([{"id": "HDAUDIO\\X", "name": "Realtek"}]))[0].id, "audio.device_disabled");
         assert!(devices_of(&mut c, &json!([]))[0].ok && devices_of(&mut c, &Value::Null)[0].ok);
         assert_eq!(privacy_of(&mut c, json!({"machine": "Allow", "user": "Allow", "desktop": "Deny"}))[0].id, "audio.mic_blocked");
+        // Group Policy / MDM force deny: the organisation's, even while the switches still say Allow.
+        assert_eq!(privacy_of(&mut c, json!({"machine": "Allow", "user": "Allow", "desktop": "Allow", "policy": "2"}))[0].id, "audio.mic_privacy_policy");
+        assert!(privacy_of(&mut c, json!({"machine": "Allow", "user": "Allow", "desktop": "Allow", "policy": "0"}))[0].ok, "user in control");
+        assert!(consent_script().contains("LetAppsAccessMicrophone") && consent_script().contains(r"Policies\Microsoft\Windows\AppPrivacy"));
     }
 
     /// PowerShell 5.1 shapes of a list: nothing as null, {} or [], one item as a bare object.

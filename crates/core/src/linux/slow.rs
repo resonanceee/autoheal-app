@@ -409,7 +409,7 @@ const HEALTH_FIXES: &[Fix<Ctx>] = &[Fix { name: "clean_temp_files", description:
 
 /// What the health sweep finds on this computer (read-only): the root disk, what `clean_temp_files` would delete,
 /// memory, and the programs the user at the screen added to start at login (~/.config/autostart; the desktop's own
-/// entries in /etc/xdg/autostart are left out).
+/// entries in /etc/xdg/autostart are left out, and so are deleted ones and ones whose program is gone).
 pub fn health_items(c: &mut Ctx) -> Vec<crate::health::Item> {
     let fs = parse_df(&c.run(&["df", "-B1", "--output=source,target,avail,size", "/"]).unwrap_or_default());
     let (free, total_disk) = fs.first().map_or((f64::MAX, 0.0), |(_, f, s)| (*f, *s));
@@ -422,7 +422,7 @@ pub fn health_items(c: &mut Ctx) -> Vec<crate::health::Item> {
     if let Some(s) = c.session() {
         temp += size(&c.path(&format!("{}/.cache/thumbnails", s.home))) as f64;
         let dir = c.path(&format!("{}/.config/autostart", s.home));
-        login = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "desktop")).count();
+        login = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "desktop") && crate::health::login_item_live(&e.path())).count();
     }
     let m = c.read("/proc/meminfo");
     let (total, avail) = (meminfo(&m, "MemTotal").unwrap_or(0.0), meminfo(&m, "MemAvailable").unwrap_or(f64::MAX));

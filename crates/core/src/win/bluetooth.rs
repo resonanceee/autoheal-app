@@ -93,7 +93,13 @@ fn service(c: &mut Ctx) -> Vec<Finding> {
     service_of(c, ps_json(SERVICE).unwrap_or_default())
 }
 
-fn service_of(c: &mut Ctx, v: Value) -> Vec<Finding> {
+fn service_of(c: &mut Ctx, mut v: Value) -> Vec<Finding> {
+    // Set to Disabled: someone switched Bluetooth off on purpose (issue #53), never a background flag.
+    // Only an object takes the marker: PowerShell can hand back null or [] (IndexMut on an array panics).
+    let by_choice = v["start"] == "Disabled";
+    if let Some(o) = v.as_object_mut() {
+        o.insert("by_choice".into(), json!(by_choice));
+    }
     c.bad = v.clone();
     if v["status"] == "Running" {
         vec![Finding::ok("bluetooth.service", Layer::Local, "The Bluetooth service is running.", v)]
@@ -276,6 +282,11 @@ mod tests {
         assert_eq!(radio_of(&mut c, json!("Off"), true)[0].id, "bluetooth.airplane_mode");
         assert!(radio_of(&mut c, Value::Null, false)[0].ok, "no radio listed: the adapter probe speaks");
         assert_eq!(service_of(&mut c, json!({"status": "Stopped", "start": "Disabled"}))[0].id, "bluetooth.service_stopped");
+        // Issue #53: set to Disabled is a choice (never a background flag); stopped while Manual is a real fault.
+        let rules = crate::engine::Rules::parse(RULES).unwrap();
+        let shown = |v: Value, c: &mut Ctx| crate::engine::flags("bluetooth", &rules, &service_of(c, v)).iter().any(|f| crate::quick::background(f, crate::win::categories::NOT_FLAGGED, &[]) && crate::quick::deviates(&f.category, &f.root_cause, f.maybe_deliberate, f.policy, None));
+        assert!(!shown(json!({"status": "Stopped", "start": "Disabled"}), &mut c));
+        assert!(shown(json!({"status": "Stopped", "start": "Manual"}), &mut c));
         assert!(service_of(&mut c, json!({"status": "Running", "start": "Manual"}))[0].ok);
     }
 

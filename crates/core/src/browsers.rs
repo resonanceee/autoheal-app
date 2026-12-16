@@ -39,17 +39,20 @@ impl Media {
             (Media::Camera, false) => format!("Removed the block on the camera for {sites} in {browsers}. The next time the site asks to use the camera, choose Allow."),
         }
     }
-    /// The offer to set an explicit Allow (`confirm_allow_site_media`); `open`: the browser must close for it.
-    pub fn allow_question(kinds: &[Media], sites: &str, browser: &str, open: bool) -> String {
+    /// The offer to set an explicit Allow for `hosts` (`confirm_allow_site_media`), one short line (`SHORT_LINE`, issue
+    /// #57): the call service's name for its hosts, the browser's short name. `open`: the browser must close for it.
+    pub fn allow_question(kinds: &[Media], hosts: &[String], browser: &str, open: bool) -> String {
+        let (sites, browser) = (site_names(hosts), browser.strip_prefix("Google ").or_else(|| browser.strip_prefix("Microsoft ")).unwrap_or(browser));
         let ask = match kinds {
-            [Media::Mic] => format!("Shall I allow the microphone for {sites} in {browser} for you?"),
-            [Media::Camera] => format!("Shall I allow the camera for {sites} in {browser} for you?"),
-            _ => format!("Shall I allow the camera and microphone for {sites} in {browser} for you?"),
+            [Media::Mic] => format!("Allow the microphone for {sites} in {browser}?"),
+            [Media::Camera] => format!("Allow the camera for {sites} in {browser}?"),
+            _ => format!("Allow the camera and microphone for {sites} in {browser}?"),
         };
         if open { [ask, format!("{browser} will close and reopen.")].join(" ") } else { ask }
     }
     /// What the yes to `allow_question` did.
-    pub fn allowed(kinds: &[Media], sites: &str, browser: &str) -> String {
+    pub fn allowed(kinds: &[Media], hosts: &[String], browser: &str) -> String {
+        let sites = site_names(hosts);
         match kinds {
             [Media::Mic] => format!("Allowed the microphone for {sites} in {browser}. Reload the call page."),
             [Media::Camera] => format!("Allowed the camera for {sites} in {browser}. Reload the call page."),
@@ -133,6 +136,17 @@ pub fn and(names: &[String]) -> String {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
+}
+
+/// `hosts` by their call service's name ("teams.microsoft.com", "teams.live.com" -> "Microsoft Teams"), else as they are.
+fn site_names(hosts: &[String]) -> String {
+    let mut names: Vec<String> = vec![];
+    for n in hosts.iter().map(|h| call_site(h, false).map_or_else(|| h.clone(), String::from)) {
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    and(&names)
 }
 
 /// The call site `host` belongs to; `wildcard`: the pattern covers every subdomain of `host` too (Chromium "[*.]").
@@ -912,10 +926,24 @@ mod tests {
 
     #[test]
     fn allow_texts() {
-        assert_eq!(Media::allow_question(&[Media::Camera, Media::Mic], "meet.google.com", "Google Chrome", true), "Shall I allow the camera and microphone for meet.google.com in Google Chrome for you? Google Chrome will close and reopen.");
-        assert_eq!(Media::allow_question(&[Media::Mic], "app.zoom.us", "Firefox", false), "Shall I allow the microphone for app.zoom.us in Firefox for you?");
-        let it = crate::i18n::tr(&Media::allow_question(&[Media::Camera], &and(&["teams.microsoft.com".into(), "teams.live.com".into()]), "Microsoft Edge", true), "it");
-        assert_eq!(it, "Vuoi che consenta io la fotocamera per teams.microsoft.com e teams.live.com in Microsoft Edge? Microsoft Edge si chiuderà e si riaprirà.");
+        let hosts = |v: &[&str]| v.iter().map(|h| h.to_string()).collect::<Vec<String>>();
+        let teams = hosts(&["teams.microsoft.com", "teams.live.com"]);
+        assert_eq!(Media::allow_question(&[Media::Camera], &teams, "Google Chrome", true), "Allow the camera for Microsoft Teams in Chrome? Chrome will close and reopen.");
+        assert_eq!(Media::allow_question(&[Media::Camera, Media::Mic], &hosts(&["meet.google.com"]), "Microsoft Edge", true), "Allow the camera and microphone for Google Meet in Edge? Edge will close and reopen.");
+        assert_eq!(Media::allow_question(&[Media::Mic], &hosts(&["app.zoom.us", "example.org"]), "Firefox", false), "Allow the microphone for Zoom and example.org in Firefox?");
+        assert_eq!(Media::allowed(&[Media::Mic], &teams, "Google Chrome"), "Allowed the microphone for Microsoft Teams in Google Chrome. Reload the call page.");
+        let it = crate::i18n::tr(&Media::allow_question(&[Media::Camera], &teams, "Microsoft Edge", true), "it");
+        assert_eq!(it, "Vuoi che consenta io la fotocamera per Microsoft Teams in Edge? Edge si chiuderà e si riaprirà.");
+        // Issue #57: every variant, with the longest call site name and every browser, one short line in every language.
+        for kinds in [&[Media::Mic][..], &[Media::Camera], &[Media::Camera, Media::Mic]] {
+            for (b, open) in BROWSERS.iter().flat_map(|b| [(b.name, true), (b.name, false)]) {
+                let q = Media::allow_question(kinds, &teams, b, open);
+                for l in crate::i18n::locales() {
+                    let t = crate::i18n::tr(&q, l);
+                    assert!(t.chars().count() <= crate::SHORT_LINE && (l == crate::i18n::BASE || t != q), "{l}: {t}");
+                }
+            }
+        }
     }
 
     #[test]

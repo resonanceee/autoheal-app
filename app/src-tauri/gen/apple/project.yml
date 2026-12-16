@@ -50,8 +50,8 @@ targets:
         # iPhone only, portrait: the phone layout (bottom bar) is made for it.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        CFBundleShortVersionString: 0.9.0
-        CFBundleVersion: "0.9.0"
+        CFBundleShortVersionString: 0.9.1
+        CFBundleVersion: "0.9.1"
     entitlements:
       path: autoheal-app_iOS/autoheal-app_iOS.entitlements
     scheme:

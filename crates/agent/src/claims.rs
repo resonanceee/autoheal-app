@@ -61,9 +61,64 @@ pub fn claims_up_to_date(text: &str) -> bool {
     UP_TO_DATE.is_match(text)
 }
 
+// shortcut: first person or Autoheal as the subject, active past tense; a passive ("was reset") or a negation, question
+// or condition in the sentence passes. Upgrade if evals show other wordings.
+static CHANGE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)\b(i|we|autoheal)('ve|’ve)?\s+(have\s+|has\s+|just\s+|already\s+|also\s+)*(changed|switched|turned|restarted|rebooted|deleted|removed|reset|disabled|enabled|uninstalled|reinstalled|installed|updated|modified|cleared|repaired|fixed|closed|moved|set|unmuted|muted|allowed|blocked|flushed|renewed)\b",
+        r"|\b(ho|abbiamo|autoheal\s+ha)\s+(gi[aà]\s+|appena\s+|anche\s+)?(cambiato|modificato|spento|acceso|riacceso|riavviato|eliminato|cancellato|rimosso|disattivato|attivato|riattivato|disinstallato|reinstallato|installato|aggiornato|ripristinato|reimpostato|resettato|chiuso|sistemato|riparato|impostato|svuotato|consentito|bloccato|spostato)\b",
+        r"|\b(ich|wir|autoheal)\s+(habe|haben|hat)\b[^.!?]{0,60}\b(ge(ä|a|ae)ndert|ver(ä|a|ae)ndert|umgestellt|ausgeschaltet|eingeschaltet|abgeschaltet|deaktiviert|aktiviert|neu\s+gestartet|gelöscht|entfernt|zurückgesetzt|deinstalliert|installiert|neu\s+installiert|aktualisiert|geschlossen|repariert|behoben|erlaubt|blockiert|verschoben|geleert)\b",
+        r"|(^|[^\p{L}])(я|мы|autoheal)\s+(уже\s+|только\s+что\s+)?(изменил|переключил|выключил|включил|перезапустил|перезагрузил|удалил|сбросил|отключил|установил|переустановил|обновил|закрыл|исправил|починил|настроил|очистил|разрешил|заблокировал|переместил)(а|и)?([^\p{L}]|$)",
+    ))
+    .expect("CHANGE is valid")
+});
+
+/// A negation, question or condition: the sentence states no change done ("I haven't changed anything", "If I reset it").
+static NOT_DONE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\?|\b(not|never|nothing|anything|if|when|once|could|would|can|will|non|nulla|niente|mai|se|nicht|nichts|kein\w*|wenn|falls|könnte|würde)\b|(^|[^\p{L}])(не|ничего|если|когда|можно)([^\p{L}]|$)").expect("NOT_DONE is valid")
+});
+
+/// The text says Autoheal (or "I", the assistant) changed something ("I restarted the WiFi", "Ho riavviato il Wi-Fi",
+/// "Ich habe den Router neu gestartet", "Я перезапустил Wi-Fi"), in a sentence that isn't negated, a question or a
+/// condition: true only when a change was made (`agent::final_answer`, issue #59).
+pub fn claims_change(text: &str) -> bool {
+    text.split_inclusive(['.', '!', '?', '\n']).any(|s| CHANGE.is_match(s) && !NOT_DONE.is_match(s))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{claims_limit, claims_up_to_date};
+    use super::{claims_change, claims_limit, claims_up_to_date};
+
+    #[test]
+    fn change_claims_in_every_language() {
+        for t in [
+            "I restarted your WiFi adapter.",
+            "I've switched Bluetooth back on.",
+            "Autoheal changed your DNS settings.",
+            "Ho riavviato il Wi-Fi.",
+            "Autoheal ha cambiato le impostazioni.",
+            "Ich habe den Router neu gestartet.",
+            "Ich habe Bluetooth eingeschaltet.",
+            "Я перезапустил Wi-Fi.",
+            "Я удалила временные файлы.",
+        ] {
+            assert!(claims_change(t), "{t}");
+        }
+        for t in [
+            "I haven't changed anything.",
+            "Autoheal changed nothing on this computer.",
+            "If I restart the adapter, it may come back.",
+            "Should I restart it?",
+            "Non ho cambiato nulla.",
+            "Ich habe nichts geändert.",
+            "Я ничего не изменил.",
+            "I checked your WiFi: it works.",
+            "Your WiFi was switched off.",
+            "Restart the router.",
+        ] {
+            assert!(!claims_change(t), "{t}");
+        }
+    }
 
     #[test]
     fn up_to_date_claims_in_every_language() {

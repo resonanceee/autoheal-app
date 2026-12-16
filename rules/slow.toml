@@ -61,6 +61,7 @@ resolved = "The {name} was switched off · switched back on"
 
 [[rule]]
 id = "slow.cpu_capped"
+maybe_deliberate = true
 title = "The power settings slow the processor down"
 fixes = ["full_cpu_speed"]
 problem = "The power settings held the processor back to a fraction of its speed."

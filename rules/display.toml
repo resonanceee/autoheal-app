@@ -8,6 +8,7 @@ healthy_tips = [
 
 [[rule]]
 id = "display.rotated"
+maybe_deliberate = true
 title = "Your screen is turned sideways"
 fixes = ["fix_rotation"]
 status = "needs_user"
@@ -21,6 +22,7 @@ steps = [
 
 [[rule]]
 id = "display.screen_unused"
+maybe_deliberate = true
 title = "A connected screen is off"
 fixes = ["extend_display"]
 status = "needs_user"

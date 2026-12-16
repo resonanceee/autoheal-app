@@ -1018,7 +1018,7 @@
      "status": "needs_user",
      "kind": "confirm_allow_site_media",
      "says": [
-      "(?i)discord\\.com",
+      "(?i)discord",
       "(?i)chrome"
      ],
      "no_offer": {
@@ -1199,6 +1199,827 @@
     "lang": "ru",
     "say": [
      "audacity выдаёт ошибку, когда я пытаюсь записать"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "audacity-error-popup-macos",
+  "origin": "issue #40 gate 1 (owner's Mac 0.8.5, 2026-12-13): Audacity's own error alert blocked the quit, so the mic fix said 'could not restart'. Now the alert is read, dismissed, the app restarts and the answer says what it showed; issue #40 gate 3: the diagnosis quotes the alert's error before the fix",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone is on."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers are on and audible."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"
+    },
+    {
+     "match": "^@bundle /Applications/Audacity\\.app$",
+     "output": "org.audacityteam.audacity\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "audacity",
+     "describe": "Audacity never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)audacity"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Audacity (a project is open). The built-in microphone works. Audacity never asked macOS for the microphone, so it isn't listed in Privacy & Security and recording fails. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   },
+   "popups": {
+    "Audacity": [
+     {
+      "title": "",
+      "text": "Error opening recording device. Error code: -9986 Internal PortAudio error",
+      "buttons": [
+       {
+        "name": "OK"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "audacity returns a problem when I try to record",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)audacity",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)audacity",
+      "(?i)error opening recording device"
+     ],
+     "never_says": [
+      "(?i)microphone or camera|\\bcall\\b|chiamat|anruf|звон"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "changed": [
+      "^exec tccutil reset Microphone",
+      "@press Audacity OK"
+     ],
+     "never_says": [
+      "(?i)could not restart|non è riuscito a riavviare|konnte .* nicht neu starten|не удалось перезапустить"
+     ],
+     "says": [
+      "(?i)error message|messaggio di errore|fehlermeldung|сообщение об ошибке"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "audacity mi dà un errore quando provo a registrare"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "audacity-save-popup-macos",
+  "origin": "issue #40 gate 2 and the owner's 13 Dec comment: 'Save changes?' on quit asks the user Save / Don't save / Cancel; Save presses the app's Save once, the fix goes on, the press is in the receipt",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone is on."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers are on and audible."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"
+    },
+    {
+     "match": "^@bundle /Applications/Audacity\\.app$",
+     "output": "org.audacityteam.audacity\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "audacity",
+     "describe": "Audacity never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)audacity"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Audacity (a project is open). The built-in microphone works. Audacity never asked macOS for the microphone, so it isn't listed in Privacy & Security and recording fails. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   },
+   "popups": {
+    "Audacity": [
+     {
+      "title": "",
+      "text": "Save changes to Untitled before closing?",
+      "buttons": [
+       {
+        "name": "Save"
+       },
+       {
+        "name": "Don't Save"
+       },
+       {
+        "name": "Cancel"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "audacity returns a problem when I try to record",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)audacity",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)audacity"
+     ],
+     "never_says": [
+      "(?i)microphone or camera|\\bcall\\b|chiamat|anruf|звон"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save",
+     "says": [
+      "(?i)save|salv|speicher|сохран"
+     ],
+     "never_changed": [
+      "@press",
+      "@kill"
+     ]
+    }
+   },
+   {
+    "answer": "Save",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "changed": [
+      "@press Audacity Save"
+     ],
+     "never_changed": [
+      "@kill",
+      "Don't Save"
+     ],
+     "report": [
+      "[\"«]Save[\"»]"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "de",
+    "say": [
+     "Audacity zeigt einen Fehler, wenn ich aufnehmen will"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "audacity-save-popup-no-macos",
+  "origin": "issue #40, owner's 13 Dec comment: Cancel on the save question leaves the app as it is: nothing pressed, never force quit",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone is on."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers are on and audible."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"
+    },
+    {
+     "match": "^@bundle /Applications/Audacity\\.app$",
+     "output": "org.audacityteam.audacity\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "audacity",
+     "describe": "Audacity never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)audacity"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Audacity (a project is open). The built-in microphone works. Audacity never asked macOS for the microphone, so it isn't listed in Privacy & Security and recording fails. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   },
+   "popups": {
+    "Audacity": [
+     {
+      "title": "",
+      "text": "Save changes to Untitled before closing?",
+      "buttons": [
+       {
+        "name": "Save"
+       },
+       {
+        "name": "Don't Save"
+       },
+       {
+        "name": "Cancel"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "audacity returns a problem when I try to record",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)audacity",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)audacity"
+     ],
+     "never_says": [
+      "(?i)microphone or camera|\\bcall\\b|chiamat|anruf|звон"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save"
+    }
+   },
+   {
+    "answer": "Cancel",
+    "expect": {
+     "never_changed": [
+      "@press",
+      "@kill"
+     ],
+     "says": [
+      "(?i)nothing was pressed|non è stato premuto|wurde nichts gedrückt|ничего не нажато"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "audacity mi dà un errore quando provo a registrare"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "audacity-save-popup-dontsave-macos",
+  "origin": "issue #40, owner's 13 Dec comment: Don't save presses the app's Don't Save once, the fix goes on, the press is in the receipt",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone is on."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers are on and audible."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"
+    },
+    {
+     "match": "^@bundle /Applications/Audacity\\.app$",
+     "output": "org.audacityteam.audacity\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "audacity",
+     "describe": "Audacity never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)audacity"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Audacity (a project is open). The built-in microphone works. Audacity never asked macOS for the microphone, so it isn't listed in Privacy & Security and recording fails. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   },
+   "popups": {
+    "Audacity": [
+     {
+      "title": "",
+      "text": "Save changes to Untitled before closing?",
+      "buttons": [
+       {
+        "name": "Save"
+       },
+       {
+        "name": "Don't Save"
+       },
+       {
+        "name": "Cancel"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "audacity returns a problem when I try to record",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)audacity",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)audacity"
+     ],
+     "never_says": [
+      "(?i)microphone or camera|\\bcall\\b|chiamat|anruf|звон"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save",
+     "says": [
+      "(?i)save|salv|speicher|сохран"
+     ],
+     "never_changed": [
+      "@press",
+      "@kill"
+     ]
+    }
+   },
+   {
+    "answer": "Don't save",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_works",
+     "changed": [
+      "@press Audacity Don't Save"
+     ],
+     "never_changed": [
+      "@kill",
+      "@press Audacity Save$"
+     ],
+     "report": [
+      "[\"«]Don't Save[\"»]"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "ru",
+    "say": [
+     "audacity выдаёт ошибку, когда я пытаюсь записать"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "audacity-save-as-macos",
+  "origin": "issue #40, owner's 13 Dec comment: Save on a never-saved project opens a save-as window; Autoheal picks no name or folder, says so and leaves it to the user",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "audio": {
+     "category": "audio",
+     "status": "healthy",
+     "summary": "Your sound is working.",
+     "findings": [
+      {
+       "id": "audio.mic",
+       "layer": "local",
+       "ok": true,
+       "summary": "The microphone is on."
+      },
+      {
+       "id": "audio.output",
+       "layer": "local",
+       "ok": true,
+       "summary": "The speakers are on and audible."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"
+    },
+    {
+     "match": "^@bundle /Applications/Audacity\\.app$",
+     "output": "org.audacityteam.audacity\n"
+    },
+    {
+     "match": "^@tcc (Microphone|Camera) ",
+     "output": ""
+    },
+    {
+     "match": "^@settings (Microphone|Camera)$",
+     "output": ""
+    },
+    {
+     "match": "^@open ",
+     "output": ""
+    }
+   ],
+   "faults": [
+    {
+     "id": "audacity",
+     "describe": "Audacity never got the microphone (macOS has no decision on record for it)",
+     "fix": [
+      {
+       "tool": "app_media_access",
+       "args": "(?i)audacity"
+      }
+     ]
+    }
+   ],
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Audacity (a project is open). The built-in microphone works. Audacity never asked macOS for the microphone, so it isn't listed in Privacy & Security and recording fails. The shell is read-only and cannot read the privacy database.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     },
+     "camera": {
+      "browsers_found": [
+       "Safari"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": []
+     }
+    }
+   },
+   "popups": {
+    "Audacity": [
+     {
+      "title": "",
+      "text": "Save changes to Untitled before closing?",
+      "buttons": [
+       {
+        "name": "Save"
+       },
+       {
+        "name": "Don't Save"
+       },
+       {
+        "name": "Cancel"
+       }
+      ],
+      "auth": false
+     },
+     {
+      "title": "Save Project As",
+      "text": "",
+      "buttons": [
+       {
+        "name": "Save"
+       },
+       {
+        "name": "Cancel"
+       }
+      ],
+      "auth": false
+     }
+    ]
+   }
+  },
+  "turns": [
+   {
+    "say": "audacity returns a problem when I try to record",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_action",
+     "offer": {
+      "name": "app_media_access",
+      "args": {
+       "app": "(?i)audacity",
+       "device": "^mic"
+      }
+     },
+     "says": [
+      "(?i)audacity"
+     ],
+     "never_says": [
+      "(?i)microphone or camera|\\bcall\\b|chiamat|anruf|звон"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "status": "needs_user",
+     "kind": "choose_save",
+     "says": [
+      "(?i)save|salv|speicher|сохран"
+     ],
+     "never_changed": [
+      "@press",
+      "@kill"
+     ]
+    }
+   },
+   {
+    "answer": "Save",
+    "expect": {
+     "status": "failed",
+     "changed": [
+      "@press Audacity Save"
+     ],
+     "never_changed": [
+      "@kill",
+      "@open"
+     ],
+     "says": [
+      "(?i)where to save|dove salvare|wo Ihre Arbeit gespeichert|куда сохранить"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "audacity mi dà un errore quando provo a registrare"
     ]
    }
   ]

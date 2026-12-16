@@ -23,7 +23,7 @@ const MAX_RESULTS: usize = 200;
 
 /// What the registry and CIM say about the user and the machine, in one PowerShell run (no localized text: paths,
 /// GUIDs, numbers).
-fn facts(sid: &str) -> Result<Value, String> {
+pub(crate) fn facts(sid: &str) -> Result<Value, String> {
     if !super::slow::valid_sid(sid) {
         return Err("Autoheal could not tell which user is asking.".into());
     }
@@ -50,7 +50,7 @@ fn s(v: &Value) -> &str {
 }
 
 /// A path as Windows prints it: `\\?\C:\x` → `C:\x` (canonicalize adds the prefix).
-fn plain(p: &Path) -> PathBuf {
+pub(crate) fn plain(p: &Path) -> PathBuf {
     let t = p.to_string_lossy();
     PathBuf::from(t.strip_prefix(r"\\?\").filter(|r| r.as_bytes().get(1) == Some(&b':')).unwrap_or(&t).to_string())
 }
@@ -383,7 +383,7 @@ fn dropbox_folders(appdata: &Path) -> Vec<PathBuf> {
 }
 
 /// A token of `sid`'s Windows session (WTSQueryUserToken: LocalSystem only). None: that user isn't signed in.
-fn session_token(sid: &str) -> Option<OwnedHandle> {
+pub(crate) fn session_token(sid: &str) -> Option<OwnedHandle> {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::RemoteDesktop::{WTS_SESSION_INFOW, WTSEnumerateSessionsW, WTSFreeMemory, WTSQueryUserToken};
     let (mut p, mut n): (*mut WTS_SESSION_INFOW, u32) = (std::ptr::null_mut(), 0);
@@ -414,7 +414,7 @@ fn token_sid(t: &OwnedHandle) -> Option<String> {
 }
 
 /// Runs `f` as the user of `t`. A thread left impersonating would go on with their identity: never continue then.
-fn as_user<T>(t: &OwnedHandle, f: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn as_user<T>(t: &OwnedHandle, f: impl FnOnce() -> T) -> Result<T, String> {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Security::{ImpersonateLoggedOnUser, RevertToSelf};
     unsafe { ImpersonateLoggedOnUser(HANDLE(t.as_raw_handle())) }.map_err(|e| e.to_string())?;
@@ -436,10 +436,10 @@ fn desktop(t: &OwnedHandle) -> Option<PathBuf> {
     out
 }
 
-const SIGN_IN: &str = "Autoheal can only do this while you are signed in to Windows.";
+pub(crate) const SIGN_IN: &str = "Autoheal can only do this while you are signed in to Windows.";
 
 /// The signed-in user a folder copy is made as.
-struct User(OwnedHandle);
+pub(crate) struct User(pub(crate) OwnedHandle);
 
 impl r::AsUser for User {
     fn run<T>(&self, f: impl FnOnce() -> T) -> std::io::Result<T> {

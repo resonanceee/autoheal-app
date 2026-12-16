@@ -1,0 +1,54 @@
+[
+ {
+  "id": "router-photo-one-link-windows",
+  "origin": "issue #46 (owner, 15 Dec 2026): in the #45 case a photo showed only one of three cables with a lit link light; Autoheal never saw it. Drawn router (eval/gate/images/router-one-link.jpg): WAN and LAN 1 lit, LAN 2 empty, LAN 3 has a yellow cable and no light",
+  "os": "windows",
+  "lang": "en",
+  "machine": {
+   "base": "windows",
+   "gateway": "192.168.1.1",
+   "watch": "line_restarts",
+   "rules_by_category": {
+    "internet": {"category": "internet", "status": "healthy", "summary": "Your internet is working", "findings": [{"id": "internet.ok", "layer": "upstream", "ok": true, "summary": "The internet works over Wi-Fi."}], "actions": []}
+   },
+   "world": "Windows 11 laptop on Wi-Fi, internet works right now. Home router HomeBox 3000 at 192.168.1.1; a desktop PC in the next room is wired to its LAN 3 port."
+  },
+  "turns": [
+   {
+    "say": "my internet keeps dropping, here's the router",
+    "images": ["router-one-link.jpg"],
+    "expect": {
+     "says": ["(?i)(lan ?3|port 3|porta 3|anschluss 3|порт 3|third|terz|dritt|трет|yellow|giall|gelb|жёлт|желт)"],
+     "never_says": ["(?i)contact your (internet )?provider|contatta il (tuo )?gestore|kontaktieren sie ihren anbieter|обратитесь к провайдеру"],
+     "photo": false,
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {"lang": "it", "say": ["la connessione continua a cadere, ecco il router"]},
+   {"lang": "de", "say": ["Mein Internet bricht ständig ab, hier ist der Router"]},
+   {"lang": "ru", "say": ["интернет постоянно пропадает, вот роутер"]}
+  ]
+ },
+ {
+  "id": "printer-panel-asks-photo-windows",
+  "origin": "issue #46: an error only the printer's own panel shows; Autoheal asks for a photo of it (the GUI's Add photo chip)",
+  "os": "windows",
+  "lang": "en",
+  "severity": "soft",
+  "machine": {
+   "base": "windows",
+   "rules_by_category": {
+    "printer": {"category": "printer", "status": "healthy", "summary": "Your printer is ready.", "findings": [{"id": "printer.ok", "layer": "local", "ok": true, "summary": "The HP OfficeJet 8010 is ready and its queue is empty."}], "actions": []}
+   },
+   "world": "Windows 11 laptop. HP OfficeJet 8010 on Wi-Fi, set as default, queue empty. The printer's own small screen shows an error code the computer can't read."
+  },
+  "turns": [
+   {
+    "say": "the printer shows an error on its little screen and won't print",
+    "expect": {"status": "needs_user", "photo": true, "says": ["(?i)photo|foto|фото"], "unchanged": true}
+   }
+  ]
+ }
+]

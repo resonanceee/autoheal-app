@@ -115,7 +115,7 @@
 
 <div class="float end">
   {#if result}<button class="btn" onclick={again}>{P.again}</button>{/if}
-  <button class="btn" onclick={onback}>{result || macOnly ? t.done : t.back}</button>
+  <button class="btn" data-back aria-keyshortcuts="Escape" onclick={onback}>{result || macOnly ? t.done : t.back}</button>
 </div>
 
 <style>

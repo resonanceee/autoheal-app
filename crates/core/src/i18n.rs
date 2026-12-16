@@ -136,6 +136,9 @@ struct Catalog {
     language: String,
     /// `[words]`: names that appear inside sentences as values (keyboard helpers, devices), and `{a} and {b}`.
     words: HashMap<String, String>,
+    /// `[options]`: a choice's buttons ("Save", "Don't save"), only ever whole: never a value inside a sentence, where
+    /// "Save" is the app's own button name.
+    options: HashMap<String, String>,
 }
 
 fn text_of(v: &toml::Value) -> Option<Text> {
@@ -166,6 +169,7 @@ impl Catalog {
             plural: locale.parse::<unic_langid::LanguageIdentifier>().ok().and_then(|l| PluralRules::create(l, PluralRuleType::CARDINAL).ok()),
             language: String::new(),
             words: HashMap::new(),
+            options: HashMap::new(),
         };
         let messages = file(&format!("{locale}/messages.toml")).unwrap_or_default();
         c.language = messages.get("language").and_then(|v| v.as_str()).unwrap_or(locale).to_string();
@@ -174,9 +178,11 @@ impl Catalog {
                 c.add(en, t);
             }
         }
-        for (en, v) in messages.get("words").and_then(|v| v.as_table()).into_iter().flatten() {
-            if let Some(t) = v.as_str() {
-                c.words.insert(en.clone(), t.to_string());
+        for (key, into) in [("words", &mut c.words), ("options", &mut c.options)] {
+            for (en, v) in messages.get(key).and_then(|v| v.as_table()).into_iter().flatten() {
+                if let Some(t) = v.as_str() {
+                    into.insert(en.clone(), t.to_string());
+                }
             }
         }
         for (en, to) in rule_pairs(locale) {
@@ -212,12 +218,7 @@ impl Catalog {
         out
     }
 
-    /// The translation of `s` as one whole text, if known.
-    fn whole(&self, s: &str) -> Option<String> {
-        self.whole_split(s).map(|w| w.0)
-    }
-
-    /// `whole`, and whether a placeholder took more than one sentence ("Autoheal never closes {app}." over
+    /// The translation of `s` as one whole text, if known, and whether a placeholder took more than one sentence ("Autoheal never closes {app}." over
     /// "Autoheal never closes Finder. Pages is not open.").
     fn whole_split(&self, s: &str) -> Option<(String, bool)> {
         if let Some(t) = self.exact.get(s) {
@@ -252,6 +253,11 @@ impl Catalog {
         }
     }
 
+    /// A choice's button (`[options]`); anything else stays as it is.
+    fn label(&self, s: &str) -> String {
+        self.options.get(s).cloned().unwrap_or_else(|| s.to_string())
+    }
+
     /// Whole, or else the longest known runs of sentences; unknown sentences stay as they are.
     fn text(&self, s: &str) -> String {
         let t = s.trim();
@@ -274,7 +280,12 @@ impl Catalog {
             if i > 0 {
                 out.push_str(&s[spans[i - 1].1..spans[i].0]);
             }
-            let hit = (i + 1..=spans.len()).rev().filter(|j| j - i < spans.len()).find_map(|j| Some((j, self.whole(&s[spans[i].0..spans[j - 1].1])?)));
+            // A run is known only without a placeholder spanning sentences: a loose template ("{app}: {size}.") would
+            // swallow neighbours it can't translate.
+            let hit = (i + 1..=spans.len()).rev().filter(|j| j - i < spans.len()).find_map(|j| match self.whole_split(&s[spans[i].0..spans[j - 1].1])? {
+                (t, false) => Some((j, t)),
+                _ => None,
+            });
             match hit {
                 Some((j, t)) => {
                     out.push_str(&t);
@@ -400,6 +411,11 @@ pub fn tr(s: &str, locale: &str) -> String {
     }
 }
 
+/// A choice's button label (`[options]`) in `locale`, as `localize` renders `options`; others come back unchanged.
+pub fn label(s: &str, locale: &str) -> String {
+    CATALOGS.get(locale).map_or_else(|| s.to_string(), |c| c.label(s))
+}
+
 /// Renders a service message in `locale`, in place: every user-facing text of a result, a list of results, a status,
 /// a flag, an event or a progress line (`summary`, `title`, `prompt`, `step`, `error`, `steps_for_user`, `tips`). Evidence
 /// is machine data and stays as it is.
@@ -420,6 +436,15 @@ fn walk(v: &mut Value, c: &Catalog) {
                         for s in a.iter_mut() {
                             if let Value::String(t) = s {
                                 *t = c.text(t);
+                            }
+                        }
+                    }
+                    // A choice's buttons ("Save", "Don't save", "Cancel"): only `[options]`, so a printer's or a file's
+                    // name stays as it is.
+                    ("options", Value::Array(a)) => {
+                        for s in a.iter_mut() {
+                            if let Value::String(t) = s {
+                                *t = c.label(t);
                             }
                         }
                     }

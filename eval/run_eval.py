@@ -225,9 +225,9 @@ def grade(sc, r):
 
 
 CUES = {
-    "en": r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|anymore|again|people|stopped|you|your|this|that|please",
+    "en": r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i['’]m|after|since|but|everything|nothing|anymore|again|people|stopped|you|your|this|that|please",
     "it": r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|devo|vorrei|ho|anche|pi[uù]|nessun[oa]?|niente|questa|questo|potrei|posso|cosa|ma|da|sento|vedo|stampante|ti|tuo|tua|le|il",
-    "de": r"nicht|ich|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|drucker|sie|ihr|ihre|bitte",
+    "de": r"nicht|ich|im|der|das|und|ist|mein|meine|meinen|mit|kein|keine|wie|geht|es|ein|eine|einen|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|drucker|sie|ihr|ihre|bitte",
 }
 
 

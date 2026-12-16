@@ -8,6 +8,7 @@ healthy_tips = [
 
 [[rule]]
 id = "keyboard.accessibility_recent"
+maybe_deliberate = true
 title = "A keyboard or screen helper switched on by accident"
 fixes = ["reset_accessibility_toggle"]
 status = "needs_user"
@@ -22,6 +23,7 @@ steps = [
 
 [[rule]]
 id = "keyboard.wrong_layout"
+maybe_deliberate = true
 title = "Your keyboard is typing in another language"
 fixes = ["switch_keyboard_layout"]
 status = "needs_user"
@@ -32,6 +34,7 @@ steps = ["Press the Windows key and the Space bar together, and pick your usual 
 
 [[rule]]
 id = "keyboard.accessibility_on"
+maybe_deliberate = true
 title = "A keyboard or screen helper is on"
 fixes = ["reset_accessibility_toggle"]
 status = "needs_user"

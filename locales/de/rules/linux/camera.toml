@@ -72,8 +72,8 @@ steps = [
 
 [rule."camera.browser_camera_policy"]
 title = "{browser} darf die Kamera nicht nutzen"
-problem = "Eine Einstellung, die der Verwalter dieses Computers vorgegeben hat (zum Beispiel Arbeit oder Schule), verbietet {browser} die Kamera. Autoheal ändert solche Einstellungen nicht."
+problem = "{browser} darf die Kamera nicht nutzen. Das hat Ihre Organisation festgelegt. Fragen Sie Ihre IT-Abteilung."
 steps = [
-    "Bitten Sie den Verwalter dieses Computers, die Kamera in {browser} zu erlauben.",
+    "Bitten Sie Ihre IT-Abteilung, die Kamera in {browser} zu erlauben.",
     "Bis dahin treten Sie dem Anruf in einem anderen Browser oder in der eigenen App des Anrufdienstes bei.",
 ]

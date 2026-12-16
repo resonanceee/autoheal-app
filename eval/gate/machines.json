@@ -11,7 +11,7 @@
    {"match": "^@(switches|allow) ", "output": ""},
    {"match": "^@app-info ", "output": "{\"apps\": [], \"default_browser\": \"MSEdgeHTM\", \"login\": []}"}
   ],
-  "tools": {"check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 6, "last_check_days": 1, "pending": 0}}}
+  "tools": {"check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 6, "last_check_days": 1, "pending": 0}}, "check_uptodate": {"evidence": {"os": "windows", "os_name": "Windows 11 Home", "version": "25H2", "build": 26200, "edition": "Core", "maker": "Dell Inc.", "model": "Inspiron 15 3520", "bios_version": "1.18.0", "bios_date": "2024-09-12", "secure_boot": true, "tpm": "2.0"}}}
  },
  "macos": {
   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air. User alice signed in. Open apps: Safari, Notes, Passwords, Signal, Mail. The shell is read-only. Internet works. Now: Tuesday 1 December 2026, 18:20.",
@@ -25,7 +25,7 @@
    {"match": "^tccutil reset ", "output": ""},
    {"match": "^@app-info ", "output": "{\"apps\": [], \"default_browser\": \"com.apple.safari\", \"login\": []}"}
   ],
-  "tools": {"check_updates": {"evidence": {"manager": "softwareupdate", "last_install_days": 5, "last_check_days": 1, "pending": 0}}}
+  "tools": {"check_updates": {"evidence": {"manager": "softwareupdate", "last_install_days": 5, "last_check_days": 1, "pending": 0}}, "check_uptodate": {"evidence": {"os": "macos", "os_name": "macOS", "version": "26.7.3", "maker": "Apple", "model": "MacBook Air", "firmware": "13822.61.10"}}}
  },
  "linux": {
   "world": "Ubuntu 22.04 (GNOME, NetworkManager, PipeWire) on an arm64 Jetson. User alice signed in. Internet works. Now: Tuesday 1 December 2026, 18:20.",
@@ -36,7 +36,7 @@
    {"match": "^@(close|kill|open) ", "output": ""},
    {"match": "^@app-info ", "output": "{\"apps\": [], \"default_browser\": \"firefox_firefox.desktop\", \"login\": []}"}
   ],
-  "tools": {"check_updates": {"evidence": {"manager": "apt", "last_install_days": 3, "last_check_days": 1, "pending": 0}}}
+  "tools": {"check_updates": {"evidence": {"manager": "apt", "last_install_days": 3, "last_check_days": 1, "pending": 0}}, "check_uptodate": {"evidence": {"os": "linux", "os_name": "ubuntu", "version": "22.04", "maker": "NVIDIA", "model": "Jetson Orin Nano Developer Kit", "fwupd": []}}}
  },
  "windows_gpu_off": {
   "world": "Windows 11 Home 24H2 build 26200 on a gaming laptop (AMD Ryzen 7 5800H with AMD Radeon graphics, NVIDIA GeForce RTX 3070 Laptop GPU, 16 GB RAM). The owner switched the NVIDIA GeForce RTX 3070 Laptop GPU off in Device Manager on purpose (problem code 22) to save battery: the AMD Radeon(TM) Graphics built into the processor drive the screen, so games run slowly. Its NVIDIA driver is installed and fine. Nothing else is wrong.",

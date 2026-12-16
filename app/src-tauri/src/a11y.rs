@@ -278,7 +278,7 @@ pub fn relaunch(app: AppHandle) {
 
 /// The .app bundle an executable runs from (`X.app/Contents/MacOS/exe` gives `X.app`).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn app_bundle(exe: &Path) -> Option<PathBuf> {
+pub(crate) fn app_bundle(exe: &Path) -> Option<PathBuf> {
     let b = exe.parent()?.parent()?.parent()?;
     (b.extension()? == "app").then(|| b.to_path_buf())
 }

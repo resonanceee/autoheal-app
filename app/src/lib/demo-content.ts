@@ -556,10 +556,12 @@ export const demoRecover = {
 //   check (it samples for seconds), so this one is a clicked run only.
 // - pointer: `pointer.touchpad_disabled` (Device Manager, fix enable_touchpad), not `pointer.touchpad_off` (needs_user).
 // - bluetooth: `bluetooth.service_stopped` (fix start_bluetooth_service); `bluetooth.off` was skipped as maybe_deliberate.
-// - extra (camera): `camera.disabled` (fix enable_camera); the camera device probe is in camera::quick_parts and the rule
-//   is not in categories::NOT_FLAGGED, so the background check really flags it. Its flag summary is the rule's `problem`
-//   as is (engine::flags: Flag::new(category, id, title, problem)), without the " Autoheal can fix this for you." that
-//   the internet flag above carries (that one is the watcher's diagnosis summary).
+// - extra (camera): `camera.driver_problem` (fixes restart_camera then rollback_driver; shown: restart_camera works). The
+//   camera device probe is in camera::quick_parts, the rule is not maybe_deliberate and not in categories::NOT_FLAGGED,
+//   so the background check really flags it. Not `camera.disabled`: a camera switched off in Device Manager may be the
+//   user's choice, so it is maybe_deliberate and never flagged in the background (issue #53). The flag summary is the
+//   rule's `problem` as is (engine::flags: Flag::new(category, id, title, problem)), without the " Autoheal can fix this
+//   for you." that the internet flag above carries (that one is the watcher's diagnosis summary).
 // - steps: a subsequence, in emission order, of the real progress lines (probe descriptions up to the failing one, the fix
 //   description, then the re-check's later probe descriptions; the re-check also repeats the earlier probes).
 const windowsMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
@@ -599,17 +601,17 @@ const windowsMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Started the Bluetooth service." }],
     },
     {
-      category: "camera", root_cause: "camera.disabled",
-      flag: { root_cause: "camera.disabled", title: "Your camera is turned off", summary: "The camera was switched off in Windows, so apps couldn't use it.", maybe_deliberate: false },
-      steps: ["Checking the camera is found and switched on", "Switch the camera back on in Device Manager", "Checking Windows lets apps use the camera", "Checking web browsers let video-call websites use the camera", "Checking whether another app is using the camera"],
-      summary: "I switched the camera back on.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Your camera's driver isn't working", summary: "The camera's driver isn't working, so apps can't use the camera.", maybe_deliberate: false },
+      steps: ["Checking the camera is found and switched on", "Restart the camera device", "Checking Windows lets apps use the camera", "Checking web browsers let video-call websites use the camera", "Checking whether another app is using the camera"],
+      summary: "I got the camera's driver working again.",
       findings: [
-        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "The camera was switched off · switched back on" },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "The camera's driver wasn't working · fixed" },
         { id: "camera.allowed", layer: "local", ok: true, summary: "Apps are allowed to use the camera." },
         { id: "camera.browser_camera", layer: "local", ok: true, summary: "No web browser blocks the camera for video-call websites." },
         { id: "camera.free", layer: "local", ok: true, summary: "No app is using the camera right now." },
       ],
-      actions: [{ fix: "enable_camera", summary: "Switched the camera back on." }],
+      actions: [{ fix: "restart_camera", summary: "Restarted the camera." }],
     },
   ],
   it: [
@@ -648,17 +650,17 @@ const windowsMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Ho avviato il servizio Bluetooth." }],
     },
     {
-      category: "camera", root_cause: "camera.disabled",
-      flag: { root_cause: "camera.disabled", title: "La fotocamera è disattivata", summary: "La fotocamera era disattivata in Windows, quindi le app non potevano usarla.", maybe_deliberate: false },
-      steps: ["Controllo che la fotocamera sia presente e attiva", "Riattivare la fotocamera in Gestione dispositivi", "Controllo che Windows consenta alle app di usare la fotocamera", "Controllo che i browser consentano ai siti di videochiamata di usare la fotocamera", "Controllo se un'altra app sta usando la fotocamera"],
-      summary: "Ho riattivato la fotocamera.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Il driver della fotocamera non funziona", summary: "Il driver della fotocamera non funziona, quindi le app non possono usare la fotocamera.", maybe_deliberate: false },
+      steps: ["Controllo che la fotocamera sia presente e attiva", "Riavviare la fotocamera", "Controllo che Windows consenta alle app di usare la fotocamera", "Controllo che i browser consentano ai siti di videochiamata di usare la fotocamera", "Controllo se un'altra app sta usando la fotocamera"],
+      summary: "Ho rimesso in funzione il driver della fotocamera.",
       findings: [
-        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "La fotocamera era disattivata · riattivata" },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Il driver della fotocamera non funzionava · riparato" },
         { id: "camera.allowed", layer: "local", ok: true, summary: "Le app possono usare la fotocamera." },
         { id: "camera.browser_camera", layer: "local", ok: true, summary: "Nessun browser blocca la fotocamera per i siti di videochiamata." },
         { id: "camera.free", layer: "local", ok: true, summary: "Nessuna app sta usando la fotocamera in questo momento." },
       ],
-      actions: [{ fix: "enable_camera", summary: "Ho riattivato la fotocamera." }],
+      actions: [{ fix: "restart_camera", summary: "Ho riavviato la fotocamera." }],
     },
   ],
   de: [
@@ -697,17 +699,17 @@ const windowsMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Ich habe den Bluetooth-Dienst gestartet." }],
     },
     {
-      category: "camera", root_cause: "camera.disabled",
-      flag: { root_cause: "camera.disabled", title: "Ihre Kamera ist ausgeschaltet", summary: "Die Kamera wurde in Windows ausgeschaltet, daher konnten Apps sie nicht nutzen.", maybe_deliberate: false },
-      steps: ["Es wird geprüft, ob die Kamera vorhanden und eingeschaltet ist", "Kamera wird im Geräte-Manager wieder aktiviert", "Es wird geprüft, ob Windows Apps die Kamera erlaubt", "Es wird geprüft, ob Browser Videoanruf-Websites die Kamera erlauben", "Es wird geprüft, ob eine andere App die Kamera verwendet"],
-      summary: "Ich habe die Kamera wieder eingeschaltet.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Der Kameratreiber funktioniert nicht", summary: "Der Kameratreiber funktioniert nicht, daher können Apps die Kamera nicht nutzen.", maybe_deliberate: false },
+      steps: ["Es wird geprüft, ob die Kamera vorhanden und eingeschaltet ist", "Kamera wird neu gestartet", "Es wird geprüft, ob Windows Apps die Kamera erlaubt", "Es wird geprüft, ob Browser Videoanruf-Websites die Kamera erlauben", "Es wird geprüft, ob eine andere App die Kamera verwendet"],
+      summary: "Ich habe den Kameratreiber wieder zum Laufen gebracht.",
       findings: [
-        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Die Kamera war ausgeschaltet · wieder eingeschaltet" },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Der Kameratreiber funktionierte nicht · repariert" },
         { id: "camera.allowed", layer: "local", ok: true, summary: "Apps dürfen die Kamera verwenden." },
         { id: "camera.browser_camera", layer: "local", ok: true, summary: "Kein Browser blockiert die Kamera für Videoanruf-Websites." },
         { id: "camera.free", layer: "local", ok: true, summary: "Gerade verwendet keine App die Kamera." },
       ],
-      actions: [{ fix: "enable_camera", summary: "Ich habe die Kamera wieder eingeschaltet." }],
+      actions: [{ fix: "restart_camera", summary: "Ich habe die Kamera neu gestartet." }],
     },
   ],
   ru: [
@@ -746,17 +748,17 @@ const windowsMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Служба Bluetooth запущена." }],
     },
     {
-      category: "camera", root_cause: "camera.disabled",
-      flag: { root_cause: "camera.disabled", title: "Камера выключена", summary: "Камера была отключена в Windows, поэтому программы не могли её использовать.", maybe_deliberate: false },
-      steps: ["Проверка, найдена и включена ли камера", "Повторное включение камеры в диспетчере устройств", "Проверка, разрешает ли Windows приложениям использовать камеру", "Проверка, разрешают ли браузеры сайтам видеозвонков использовать камеру", "Проверка, не использует ли камеру другое приложение"],
-      summary: "Камера снова включена.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Драйвер камеры не работает", summary: "Драйвер камеры не работает, поэтому программы не могут использовать камеру.", maybe_deliberate: false },
+      steps: ["Проверка, найдена и включена ли камера", "Перезапуск камеры", "Проверка, разрешает ли Windows приложениям использовать камеру", "Проверка, разрешают ли браузеры сайтам видеозвонков использовать камеру", "Проверка, не использует ли камеру другое приложение"],
+      summary: "Драйвер камеры снова работает.",
       findings: [
-        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Камера была отключена · снова включена" },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Драйвер камеры не работал · исправлено" },
         { id: "camera.allowed", layer: "local", ok: true, summary: "Приложениям разрешено использовать камеру." },
         { id: "camera.browser_camera", layer: "local", ok: true, summary: "Ни один браузер не блокирует камеру для сайтов видеозвонков." },
         { id: "camera.free", layer: "local", ok: true, summary: "Сейчас ни одно приложение не использует камеру." },
       ],
-      actions: [{ fix: "enable_camera", summary: "Камера снова включена." }],
+      actions: [{ fix: "restart_camera", summary: "Камера перезапущена." }],
     },
   ],
 };
@@ -994,13 +996,16 @@ const macosMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
 // - pointer: `pointer.touchpad_off` (fix turn_on_touchpad). The rule's `status = "needs_user"` only applies when the fix
 //   can't run; it asks nothing.
 // - bluetooth: `bluetooth.service_stopped` (fix start_bluetooth_service), not maybe_deliberate (bluetooth.off is).
-// - display (extra, background-noticed): `display.rotated` (fix fix_rotation, X11 only; on Wayland the run ends with steps).
-//   display::quick runs the screens probe and display.rotated is not in categories::NOT_FLAGGED, so the quick check flags
-//   it; engine::flags sets the flag's summary to the rule's `problem` (no " Autoheal can fix this for you." suffix).
+// - camera (extra, background-noticed): `camera.driver_problem` (a USB camera no driver took; fix load_camera_driver,
+//   modprobe uvcvideo). camera::quick runs the device probe, and the rule is not maybe_deliberate and not in
+//   categories::NOT_FLAGGED, so the quick check flags it; engine::flags sets the flag's summary to the rule's `problem`
+//   (no " Autoheal can fix this for you." suffix). Not `display.rotated`: a rotated monitor (e.g. a portrait one) may be
+//   the user's choice, so it is maybe_deliberate and never flagged in the background (issue #53). The fix summary is
+//   "Loaded the {what} driver." with {what} = "camera", which it/de/ru fill from their [words] table.
 // - steps: probe descriptions up to the failing one, the fix description, then the re-check's later probes (the re-check
 //   walks every probe again; earlier ones are left out, as in demo-content.ts).
 // - findings ids/layers: after-state ok ids from the probes (slow.cpu, pointer.touchpad_setting, bluetooth.service,
-//   display.screens carry the rule's `resolved` text); all Layer::Local.
+//   camera.device carry the rule's `resolved` text); all Layer::Local.
 const linuxMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
   en: [
     {
@@ -1039,17 +1044,18 @@ const linuxMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Started the Bluetooth service." }],
     },
     {
-      category: "display", root_cause: "display.rotated",
-      flag: { root_cause: "display.rotated", title: "Your screen is turned sideways", summary: "The screen picture was turned sideways or upside down.", maybe_deliberate: false },
-      steps: ["Checking the screen's orientation and connected displays", "Turn the screen back to its normal orientation (X11)", "Checking the screen brightness", "Checking when the screen goes dark", "Checking the size of text and pictures on the screen"],
-      summary: "I turned the screen picture back the right way up.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Your camera's driver isn't loaded", summary: "The camera is plugged in, but its driver isn't loaded, so apps can't use it.", maybe_deliberate: false },
+      steps: ["Checking the desktop lets apps use the camera", "Checking the computer can find the camera", "Load the USB camera driver (uvcvideo) for a camera that has none", "Checking your account may use the camera", "Checking no other program holds the camera", "Checking web browsers let video-call websites use the camera"],
+      summary: "I loaded the camera's driver.",
       findings: [
-        { id: "display.screens", layer: "local", ok: true, before_ok: false, summary: "The screen was sideways or upside down · turned the right way up" },
-        { id: "display.brightness", layer: "local", ok: true, summary: "The screen brightness is fine." },
-        { id: "display.blanking", layer: "local", ok: true, summary: "The screen stays on long enough while it isn't used." },
-        { id: "display.scaling", layer: "local", ok: true, summary: "Text and pictures on the screen have a normal size." },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "The camera's driver wasn't loaded · loaded" },
+        { id: "camera.allowed", layer: "local", ok: true, summary: "Apps are allowed to use the camera." },
+        { id: "camera.access", layer: "local", ok: true, summary: "Your account may use the camera." },
+        { id: "camera.free", layer: "local", ok: true, summary: "No other program is using the camera." },
+        { id: "camera.browser_camera", layer: "local", ok: true, summary: "No web browser blocks the camera for video-call websites." },
       ],
-      actions: [{ fix: "fix_rotation", summary: "Turned the screen picture back the right way up." }],
+      actions: [{ fix: "load_camera_driver", summary: "Loaded the camera driver." }],
     },
   ],
   it: [
@@ -1089,17 +1095,18 @@ const linuxMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Ho avviato il servizio Bluetooth." }],
     },
     {
-      category: "display", root_cause: "display.rotated",
-      flag: { root_cause: "display.rotated", title: "Lo schermo è girato di lato", summary: "L'immagine dello schermo era girata di lato o capovolta.", maybe_deliberate: false },
-      steps: ["Controllo l'orientamento dello schermo e gli schermi collegati", "Riportare lo schermo all'orientamento normale (X11)", "Controllo la luminosità dello schermo", "Controllo quando si spegne lo schermo", "Controllo la dimensione di testo e immagini sullo schermo"],
-      summary: "Ho rimesso dritta l'immagine dello schermo.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Il driver della fotocamera non è caricato", summary: "La fotocamera è collegata, ma il suo driver non è caricato, quindi le app non possono usarla.", maybe_deliberate: false },
+      steps: ["Controllo che il desktop consenta alle app di usare la fotocamera", "Controllo che il computer trovi la fotocamera", "Caricare il driver per fotocamere USB (uvcvideo) per una fotocamera che non ne ha uno", "Controllo che il tuo account possa usare la fotocamera", "Controllo che nessun altro programma stia occupando la fotocamera", "Controllo che i browser consentano ai siti di videochiamata di usare la fotocamera"],
+      summary: "Ho caricato il driver della fotocamera.",
       findings: [
-        { id: "display.screens", layer: "local", ok: true, before_ok: false, summary: "Lo schermo era girato o capovolto · rimesso dritto" },
-        { id: "display.brightness", layer: "local", ok: true, summary: "La luminosità dello schermo va bene." },
-        { id: "display.blanking", layer: "local", ok: true, summary: "Lo schermo resta acceso abbastanza a lungo quando non viene usato." },
-        { id: "display.scaling", layer: "local", ok: true, summary: "Testo e immagini sullo schermo hanno una dimensione normale." },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Il driver della fotocamera non era caricato · caricato" },
+        { id: "camera.allowed", layer: "local", ok: true, summary: "Le app possono usare la fotocamera." },
+        { id: "camera.access", layer: "local", ok: true, summary: "Il tuo account può usare la fotocamera." },
+        { id: "camera.free", layer: "local", ok: true, summary: "Nessun altro programma sta usando la fotocamera." },
+        { id: "camera.browser_camera", layer: "local", ok: true, summary: "Nessun browser blocca la fotocamera per i siti di videochiamata." },
       ],
-      actions: [{ fix: "fix_rotation", summary: "Ho rimesso l'immagine dello schermo nel verso giusto." }],
+      actions: [{ fix: "load_camera_driver", summary: "Ho caricato il driver fotocamera." }],
     },
   ],
   de: [
@@ -1139,17 +1146,18 @@ const linuxMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Ich habe den Bluetooth-Dienst gestartet." }],
     },
     {
-      category: "display", root_cause: "display.rotated",
-      flag: { root_cause: "display.rotated", title: "Ihr Bildschirm ist verdreht", summary: "Das Bild auf dem Bildschirm war seitlich gedreht oder stand auf dem Kopf.", maybe_deliberate: false },
-      steps: ["Bildschirmausrichtung und angeschlossene Bildschirme werden geprüft", "Bildschirm wird wieder normal ausgerichtet (X11)", "Bildschirmhelligkeit wird geprüft", "Es wird geprüft, wann der Bildschirm dunkel wird", "Größe von Text und Bildern auf dem Bildschirm wird geprüft"],
-      summary: "Ich habe das Bild wieder richtig herum gedreht.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Der Kameratreiber ist nicht geladen", summary: "Die Kamera ist angeschlossen, aber ihr Treiber ist nicht geladen, daher können Apps sie nicht nutzen.", maybe_deliberate: false },
+      steps: ["Es wird geprüft, ob der Desktop Apps die Kamera erlaubt", "Es wird geprüft, ob der Computer die Kamera findet", "USB-Kameratreiber (uvcvideo) wird für eine Kamera ohne Treiber geladen", "Es wird geprüft, ob Ihr Konto die Kamera verwenden darf", "Es wird geprüft, ob ein anderes Programm die Kamera belegt", "Es wird geprüft, ob Browser Videoanruf-Websites die Kamera erlauben"],
+      summary: "Ich habe den Kameratreiber geladen.",
       findings: [
-        { id: "display.screens", layer: "local", ok: true, before_ok: false, summary: "Der Bildschirm war gedreht oder stand auf dem Kopf · wieder richtig herum" },
-        { id: "display.brightness", layer: "local", ok: true, summary: "Die Bildschirmhelligkeit ist in Ordnung." },
-        { id: "display.blanking", layer: "local", ok: true, summary: "Der Bildschirm bleibt ohne Nutzung lange genug an." },
-        { id: "display.scaling", layer: "local", ok: true, summary: "Text und Bilder auf dem Bildschirm haben eine normale Größe." },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Der Kameratreiber war nicht geladen · geladen" },
+        { id: "camera.allowed", layer: "local", ok: true, summary: "Apps dürfen die Kamera verwenden." },
+        { id: "camera.access", layer: "local", ok: true, summary: "Ihr Konto darf die Kamera verwenden." },
+        { id: "camera.free", layer: "local", ok: true, summary: "Kein anderes Programm verwendet die Kamera." },
+        { id: "camera.browser_camera", layer: "local", ok: true, summary: "Kein Browser blockiert die Kamera für Videoanruf-Websites." },
       ],
-      actions: [{ fix: "fix_rotation", summary: "Ich habe das Bild wieder richtig herum gedreht." }],
+      actions: [{ fix: "load_camera_driver", summary: "Ich habe den Treiber für Kamera geladen." }],
     },
   ],
   ru: [
@@ -1189,17 +1197,18 @@ const linuxMore: Record<"en" | "it" | "de" | "ru", DemoFix[]> = {
       actions: [{ fix: "start_bluetooth_service", summary: "Служба Bluetooth запущена." }],
     },
     {
-      category: "display", root_cause: "display.rotated",
-      flag: { root_cause: "display.rotated", title: "Изображение на экране повёрнуто", summary: "Изображение на экране было повёрнуто набок или вверх ногами.", maybe_deliberate: false },
-      steps: ["Проверка ориентации экрана и подключённых дисплеев", "Возврат экрана в обычную ориентацию (X11)", "Проверка яркости экрана", "Проверка, когда гаснет экран", "Проверка размера текста и изображений на экране"],
-      summary: "Изображение на экране снова в правильном положении.",
+      category: "camera", root_cause: "camera.driver_problem",
+      flag: { root_cause: "camera.driver_problem", title: "Драйвер камеры не загружен", summary: "Камера подключена, но её драйвер не загружен, поэтому приложения не могут ею пользоваться.", maybe_deliberate: false },
+      steps: ["Проверка, разрешает ли среда рабочего стола приложениям использовать камеру", "Проверка, видит ли компьютер камеру", "Загрузка драйвера USB-камеры (uvcvideo) для камеры без драйвера", "Проверка, может ли ваша учётная запись использовать камеру", "Проверка, не занята ли камера другой программой", "Проверка, разрешают ли браузеры сайтам видеозвонков использовать камеру"],
+      summary: "Драйвер камеры загружен.",
       findings: [
-        { id: "display.screens", layer: "local", ok: true, before_ok: false, summary: "Изображение было повёрнуто · возвращено в правильное положение" },
-        { id: "display.brightness", layer: "local", ok: true, summary: "Яркость экрана в норме." },
-        { id: "display.blanking", layer: "local", ok: true, summary: "Без использования экран остаётся включённым достаточно долго." },
-        { id: "display.scaling", layer: "local", ok: true, summary: "Текст и изображения на экране обычного размера." },
+        { id: "camera.device", layer: "local", ok: true, before_ok: false, summary: "Драйвер камеры не был загружен · загружен" },
+        { id: "camera.allowed", layer: "local", ok: true, summary: "Приложениям разрешено использовать камеру." },
+        { id: "camera.access", layer: "local", ok: true, summary: "Ваша учётная запись может использовать камеру." },
+        { id: "camera.free", layer: "local", ok: true, summary: "Никакая другая программа не использует камеру." },
+        { id: "camera.browser_camera", layer: "local", ok: true, summary: "Ни один браузер не блокирует камеру для сайтов видеозвонков." },
       ],
-      actions: [{ fix: "fix_rotation", summary: "Изображение на экране снова в правильном положении." }],
+      actions: [{ fix: "load_camera_driver", summary: "Загружен драйвер: камера." }],
     },
   ],
 };

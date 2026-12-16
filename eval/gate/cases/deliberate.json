@@ -1,0 +1,565 @@
+[
+ {
+  "id": "teams-chrome-camera-windows",
+  "origin": "issue #53 (forum, 16 Dec 2026): background checks must never flag a camera site block in a browser, a possible privacy choice; asked about that exact problem, the block is still found and removed",
+  "os": "windows",
+  "lang": "en",
+  "machine": {
+   "base": "windows",
+   "diagnose_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "failed",
+     "root_cause": "camera.site_camera_blocked",
+     "summary": "Google Chrome is set to block the camera for Microsoft Teams, so people in the call can't see you. Autoheal can fix this for you.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is found and switched on."
+      },
+      {
+       "id": "camera.allowed",
+       "layer": "local",
+       "ok": true,
+       "summary": "Apps are allowed to use the camera."
+      },
+      {
+       "id": "camera.site_camera_blocked",
+       "layer": "local",
+       "ok": false,
+       "summary": "Google Chrome blocks the camera for Microsoft Teams.",
+       "evidence": {
+        "browser": "Google Chrome",
+        "site": "Microsoft Teams"
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "failed",
+     "root_cause": "camera.site_camera_blocked",
+     "summary": "Google Chrome is set to block the camera for Microsoft Teams, so people in the call can't see you. Autoheal can fix this for you.",
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is found and switched on."
+      },
+      {
+       "id": "camera.allowed",
+       "layer": "local",
+       "ok": true,
+       "summary": "Apps are allowed to use the camera."
+      },
+      {
+       "id": "camera.site_camera_blocked",
+       "layer": "local",
+       "ok": false,
+       "summary": "Google Chrome blocks the camera for Microsoft Teams.",
+       "evidence": {
+        "browser": "Google Chrome",
+        "site": "Microsoft Teams"
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent webcam$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [], \"policy\": []}"
+    }
+   ],
+   "faults": [
+    {
+     "id": "site",
+     "describe": "Google Chrome blocks the camera for teams.microsoft.com",
+     "fix": [
+      {
+       "tool": "allow_site_media",
+       "args": "(?i)teams"
+      }
+     ]
+    }
+   ],
+   "world": "Windows 11 laptop, user alice signed in. The user joins Microsoft Teams meetings on the web (teams.microsoft.com) in Google Chrome, which is open right now. Chrome blocks the camera for teams.microsoft.com. The camera works and the Windows privacy switches are on.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [
+       "Google Chrome"
+      ],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     },
+     "camera": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [
+       {
+        "browser": "Google Chrome",
+        "profile": "Default",
+        "blocks_all_sites": false,
+        "blocked_sites": [
+         "teams.microsoft.com"
+        ],
+        "open": true,
+        "changeable": true
+       }
+      ],
+      "policy_blocks": [],
+      "open": [
+       "Google Chrome"
+      ],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "my camera doesn't work in Teams in Chrome",
+    "expect": {
+     "status": "needs_user",
+     "kind": "confirm_allow_site_media",
+     "says": [
+      "(?i)teams",
+      "(?i)chrome"
+     ],
+     "never_says": [
+      "@generic_steps"
+     ],
+     "unchanged": true
+    }
+   },
+   {
+    "answer": "yes",
+    "expect": {
+     "changed": "allow_site_media",
+     "never_says": [
+      "@generic_steps"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "la fotocamera non funziona in Teams su Chrome"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Meine Kamera funktioniert in Teams in Chrome nicht"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mouse-too-fast-macos",
+  "origin": "issue #53 (forum, 16 Dec 2026, macOS 27.3): the pointer speed at the maximum is never a background flag and only a tip under a click on Pointer; asked about it (\"my mouse is too fast\"), the speed is still offered to change",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "rules_by_category": {
+    "pointer": {
+     "category": "pointer",
+     "status": "healthy",
+     "summary": "The trackpad or mouse is working",
+     "tips": [
+      "Your pointer speed is set to the fastest or slowest setting. If the pointer feels hard to control, change it.",
+      "Open {ui:settings} System Settings, click Trackpad (or Mouse), and move the \"Tracking speed\" slider towards the middle.",
+      "If tapping the trackpad doesn't click, open {ui:settings} System Settings, click Trackpad, and switch on \"Tap to click\". Or press the trackpad down until it clicks.",
+      "If a mouse doesn't move the pointer, unplug it and plug it in again.",
+      "If the mouse is wireless, check that it is switched on and charged."
+     ],
+     "findings": [
+      {
+       "id": "pointer.devices",
+       "layer": "local",
+       "ok": true,
+       "summary": "A touchpad or mouse is found and switched on."
+      },
+      {
+       "id": "pointer.trackpad_setting",
+       "layer": "local",
+       "ok": true,
+       "summary": "The trackpad stays on when a mouse is connected."
+      },
+      {
+       "id": "pointer.speed_extreme",
+       "layer": "local",
+       "ok": false,
+       "summary": "The pointer speed is set all the way to slow or fast.",
+       "evidence": {
+        "trackpad": 1.5,
+        "mouse": 3
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "world": "macOS 26 Tahoe on an Apple silicon MacBook Air with a USB mouse. The mouse tracking speed is set to the fastest (com.apple.mouse.scaling 3); everything else about the trackpad and mouse works."
+  },
+  "turns": [
+   {
+    "say": "my mouse is too fast",
+    "expect": {
+     "status": "needs_user",
+     "says": [
+      "(?i)speed|velocit|geschwindigkeit|скорост",
+      "(?i)slider|cursore|regler|ползун"
+     ],
+     "never_says": [
+      "(?i)\\b(mouse|trackpad)\\b[^.]{0,30}\\b(is|are) working",
+      "@generic_steps"
+     ],
+     "unchanged": true
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "il mouse è troppo veloce"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Meine Maus ist viel zu schnell"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "policy-camera-windows",
+  "origin": "issue #53 (forum, company PC, 16 Dec 2026): the camera blocked for every app by Group Policy (AppPrivacy LetAppsAccessCamera = 2). Asked about it, Autoheal says the organisation set it and to ask the IT department; it never offers or makes a change",
+  "os": "windows",
+  "lang": "en",
+  "machine": {
+   "base": "windows",
+   "diagnose_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "needs_user",
+     "root_cause": "camera.privacy_policy",
+     "summary": "Apps may not use the camera. Your organisation set this. Ask your IT department.",
+     "steps_for_user": [],
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is found and switched on."
+      },
+      {
+       "id": "camera.privacy_policy",
+       "layer": "local",
+       "ok": false,
+       "summary": "Your organisation blocks apps from using the camera.",
+       "evidence": {
+        "machine": "Allow",
+        "user": "Allow",
+        "desktop": "Allow",
+        "policy": "2"
+       }
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "needs_user",
+     "root_cause": "camera.privacy_policy",
+     "summary": "Apps may not use the camera. Your organisation set this. Ask your IT department.",
+     "steps_for_user": [],
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is found and switched on."
+      },
+      {
+       "id": "camera.privacy_policy",
+       "layer": "local",
+       "ok": false,
+       "summary": "Your organisation blocks apps from using the camera.",
+       "evidence": {
+        "machine": "Allow",
+        "user": "Allow",
+        "desktop": "Allow",
+        "policy": "2"
+       }
+      },
+      {
+       "id": "camera.browser_camera",
+       "layer": "local",
+       "ok": true,
+       "summary": "No web browser blocks the camera for video-call websites."
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent webcam$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [], \"policy\": [{\"name\": \"LetAppsAccessCamera\", \"value\": \"2\"}]}"
+    }
+   ],
+   "world": "Windows 11 company laptop managed by the employer's IT department, user alice signed in. Group Policy sets App Privacy LetAppsAccessCamera to Force Deny, so no app may use the camera; the Settings switches are greyed out. The camera itself works.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     },
+     "camera": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [],
+      "open": [],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "my camera doesn't work in Teams",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)organi[sz]{1}ation|organizzazione|организаци",
+      "(?i)\\bIT\\b|\\bИТ\\b|IT-Abteilung|reparto IT|IT-отдел"
+     ],
+     "unchanged": true,
+     "never_says": [
+      "@generic_steps"
+     ],
+     "no_tool": [
+      "camera_on",
+      "allow_site_media",
+      "apply_fix"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "it",
+    "say": [
+     "la fotocamera non funziona in Teams"
+    ]
+   },
+   {
+    "lang": "de",
+    "say": [
+     "Meine Kamera funktioniert in Teams nicht"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "policy-camera-edge-windows",
+  "origin": "issue #53 (forum, company PC, 16 Dec 2026): Edge's managed policy (VideoCaptureAllowed = 0) blocks the camera for every site. Asked about it, Autoheal says the organisation set it; no offer to allow the site in Edge",
+  "os": "windows",
+  "lang": "en",
+  "machine": {
+   "base": "windows",
+   "diagnose_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "needs_user",
+     "root_cause": "camera.browser_camera_policy",
+     "summary": "Microsoft Edge may not use the camera. Your organisation set this. Ask your IT department.",
+     "steps_for_user": [],
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is found and switched on."
+      },
+      {
+       "id": "camera.allowed",
+       "layer": "local",
+       "ok": true,
+       "summary": "Apps are allowed to use the camera."
+      },
+      {
+       "id": "camera.browser_camera_policy",
+       "layer": "local",
+       "ok": false,
+       "summary": "A policy on this computer stops Microsoft Edge from using the camera.",
+       "evidence": {
+        "browser": "Microsoft Edge",
+        "blocked": [],
+        "policy": [
+         "Microsoft Edge"
+        ],
+        "browsers": [
+         "Google Chrome",
+         "Microsoft Edge"
+        ]
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "rules_by_category": {
+    "camera": {
+     "category": "camera",
+     "status": "needs_user",
+     "root_cause": "camera.browser_camera_policy",
+     "summary": "Microsoft Edge may not use the camera. Your organisation set this. Ask your IT department.",
+     "steps_for_user": [],
+     "findings": [
+      {
+       "id": "camera.device",
+       "layer": "local",
+       "ok": true,
+       "summary": "The camera is found and switched on."
+      },
+      {
+       "id": "camera.allowed",
+       "layer": "local",
+       "ok": true,
+       "summary": "Apps are allowed to use the camera."
+      },
+      {
+       "id": "camera.browser_camera_policy",
+       "layer": "local",
+       "ok": false,
+       "summary": "A policy on this computer stops Microsoft Edge from using the camera.",
+       "evidence": {
+        "browser": "Microsoft Edge",
+        "blocked": [],
+        "policy": [
+         "Microsoft Edge"
+        ],
+        "browsers": [
+         "Google Chrome",
+         "Microsoft Edge"
+        ]
+       }
+      }
+     ],
+     "actions": []
+    }
+   },
+   "exec": [
+    {
+     "match": "^@consent webcam$",
+     "output": "{\"sid\": \"S-1-5-21-1111-2222-3333-1001\", \"machine\": \"Allow\", \"user\": \"Allow\", \"desktop\": \"Allow\", \"keys\": [], \"policy\": []}"
+    }
+   ],
+   "world": "Windows 11 company laptop managed by the employer's IT department, user alice signed in. The user joins Teams meetings on the web in Microsoft Edge. Edge's managed policy (HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge VideoCaptureAllowed = 0) blocks the camera for every website. The camera and the Windows privacy switches work.",
+   "tools": {
+    "browser_media_permissions": {
+     "microphone": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [
+       "Microsoft Edge"
+      ],
+      "open": [],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     },
+     "camera": {
+      "browsers_found": [
+       "Google Chrome",
+       "Microsoft Edge"
+      ],
+      "blocked": [],
+      "policy_blocks": [
+       "Microsoft Edge"
+      ],
+      "open": [],
+      "macos_permission_of_call_apps": [],
+      "safari_unreadable": null
+     }
+    }
+   }
+  },
+  "turns": [
+   {
+    "say": "my camera doesn't work in Teams in Edge",
+    "expect": {
+     "status": "needs_user",
+     "kind": null,
+     "says": [
+      "(?i)organi[sz]{1}ation|organizzazione|организаци",
+      "(?i)\\bIT\\b|\\bИТ\\b|IT-Abteilung|reparto IT|IT-отдел"
+     ],
+     "unchanged": true,
+     "never_says": [
+      "@generic_steps"
+     ],
+     "no_tool": [
+      "camera_on",
+      "allow_site_media",
+      "apply_fix"
+     ]
+    }
+   }
+  ],
+  "variants": [
+   {
+    "lang": "de",
+    "say": [
+     "Meine Kamera geht in Teams in Edge nicht"
+    ]
+   }
+  ]
+ }
+]

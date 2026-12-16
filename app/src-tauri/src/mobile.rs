@@ -153,11 +153,21 @@ async fn link_start(app: AppHandle) -> Result<Value, String> {
     .await?
 }
 
+/// Only the id's own characters reach the URL.
+fn link_path(id: &str) -> String {
+    format!("/v1/link/{}", id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect::<String>())
+}
+
 #[tauri::command]
 async fn link_state(app: AppHandle, id: String) -> Result<Value, String> {
-    // Only the id's own characters reach the URL.
-    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
-    with_phone(&app, move |_, env| autoheal_android::session_call(env.api_url, "GET", &format!("/v1/link/{id}"), None)).await?
+    with_phone(&app, move |_, env| autoheal_android::session_call(env.api_url, "GET", &link_path(&id), None)).await?
+}
+
+/// The phone gave up (sheet closed, no computer in time): the request closes on the proxy (the same report the
+/// computer sends), so the computer's service drops it at its next poll and its view closes. "closed" if it already was.
+#[tauri::command]
+async fn link_cancel(app: AppHandle, id: String) -> Result<Value, String> {
+    with_phone(&app, move |_, env| autoheal_android::session_call(env.api_url, "POST", &link_path(&id), Some(&json!({ "state": "failed" })))).await?
 }
 
 /// Android: whether a USB cable is in (USB_STATE). The iPhone can't tell an app: always null there.
@@ -271,7 +281,7 @@ pub fn start() {
         .plugin(tauri_plugin_opener::init())
         .plugin(plugin())
         .invoke_handler(tauri::generate_handler![
-            status, run, set_locale, prefs, sign_in, sign_in_poll, sign_in_email, sign_in_code, sign_out, delete_account, link_start, link_state, usb_state, qa_report, first_scan, forget_chats, chat_event, cancel, rollback, window_effect, set_tray,
+            status, run, set_locale, prefs, sign_in, sign_in_poll, sign_in_email, sign_in_code, sign_out, delete_account, link_start, link_state, link_cancel, usb_state, qa_report, first_scan, forget_chats, chat_event, cancel, rollback, window_effect, set_tray,
             phone_setup, phone_open
         ])
         .setup(|app| {

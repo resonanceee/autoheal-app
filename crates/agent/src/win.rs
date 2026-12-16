@@ -358,9 +358,23 @@ if ([math]::Abs($off) -gt 120) {{ Set-Date -Adjust ([TimeSpan]::FromSeconds($off
 }
 
 impl Machine for WinMachine<'_> {
+    fn history(&mut self) -> Vec<autoheal_core::Report> {
+        crate::past::saved()
+    }
+
     fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
         let (code, out) = run_ps("(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -EA 0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).NextHop", 200);
         (code == 0).then(|| out.trim().parse().ok()).flatten()
+    }
+
+    /// Windows' cost of the internet connection (read only), else a phone's gateway (`net::on_hotspot`).
+    fn hotspot(&mut self) -> Option<bool> {
+        let (code, out) = run_ps(
+            "$p = [Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]::GetInternetConnectionProfile()\nif ($p) { $c = $p.GetConnectionCost(); \"$($c.NetworkCostType) $($c.Roaming)\" }",
+            200,
+        );
+        let metered = (code == 0).then(|| autoheal_core::net::windows_metered(&out)).flatten();
+        autoheal_core::net::on_hotspot(metered, self.gateway())
     }
 
     fn tools(&self) -> Vec<Value> {
@@ -432,6 +446,7 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
         };
         self.say(&step);
         match name {
+            crate::space::FIND | crate::space::TRASH => crate::space::os_call(self.os(), name, args, &mut self.journal, &mut self.actions),
             "find_deleted" | "restore_deleted" => {
                 let progress = &mut self.progress;
                 crate::recover::os_call(name, args, &mut self.journal, &mut self.actions, &mut |s, n| {
@@ -460,6 +475,7 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
             "reset_accessibility_toggle" => self.tool_fix("keyboard", keyboard::PROBES, keyboard::FIXES, "accessibility", "reset_accessibility_toggle"),
             "rollback_driver" => self.rollback_driver(args["device"].as_str().unwrap_or("")),
             "battery_report" => battery::summary(&mut self.ctx),
+            "antivirus_status" => win::slow::antivirus_status(),
             "reset_battery_driver" => self.tool_fix("battery", battery::PROBES, battery::FIXES, "battery_device", "reset_battery_driver"),
             "choose_default_printer" => self.tool_fix("printer", printer::PROBES, printer::FIXES, "default_printer", "choose_default_printer"),
             "printer_report" => json!({"findings": printer::PROBES.iter().flat_map(|p| (p.run)(&mut self.ctx)).collect::<Vec<_>>()}),
@@ -479,6 +495,7 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
             "resync_clock" => self.resync_clock(),
             "repair_app" | "system_file_repair" => self.repair(name, args),
             "check_updates" => crate::updates::report(&update_state()),
+            crate::uptodate::TOOL => crate::uptodate::report(&uptodate_facts(), crate::updates::today()),
             "watch_connection" => crate::watch_call(args, || autoheal_core::watch::start(autoheal_core::run_user())),
             "watch_result" => crate::watch_result(),
             "wifi_speed" => win::dispatch::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
@@ -506,6 +523,10 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
                 }
                 crate::media::app_media_access(crate::agent::Os::Windows, args, &mut |a: &[String]| self.media_exec(a), Duration::ZERO)
             }
+            // Read only: what an open app the user names shows in a popup (issue #40), for the diagnosis.
+            // Without the GUI no popup can be read: not even the process list.
+            "app_popups" if self.ui.is_none() => json!({"popups": []}),
+            "app_popups" => crate::repair::app_popups(args["text"].as_str().unwrap_or(""), &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut close_exec)),
             "open_app" => {
                 let r = crate::repair::open_app(args, &mut launch_exec);
                 if r["outcome"] == "applied" {
@@ -518,7 +539,7 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
                     self.say(crate::tool_step(name));
                 }
                 let r = crate::repair::close_app(args, &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut close_exec), Duration::from_secs(1));
-                if args["agreed"] == true {
+                if args["agreed"] == true && r["outcome"] != "needs_user" {
                     let status = if r["outcome"] == "applied" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
                 }
@@ -565,6 +586,12 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
             let _ = win::rollback(&id);
         }
         json!({"rolled_back": errors.is_empty(), "errors": errors})
+    }
+
+    fn undo_run(&mut self, run_id: &str, summary: &str) -> bool {
+        let ok = crate::agent::all_undone(win::rollback(run_id));
+        self.actions.push(Action { fix: crate::agent::UNDO_TOOL.into(), status: if ok { ActionStatus::Applied } else { ActionStatus::Failed }, journal_id: None, summary: summary.into() });
+        ok
     }
 }
 
@@ -672,6 +699,12 @@ fn update_state() -> crate::updates::State {
         Some(v) => crate::updates::windows_state(&v),
         None => crate::updates::State::default(),
     }
+}
+
+/// What `check_uptodate` reads (`uptodate::windows_script`, one JSON line, read-only): 60 seconds at most.
+fn uptodate_facts() -> crate::uptodate::Facts {
+    let v = win::ps_long(&crate::uptodate::windows_script(), Duration::from_secs(60)).ok().and_then(|l| serde_json::from_str::<Value>(&l).ok()).unwrap_or_default();
+    crate::uptodate::windows_facts(&v)
 }
 
 /// PowerShell 5.1 with a hard timeout; stdout+stderr as text (cut after `max` chars). The script is written

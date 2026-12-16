@@ -9,6 +9,7 @@ healthy_tips = [
 
 [[rule]]
 id = "keyboard.wrong_layout"
+maybe_deliberate = true
 title = "Your keyboard is typing in another language"
 status = "needs_user"
 problem = "The keyboard is switched to another language, so some keys type the wrong letters or symbols."
@@ -19,6 +20,7 @@ steps = [
 
 [[rule]]
 id = "keyboard.accessibility_on"
+maybe_deliberate = true
 title = "A keyboard or screen helper is on"
 fixes = ["reset_accessibility_toggle"]
 status = "needs_user"

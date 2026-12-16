@@ -309,9 +309,24 @@ pub fn battery_report(dir: &Path) -> Value {
 }
 
 impl Machine for LinuxMachine<'_> {
+    fn history(&mut self) -> Vec<autoheal_core::Report> {
+        crate::past::saved()
+    }
+
     fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
         let out = std::process::Command::new("ip").args(["-j", "-4", "route", "show", "default"]).output().ok()?;
         autoheal_core::linux::probes::default_gateway(&serde_json::from_slice(&out.stdout).ok()?)
+    }
+
+    /// NetworkManager's metered flag of the default route's device, else a phone's gateway (`net::on_hotspot`).
+    fn hotspot(&mut self) -> Option<bool> {
+        let out = Command::new("ip").args(["-j", "-4", "route", "show", "default"]).output().ok()?;
+        let routes: Value = serde_json::from_slice(&out.stdout).ok()?;
+        let metered = linux::probes::default_route(&routes).and_then(|r| r["dev"].as_str()).and_then(|dev| {
+            let o = Command::new("nmcli").env("LC_ALL", "C").args(["-t", "-g", "GENERAL.METERED", "device", "show", dev]).output().ok()?;
+            autoheal_core::net::nm_metered(&String::from_utf8_lossy(&o.stdout))
+        });
+        autoheal_core::net::on_hotspot(metered, linux::probes::default_gateway(&routes))
     }
 
     fn os(&self) -> Os {
@@ -352,6 +367,7 @@ impl Machine for LinuxMachine<'_> {
         };
         self.say(&step);
         match name {
+            crate::space::FIND | crate::space::TRASH => crate::space::os_call(self.os(), name, args, &mut self.journal, &mut self.actions),
             "find_deleted" | "restore_deleted" => {
                 let progress = &mut self.progress;
                 crate::recover::os_call(name, args, &mut self.journal, &mut self.actions, &mut |s, n| {
@@ -372,6 +388,10 @@ impl Machine for LinuxMachine<'_> {
             "resync_clock" => self.resync_clock(),
             "reinstall_package" | "repair_package_system" | "restart_service" => self.repair(name, args),
             "check_updates" => crate::updates::report(&update_state()),
+            crate::uptodate::TOOL => crate::uptodate::report(
+                &crate::uptodate::linux_facts(&mut |a: &[String]| run_checked(a, CHECK_TIMEOUT), &|p: &str| std::fs::read_to_string(p).ok(), &|p: &str| std::fs::read(p).ok()),
+                crate::updates::today(),
+            ),
             "watch_connection" => crate::watch_call(args, || autoheal_core::watch::start(autoheal_core::run_user())),
             "watch_result" => crate::watch_result(),
             "wifi_speed" => linux::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
@@ -492,6 +512,12 @@ impl Machine for LinuxMachine<'_> {
             let _ = linux::rollback(&id);
         }
         json!({"rolled_back": errors.is_empty(), "errors": errors})
+    }
+
+    fn undo_run(&mut self, run_id: &str, summary: &str) -> bool {
+        let ok = crate::agent::all_undone(linux::rollback(run_id));
+        self.actions.push(Action { fix: crate::agent::UNDO_TOOL.into(), status: if ok { ActionStatus::Applied } else { ActionStatus::Failed }, journal_id: None, summary: summary.into() });
+        ok
     }
 }
 

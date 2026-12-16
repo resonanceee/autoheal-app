@@ -66,8 +66,8 @@ steps = [
 
 [rule."camera.browser_camera_policy"]
 title = "{browser} non può usare la fotocamera"
-problem = "Un'impostazione messa su questo Mac da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare la fotocamera. Autoheal non modifica queste impostazioni."
+problem = "{browser} non può usare la fotocamera. Lo ha impostato la tua organizzazione. Chiedi al reparto IT."
 steps = [
-  "Chiedi a chi gestisce questo Mac di consentire la fotocamera in {browser}.",
+  "Chiedi al reparto IT di consentire la fotocamera in {browser}.",
   "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
 ]

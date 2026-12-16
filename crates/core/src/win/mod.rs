@@ -281,6 +281,7 @@ impl Host for Ctx {
             Undo::Ui { .. } => Err("a setting changed in an app is put back through Autoheal's window".into()),
             Undo::UserFile { user, path } => recover::undo_copy(user, path),
             Undo::UserTree { user, path, files, dirs } => recover::undo_tree(user, path, files, dirs),
+            Undo::Trash { user, items } => crate::trash::undo(user, items),
             Undo::WlanProfile { iface, name, xml } => {
                 let g = wlan::parse_guid(iface).ok_or("bad guid")?;
                 let w = wlan::Wlan::open().map_err(|e| format!("win32 error {e}"))?;

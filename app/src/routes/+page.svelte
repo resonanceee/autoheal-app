@@ -1,6 +1,6 @@
 <script lang="ts">
   import "@fontsource-variable/inter/wght.css";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import * as api from "$lib/api";
   import { save, shortWhen } from "$lib/report";
@@ -9,7 +9,7 @@
   import { iconFor } from "$lib/icons";
   import { newer } from "$lib/version";
   import { scenarios, settings } from "$lib/mock";
-  import { scanFixable, scanFixes, scanFound } from "$lib/firstscan";
+  import { choiceOf, scanAsk, scanFixable, scanFixes, scanFound, scanPolicy, scanReal } from "$lib/firstscan";
   import { needsGuide } from "$lib/a11yguide";
   import { forGood, goesOn } from "$lib/flagrow";
   import { remember, startPage, stays } from "$lib/startpage";
@@ -37,10 +37,12 @@
   import { chatReport } from "$lib/reportabout";
   import Recover from "$lib/Recover.svelte";
   import { SPEED, measured, speedOf, speedRows } from "$lib/speed";
-  import Demo, { setup as demoSetup } from "$lib/Demo.svelte";
+  import Demo, { examples as demoExamples, setup as demoSetup, variant as demoVariant } from "$lib/Demo.svelte";
   import PhoneSetup from "$lib/PhoneSetup.svelte";
   import PhoneCheck from "$lib/PhoneCheck.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, type PluginListener } from "@tauri-apps/api/core";
+  import { onBackButtonPress } from "@tauri-apps/api/app";
+  import * as navstack from "$lib/navstack";
   import { demoRecover } from "$lib/demo-content";
 
   type Nav = "fix" | "chat" | "past" | "settings";
@@ -86,9 +88,12 @@
   let phoneView = $state<{ link?: api.PhoneLinkEvent; gone?: boolean } | null>(null);
   if (demo) demoSetup();
 
-  let nav = $state<Nav>("fix");
+  // The website demo's variant B opens on Ask Autoheal (issue #32).
+  let nav = $state<Nav>(demoVariant() === "b" ? "chat" : "fix");
   /** The History entry a result's "Details" link opens (its run_id); null: History as usual. */
   let pastFocus = $state<string | null>(null);
+  /** Where that Details link was: History's Back (and Esc) goes there. */
+  let pastBack: Nav = "fix";
   let online = $state(false);
   let testBuild = $state(false); // a UX-test build (key baked in): Settings says so
   /** Why the assistant can't run ("not_set_up" | "offline" | "unreachable" | "limit_reached") as the service says;
@@ -163,6 +168,22 @@
     await tick();
     (document.querySelector<HTMLElement>(".dismissed .btn") ?? document.querySelector<HTMLElement>(".pane h1"))?.focus();
   }
+  /** Settings' "Your choices": the baseline's keep and fixed answers, or an older service's dismissed list (all kept). */
+  const choices = $derived(
+    prefs?.baseline ? prefs.baseline.filter((c): c is api.Choice & { decision: "keep" | "fixed" } => c.decision !== "policy") :(prefs?.dismissed ?? []).map((d) => ({ ...d, decision: "keep" as const })),
+  );
+  /** "Ask again": the service forgets the answer, asks at the next scan and flags the state while it's there. */
+  async function askAgain(c: { category: string; root_cause: string }) {
+    if (!prefs?.baseline) return showAgain(c); // older service: no baseline, the dismissed list's "Show again"
+    try {
+      prefs = await api.choose(c, "reset");
+    } catch {
+      await loadPrefs();
+    }
+    await refreshStatus();
+    await tick();
+    (document.querySelector<HTMLElement>(".dismissed .btn") ?? document.querySelector<HTMLElement>(".pane h1"))?.focus();
+  }
   /** A flagged row's "Fix": the row's usual check, then straight on to Autoheal's own offer for it where it has one
    *  (Bluetooth on, an app's microphone or camera), with its Yes/No first as always. */
   async function fixFlag(f: api.Flag) {
@@ -176,7 +197,7 @@
   let recoverAsk = $state("");
   let turns = $state<Turn[]>([]);
   // Ask Autoheal messages typed while a run is going: sent one by one, in order, as runs end (`sendQueued`).
-  let queued = $state<{ id: number; text: string }[]>([]);
+  let queued = $state<{ id: number; text: string; images?: string[] }[]>([]);
   let queueNo = 0;
   let active = $state<Run | null>(null);
   let recent = $state<api.Result[]>([]);
@@ -191,6 +212,10 @@
   // be open; its one line waits on the home screen until answered or dismissed.
   let scan = $state<api.Result | null>(null);
   let scanAsked = false;
+  // Issue #53: the scan's possibly deliberate states, asked once (Keep / Fix), and the policy-set ones, only shown.
+  // The service already kept every asked one, so closing the card is a keep.
+  let asks = $state<api.Finding[]>([]);
+  let policies = $state<api.Finding[]>([]);
   let checkedAt = $state(Date.now());
   let now = $state(Date.now());
   let answer = $state("");
@@ -320,6 +345,23 @@
   // Number keys pick a tile on the home screen: someone whose touchpad is dead can reach it in one key press.
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
+    const step = mac ? e.metaKey && !e.altKey && ({ "[": -1, "]": 1 } as const)[e.key] : e.altKey && !e.ctrlKey && !e.metaKey && ({ ArrowLeft: -1, ArrowRight: 1 } as const)[e.key];
+    if (step) {
+      e.preventDefault();
+      if (!tour && !document.querySelector('[aria-modal="true"]')) travel(step);
+      return;
+    }
+    // Esc backs out of a sub-screen (a result, Recover, a phone check, History from Details) as its Back or Done does.
+    // Not while a dialog is open (it closes that), a check is running (Stop is a choice) or a field holds typed text.
+    if (e.key === "Escape") {
+      if (tour || document.querySelector('[aria-modal="true"]') || (el as HTMLInputElement | null)?.value) return;
+      const back = document.querySelector<HTMLElement>(".pane [data-back]");
+      if (back) back.click();
+      else if (nav === "fix" && fixRun && !fixRun.active) done();
+      else return;
+      e.preventDefault();
+      return;
+    }
     if (tour || e.ctrlKey || e.altKey || e.metaKey || nav !== "fix" || fixRun || recover || phoneView || active || el?.closest("input, textarea, select, [contenteditable]")) return;
     const c = tiles[Number(e.key) - 1];
     if (c) {
@@ -328,15 +370,71 @@
     }
   }
 
-  function go(n: Nav) {
+  /** A section. Its own item again (`home`) goes to its start; another section and back keeps a result, Recover or a
+   *  phone check where they were (a run that ended meanwhile shows its result). */
+  function go(n: Nav, home = nav === n) {
     nav = n;
     pastFocus = null;
-    phoneView = null;
-    if (n === "fix") recover = false;
+    if (n === "fix" && home) {
+      recover = false;
+      phoneView = null;
+      if (fixRun && !fixRun.active) fixRun = null;
+    }
     if (n === "settings") checkHelper();
-    if (n === "fix" && fixRun && !fixRun.active) fixRun = null;
     focusHeading();
   }
+
+  // Back / Forward (issue #56): the screens seen, as a browser keeps pages (lib/navstack.ts). A fix running is no entry
+  // (Stop is its way out), nor is a dialog; a question answered leaves one entry, its outcome.
+  type Spot = { nav: Nav; focus: string | null; run: Run | null; recover: boolean; phone: boolean };
+  const spot = $derived<Spot | null>(
+    nav === "fix" && fixRun?.active
+      ? null
+      : { nav, focus: nav === "past" ? pastFocus : null, run: nav === "fix" && !recover && !phoneView ? fixRun : null, recover: nav === "fix" && recover, phone: nav === "fix" && !recover && !!phoneView },
+  );
+  const asked = (run: Run | null) => !!run?.result?.needs_user && run.result.status === "needs_user" && !run.calm;
+  const sameSpot = (a: Spot, b: Spot) =>
+    a.nav === b.nav && a.focus === b.focus && a.recover === b.recover && a.phone === b.phone && (a.run === b.run || (!!b.run && asked(a.run)));
+  let hist = $state.raw(navstack.empty<Spot>());
+  $effect(() => {
+    if (!settled || demo) return;
+    const s = spot;
+    hist = navstack.push(untrack(() => hist), s, sameSpot);
+  });
+  /** One step back (-1) or forward (1); not while a fix runs on screen. */
+  function travel(d: -1 | 1) {
+    if (!spot) return;
+    const s = d < 0 ? navstack.back(hist) : navstack.forward(hist);
+    if (!s) return;
+    hist = s;
+    const e = s.entries[s.i];
+    nav = e.nav;
+    pastFocus = e.focus;
+    if (e.nav === "fix") {
+      if (e.recover && !recover) recoverAsk = "";
+      recover = e.recover;
+      phoneView = e.phone ? (phoneView ?? {}) : null;
+      if (!fixRun?.active) fixRun = e.run;
+    }
+    if (e.nav === "settings") checkHelper();
+    focusHeading();
+  }
+  const canBack = $derived(!!spot && navstack.canBack(hist));
+  const canForward = $derived(!!spot && navstack.canForward(hist));
+  // Android's back gesture goes back here while there is somewhere to go; else Android's own (closing the app).
+  $effect(() => {
+    if (!android || !canBack) return;
+    let l: PluginListener | undefined;
+    let gone = false;
+    onBackButtonPress(() => travel(-1)).then((x) => void (gone ? x.unregister() : (l = x)), () => {});
+    return () => {
+      gone = true;
+      l?.unregister();
+    };
+  });
+  // The shortcuts as each system has them for Back / Forward.
+  const mac = document.documentElement.dataset.os === "macos";
+  const backKeys = mac ? ["Meta+[", "Meta+]"] : ["Alt+ArrowLeft", "Alt+ArrowRight"];
 
   // The QA hook of the phones' debug builds (qa.js) starts a row with given answers through the page itself, so the
   // screens it shows are the real ones.
@@ -346,7 +444,7 @@
     if (p.category === "freeform" && !consent.agreed) return void go("chat");
     const run = new Run(p);
     if (inChat) {
-      if (said) turns.push({ me: said });
+      if (said) turns.push({ me: said, images: p.images });
       turns.push({ run });
       nav = "chat";
     } else {
@@ -391,8 +489,9 @@
     } finally {
       clearTimeout(timer);
       if (active === run) active = null;
-      // A chat question that failed may have met Ask Autoheal paused for everyone: the status then hides the box and says until when.
-      if (inChat && run.result?.status === "failed") recheck();
+      // After any chat answer: the account's question count (Settings) is the service's new one, and a failed question
+      // may have met Ask Autoheal paused for everyone (the status then hides the box and says until when).
+      if (inChat) recheck();
       sendQueued();
     }
     return run;
@@ -403,8 +502,27 @@
     scanAsked = true;
     api.firstScan().then((r) => {
       scan = r;
-      if (r) refreshRecent();
+      if (r) (asks = scanAsk(r), policies = scanPolicy(r), refreshRecent());
     }, () => {}); // an older service has none; a failed one is in History
+  }
+
+  /** "Keep" (or "Keep all"): already recorded by the scan; said again so the answer is explicit. */
+  async function keepAsk(fs: api.Finding[]) {
+    asks = asks.filter((a) => !fs.includes(a));
+    await tick();
+    (document.querySelector<HTMLElement>(".onpurpose .btn, .onpurpose .x") ?? document.querySelector<HTMLElement>(".pane h1"))?.focus();
+    for (const f of fs) prefs = await api.choose(choiceOf(f), "keep").catch(() => prefs);
+  }
+  /** "Fix": the category's usual fix, with its Undo; a good result is recorded as fixed and leaves the card. */
+  async function fixAsk(f: api.Finding) {
+    const c = choiceOf(f);
+    const run = await start({ category: c.category }, false);
+    if (!run?.good) {
+      if (run && goesOn(run.result, assistant && (online || needsSignIn))) assist(run);
+      return;
+    }
+    asks = asks.filter((a) => a !== f);
+    prefs = await api.choose(c, "fixed").catch(() => prefs);
   }
 
   /** "Fix them?": yes runs the usual fix of each category with a real problem, one after another. A result that isn't
@@ -422,7 +540,7 @@
     const asking = !!last && "run" in last && last.run.result?.status === "needs_user" && !last.run.calm;
     if (active || !online || asking) return;
     const next = queued.shift();
-    if (next) ask(next.text, false);
+    if (next) ask(next.text, false, next.images);
   }
 
   function stop() {
@@ -439,6 +557,15 @@
     sendQueued();
   }
 
+  /** The card of big files: its answer as the button the user pressed ("Copy first › USB" names where to). */
+  function trashSaid(run: Run, v: string) {
+    if (v === "keep") return t.trash.keep;
+    if (!v.startsWith("copy:")) return !v.startsWith("trash:") ? v : document.documentElement.dataset.os === "windows" ? t.trash.moveBin : t.trash.move;
+    const to = v.slice(v.indexOf("|") + 1);
+    const name = run.result?.needs_user?.destinations?.find((d) => d.path === to)?.name ?? to.split(/[\\/]/).filter(Boolean).pop() ?? to;
+    return `${t.trash.copy} › ${name}`;
+  }
+
   /** Answer a needs_user question; in the chat the answer also shows as the user's message (never a secret). */
   async function reply(run: Run, kind: string, value: string, inChat: boolean, shown?: string) {
     if (kind === "confirm_fda") return fdaReply(run, value === "yes", inChat);
@@ -452,9 +579,12 @@
       if (!(await uiAllowed())) value = "no";
     }
     // A find picked in the chat shows as its name, not its id.
-    const said = shown ?? (value === "yes" ? t.yes : value === "no" ? t.no : kind.includes("password") ? t.chatSecret : kind === "choose_found" ? (run.result?.needs_user?.finds?.find((f) => f.id === value)?.name ?? value) : value);
+    // "Can they see you now?" answered: the chip's own words ("It works now"), not an approval's (issue #43).
+    const check = kind === "confirm_works";
+    const said = shown ?? (value === "yes" ? (check ? t.replyWorks : t.yes) : value === "no" ? (check ? t.replyStill : t.no) : kind.includes("password") ? t.chatSecret : kind === "choose_found" ? (run.result?.needs_user?.finds?.find((f) => f.id === value)?.name ?? value) : kind === "choose_trash" ? trashSaid(run, value) : value);
     // An answer goes to whoever asked; it is not another "still not working" (the conversation keeps that context).
-    const { escalate: _e, run_id: _r, ...params } = run.params;
+    // Photos went with the message that asked; an answer doesn't send them again.
+    const { escalate: _e, run_id: _r, images: _i, ...params } = run.params;
     // A question the assistant asked through a category's tool (which printer to use) goes back to that category's
     // rules; its own data-loss question goes back to the assistant.
     const asker = run.result?.category;
@@ -531,7 +661,8 @@
     }
     if (!online) {
       run.saved = ""; // the reveal button goes with the save note only
-      run.note = note || (why === "not_set_up" ? t.stillNotSetUp : t.stillOffline);
+      // The router's result (issue #34): from a phone hotspot, Ask Autoheal starts from it.
+      run.note = note || (why === "not_set_up" ? t.stillNotSetUp : r.category === "internet" ? t.hotspotHint : t.stillOffline);
       return;
     }
     if (!fromChat) {
@@ -563,9 +694,24 @@
   }
 
   /** A new problem typed on the home screen starts a new conversation; the chat box continues the current one. */
-  function ask(s: string, fresh: boolean) {
+  function ask(s: string, fresh: boolean, images?: string[]) {
     if (fresh) convo = newConvo();
-    start({ category: "freeform", text: s, conversation_id: convo }, true, s);
+    // The first message of a "New chat about this" (History): the assistant starts from that earlier result.
+    const prior = !fresh && turns.length === 1 && "prior" in turns[0] ? { escalate: true, run_id: turns[0].prior.run_id } : {};
+    start({ category: "freeform", text: s, conversation_id: convo, images, ...prior }, true, s);
+  }
+
+  /** A History entry's way back to Ask Autoheal. The conversation still open here goes on; the service keeps none
+   *  longer (in memory only, gone with "New chat" or the window), so an older one starts a new chat from that result. */
+  const inChat = (r: api.Result) => turns.some((x) => ("run" in x && x.run.result?.run_id === r.run_id) || ("prior" in x && x.prior.run_id === r.run_id));
+  const chatAction = (r: api.Result) =>
+    !assistant || (r.category !== "freeform" && !inChat(r)) ? null : { label: inChat(r) ? t.chatContinue : t.chatAbout, run: () => chatAbout(r) };
+  function chatAbout(r: api.Result) {
+    if (!inChat(r) && !active) {
+      clearChat();
+      turns.push({ prior: r });
+    }
+    go("chat");
   }
 
   /** "New chat", and closing the window: the thread goes and the service forgets the conversations (they only carry
@@ -621,8 +767,16 @@
 
   /** A result's "Details": its History entry, opened and focused there (History focuses it, not the heading). */
   function showDetails(r: api.Result) {
+    pastBack = nav;
     pastFocus = r.run_id;
     nav = "past";
+  }
+  /** History's Back after Details: the screen it came from, focus on its Details link again. */
+  async function detailsBack() {
+    nav = pastBack;
+    pastFocus = null;
+    await tick();
+    (document.querySelector<HTMLElement>(".pane .to-details, .pane .banner .link") ?? document.querySelector<HTMLElement>(".pane h1"))?.focus();
   }
 
   function done() {
@@ -710,7 +864,7 @@
   /** The health card's "show me": go home and put focus on the first flagged row (temporary rows come first). */
   async function showFlag() {
     if (!flags.length) return;
-    if (nav !== "fix" || (fixRun && !fixRun.active)) go("fix");
+    if (nav !== "fix" || (fixRun && !fixRun.active) || recover || phoneView) go("fix", true);
     await tick();
     document.querySelector<HTMLElement>(".cats .cat.flagged")?.focus();
   }
@@ -721,7 +875,7 @@
   function land(first = false) {
     if (demo || active || (!first && settled && stays({ running: false, page: nav, chatting: turns.length > 0, sinceRun: api.sinceRun() }))) return;
     const to = startPage({ first, last: lastPage, flagged: flags.length > 0, offline: why === "offline", chat: assistant });
-    unpicked(() => (to === "fix" && flags.length && !first ? showFlag() : to !== nav && go(to)));
+    unpicked(() => (to === "fix" && flags.length && !first ? showFlag() : to !== nav && go(to, true)));
   }
   // Only a page the user picks is stored as the last one: not where land() or a tray click to a problem put the window,
   // nor the page showing when startup settles. `ruled`: the next page change is one of those.
@@ -866,15 +1020,17 @@
 
   const navItems = $derived(
     [
-      { id: "fix", icon: "wrench", label: t.nav.fix },
-      { id: "chat", icon: "chat", label: t.nav.chat },
+      { id: "fix", icon: "wrench", label: phone ? t.nav.phoneFix : t.nav.fix },
+      { id: "chat", icon: "chat", label: phone ? t.nav.phoneChat : t.nav.chat },
       { id: "past", icon: "clock", label: t.nav.past },
     // The phones: no History (owner's choice: less to read on a small screen), so nothing leads there.
-    ].filter((n) => (assistant || n.id !== "chat") && (!phone || n.id !== "past")) as { id: Nav; icon: "wrench" | "chat" | "clock"; label: string }[],
+    ].filter((n) => (assistant || demo || n.id !== "chat") && (!phone || n.id !== "past") && !(demo && n.id === "past")) as { id: Nav; icon: "wrench" | "chat" | "clock"; label: string }[],
   );
 </script>
 
-<svelte:window onkeydown={onKey} onfocus={recheck} />
+<!-- A file dropped outside Ask Autoheal's box must not open in the window (Chat.svelte takes photos dropped on it). -->
+<!-- A mouse's own Back / Forward buttons (3, 4); on mouseup, where the browser would act on them. -->
+<svelte:window onkeydown={onKey} onmouseup={(e) => (e.button === 3 || e.button === 4) && (e.preventDefault(), travel(e.button === 3 ? -1 : 1))} onfocus={recheck} ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
 <svelte:document onvisibilitychange={shown} />
 
 <!-- "Not what you needed? Tell Autoheal" on a result; until it was used once, a second line says what happens. -->
@@ -899,13 +1055,20 @@
 
 <div class="app" class:demo inert={tour || required || !!a11y || !!signInAsk}>
   <!-- macOS overlay title bar: the traffic lights sit here; the strip drags the window. -->
-  <div class="chrome" data-tauri-drag-region><span class="title" data-tauri-drag-region><Logo size={19} />{t.appName}</span></div>
+  <div class="chrome" data-tauri-drag-region>
+    {#if !demo && !phone}
+      <!-- Back / Forward: arrows as Windows draws them, chevrons as macOS does. -->
+      <button class="hb back" aria-label={t.goBack} title={t.goBack} aria-keyshortcuts={backKeys[0]} disabled={!canBack} onclick={() => travel(-1)}><Icon name={mac ? "chevron" : "arrow"} /></button>
+      <button class="hb" aria-label={t.goForward} title={t.goForward} aria-keyshortcuts={backKeys[1]} disabled={!canForward} onclick={() => travel(1)}><Icon name={mac ? "chevron" : "arrow"} /></button>
+    {/if}
+    <span class="title" data-tauri-drag-region><Logo size={19} />{t.appName}</span>
+  </div>
 
-  <aside class="side" inert={demo}>
+  <aside class="side">
     <nav aria-label={t.nav.label}>
       {#each navItems as n}
         <button class="nav" class:on={nav === n.id} aria-current={nav === n.id ? "page" : undefined} onclick={() => go(n.id)}>
-          <Icon name={n.icon} />{n.label}
+          <Icon name={n.icon} /><span>{n.label}</span>
         </button>
       {/each}
     </nav>
@@ -928,9 +1091,11 @@
         <small>{t.checkedAgo(Math.floor((now - checkedAt) / 60_000))}</small>
       </div>
     {/if}
+    {#if !demo}
     <button class="nav" class:on={nav === "settings"} aria-current={nav === "settings" ? "page" : undefined} onclick={() => go("settings")}>
-      <Icon name="gear" />{t.nav.settings}
+      <Icon name="gear" /><span>{t.nav.settings}</span>
     </button>
+    {/if}
   </aside>
 
   <main class="pane">
@@ -957,8 +1122,9 @@
             <button class="btn" onclick={() => (banner = null)}>{t.dismiss}</button>
           </div>
         {/if}
-        {#if scan && !active}
-          {@const found = scanFound(scan).length}
+        <!-- Real problems only (the "On purpose?" card below has the rest); "Everything looks fine" only when it found nothing. -->
+        {#if scan && !active && (scanReal(scan).length || !scanFound(scan).length)}
+          {@const found = scanReal(scan).length}
           {@const fix = scanFixable(scan).length}
           <div class="banner {found ? 'calm' : 'ok'}" role="status" transition:slide={motion}>
             <Lamp tone={found ? "ask" : "ok"} size={30} />
@@ -972,6 +1138,33 @@
             {/if}
             {#if found}<button class="link" onclick={() => showDetails(scan!)}>{t.details}</button>{/if}
           </div>
+        {/if}
+        {#if (asks.length || policies.length) && !active}
+          <section class="group onpurpose" aria-labelledby="onpurpose" transition:slide={motion}>
+            <div class="head">
+              <h2 id="onpurpose">{asks.length ? t.onPurpose : t.policyLabel}</h2>
+              {#if asks.length > 2}<button class="btn small" onclick={() => keepAsk(asks)}>{t.keepAll}</button>{/if}
+              <button class="x" aria-label={t.dismiss} title={t.dismiss} onclick={() => ((asks = []), (policies = []), focusHeading())}><Icon name="x" /></button>
+            </div>
+            {#if asks.length}
+              <ul aria-labelledby="onpurpose">
+                {#each asks as f (f.id)}
+                  <li transition:slide={motion}>
+                    <span>{f.summary}</span>
+                    <button class="btn small" aria-label="{t.keep}: {f.summary}" onclick={() => keepAsk([f])}>{t.keep}</button>
+                    <button class="btn small primary" aria-label="{t.flagFix}: {f.summary}" onclick={() => fixAsk(f)} disabled={!!active}>{t.flagFix}</button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if policies.length}
+              {#if asks.length}<h3 class="label" id="policy-label">{t.policyLabel}</h3>{/if}
+              <ul aria-labelledby={asks.length ? "policy-label" : "onpurpose"}>
+                {#each policies as f (f.id)}<li><span>{f.summary}</span></li>{/each}
+              </ul>
+              <p class="note">{t.policyNote}</p>
+            {/if}
+          </section>
         {/if}
         {#if hid}
           <div class="banner calm hid" role="status" transition:slide={motion}>
@@ -1082,7 +1275,7 @@
           <div class="labelrow"><h2 class="label">{t.recently}</h2>{#if !demo}<button class="link" onclick={() => go("past")}>{t.seeAll}</button>{/if}</div>
           <Rows
             label={t.recently}
-            rows={recent.map((r) => ({ state: pastState(r), text: pastLine(r), end: `${t.outcome[pastOutcome(r)]} · ${shortWhen(r)}` }))}
+            rows={recent.map((r) => ({ state: pastState(r), text: pastLine(r), end: `${t.outcome[pastOutcome(r)]} · ${shortWhen(r)}`, open: demo ? undefined : () => showDetails(r) }))}
           />
         {/if}
       </div>
@@ -1202,6 +1395,7 @@
                 <h2 class="label">{t.notYourFaultSteps}</h2><Rows rows={stepRows(r.steps_for_user)} />
               {/if}
               {#if r.status === "not_your_fault"}<p class="hint">{t.providerHint}</p>{/if}
+              {#if r.status === "not_your_fault" && r.category === "internet" && assistant && !online && !phone && !run.note}<p class="hint">{t.hotspotHint}</p>{/if}
               {#if measured(r)}
                 <h2 class="label">{t.speed.title}</h2><Rows rows={speedRows(r, run.speedBefore, t)} label={t.speed.title} />
               {/if}
@@ -1264,7 +1458,7 @@
         signedIn={!!account}
         onsignedin={refreshStatus}
         onnew={() => { clearChat(); document.getElementById("reply")?.focus(); }}
-        onsend={(s) => (active ? queued.push({ id: ++queueNo, text: s }) : ask(s, false))}
+        onsend={(s, images) => (active ? queued.push({ id: ++queueNo, text: s, images }) : ask(s, false, images))}
         onunqueue={(id) => (queued = queued.filter((q) => q.id !== id))}
         onreply={(run, kind, value) => reply(run, kind, value, true)}
         onstop={stop}
@@ -1274,9 +1468,9 @@
           await undoRun(run);
           turns.push({ ai: run.undo === "done" ? s.undone : run.note === t.undoFailed ? s.undoFailed : run.note });
         }}
-        onsave={saveRun}
+        onsave={demo ? undefined : saveRun}
         onrestart={restart}
-        onretry={(run) => { const { answer: _, ...again } = run.params; start(again, true); }}
+        onretry={(run, said) => { const { answer: _, ...again } = run.params; start(again, true, said); }}
         onworks={(run) => {
           api.chatClick(convo, "done");
           // In the language of the answer it replies to (issue #29).
@@ -1284,18 +1478,22 @@
           const [me, ai] = run.result?.order ? [s.orderWorks, s.orderGlad] : [s.chatWorks, s.chatGlad];
           turns.push({ me }, { ai });
         }}
-        onstill={(run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
-        onlist={() => go("fix")}
+        onstill={demo ? undefined : (run) => { api.chatClick(convo, "tell_autoheal"); stillBroken(run, true); }}
+        onlist={() => go("fix", true)}
         ondetails={demo || phone ? undefined : (run) => { api.chatClick(convo, "details", run.result?.run_id); showDetails(run.result!); }}
         onrecover={openRecover}
         onreport={demo || phone ? undefined : reportChat}
+        examples={demo ? demoExamples() : undefined}
         onnudge={phone ? () => (linkOpen = true) : undefined}
       />
     {:else if nav === "past"}
       <div class="scroll">
         <h1 tabindex="-1">{t.historyTitle}</h1>
-        <History focus={pastFocus} onreport={demo ? undefined : (r) => (reportAbout = { runIds: [r.run_id] })} />
+        <History focus={pastFocus} chat={chatAction} onreport={demo ? undefined : (r) => (reportAbout = { runIds: [r.run_id] })} />
       </div>
+      {#if pastFocus}
+        <div class="float end"><button class="btn" data-back aria-keyshortcuts="Escape" onclick={detailsBack}>{t.goBack}</button></div>
+      {/if}
     {:else}
       <div class="scroll">
         <h1 tabindex="-1">{t.settingsTitle}</h1>
@@ -1393,13 +1591,15 @@
         {#if notices !== null}
           <pre id="notices" class="group notices">{notices}</pre>
         {/if}
-        {#if prefs?.dismissed?.length}
-          <h2 class="label" id="dismissed-label">{t.settingsDismissed}</h2>
+        {#if choices.length}
+          {@const again = prefs?.baseline ? t.askAgain : t.showAgain}
+          <h2 class="label" id="dismissed-label">{t.settingsChoices}</h2>
           <div class="group settings dismissed" role="list" aria-labelledby="dismissed-label">
-            {#each prefs.dismissed as d (d.category + "/" + d.root_cause)}
+            {#each choices as d (d.category + "/" + d.root_cause)}
               <div role="listitem">
-                <span>{d.title}</span>
-                <button class="btn" aria-label="{t.showAgain}: {d.title}" onclick={() => showAgain(d)}>{t.showAgain}</button>
+                <span class="what">{d.title}</span>
+                <span class="tag">{t.choiceTag[d.decision]}</span>
+                <button class="btn" aria-label="{again}: {d.title}" onclick={() => askAgain(d)}>{again}</button>
               </div>
             {/each}
           </div>
@@ -1443,30 +1643,46 @@
 {#if reportAbout}<ReportDialog about={reportAbout} onclose={() => (reportAbout = null)} />{/if}
 {#if signInAsk}<SignInDialog other={!!account && why === "code_disabled"} onsignedin={refreshStatus} ondone={signInDone} />{/if}
 {#if linkOpen}<LinkCheck signedIn={!!account} onsteps={() => ((linkOpen = false), start({ category: "computer" }, false))} onclose={() => (linkOpen = false)} />{/if}
-{#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} />{/if}
+{#if demo}<Demo flag={addFlag} start={(c) => start({ category: c }, false)} busy={() => !!active} done={() => { recover = false; done(); }} {go} nav={() => nav} />{/if}
 
 <style>
   .app {
-    --top: 8px;
+    --top: 40px;
     height: 100vh;
     display: grid;
     grid-template-columns: 220px 1fr;
     grid-template-rows: var(--top) 1fr;
     min-width: 720px;
   }
-  :global([data-material][data-os="windows"]) .app { --top: 0px; }
+  /* The website demo has no Back / Forward: no header row but the macOS one. */
+  .app.demo { --top: 8px; }
+  :global([data-material][data-os="windows"]) .app.demo { --top: 0px; }
   :global([data-material][data-os="macos"]) .app { --top: 38px; }
   .chrome {
     grid-column: 1 / -1;
-    display: none;
+    display: flex;
     align-items: center;
-    gap: 8px;
-    padding-left: 84px;
+    gap: 2px;
+    padding-left: 10px;
     font-size: 13px;
     user-select: none;
   }
-  :global([data-material][data-os="macos"]) .chrome { display: flex; }
-  .chrome .title { display: inline-flex; align-items: baseline; gap: 8px; padding: 2px 8px; margin-left: -8px; border-radius: 8px; background: var(--chrome-bg); }
+  .app.demo .chrome, :global([data-phone]) .chrome { display: none; }
+  :global([data-material][data-os="macos"]) .app .chrome { display: flex; padding-left: 80px; }
+  .hb {
+    width: 32px; height: 28px; border-radius: 6px; display: grid; place-items: center; padding: 0;
+    background: none; border: 0; color: var(--w-fg);
+  }
+  .hb :global(.ic) { width: 16px; height: 16px; }
+  .hb.back :global(.ic) { transform: scaleX(-1); }
+  .hb:hover:not(:disabled) { background: var(--row-hover); }
+  .hb:active:not(:disabled) { background: var(--row-press); }
+  .hb:disabled { color: var(--w-sub); opacity: 0.45; cursor: default; }
+  /* The name shows in the header only where there is no title bar (macOS's overlay); Windows has its own. */
+  .chrome .title { display: none; }
+  :global([data-material][data-os="macos"]) .chrome .title { display: inline-flex; margin-left: 4px; }
+  :global([data-material][data-os="macos"]) .app.demo .chrome .title { margin-left: -8px; }
+  .chrome .title { align-items: baseline; gap: 8px; padding: 2px 8px; border-radius: 8px; background: var(--chrome-bg); }
 
   .side { grid-area: 2 / 1; padding: 6px 10px 14px; background: var(--nav-bg); display: flex; flex-direction: column; gap: 2px; min-height: 0; }
   nav { display: grid; gap: 2px; }
@@ -1622,6 +1838,18 @@
   .settings div:has(.switch, select) { align-items: center; }
   .settings label { cursor: pointer; }
   .dismissed div { align-items: center; }
+  .tag { flex: none; font-size: 12.5px; color: var(--w-sub); padding: 2px 9px; border-radius: 999px; background: var(--acc-soft); }
+  /* The first scan's "On purpose?" card (issue #53): one line per state, its buttons on the right. */
+  .onpurpose .head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 4px 16px; }
+  .onpurpose h2 { flex: 1; font-size: 16px; font-weight: 600; }
+  .onpurpose .x { position: static; flex: none; }
+  .onpurpose ul { list-style: none; margin: 0; padding: 0; }
+  .onpurpose li { display: flex; align-items: center; gap: 8px; padding: 8px 16px; min-height: 32px; }
+  .onpurpose li + li { border-top: 1px solid var(--hair); }
+  .onpurpose li span { flex: 1; min-width: 0; }
+  .onpurpose li .btn { flex: none; }
+  .onpurpose h3.label { margin: 10px 16px 2px; }
+  .onpurpose .note { margin: 0; padding: 2px 16px 12px; color: var(--w-sub); font-size: 14px; }
   .license .btn { margin-left: 10px; }
   .account > div:not(.confirm) { align-items: center; }
   .settings .confirm { flex-direction: column; gap: 10px; }
@@ -1661,7 +1889,7 @@
   }
   :global([data-phone]) .pane { grid-area: 1 / 1; margin: 6px 8px 0; }
   :global([data-phone]) .side {
-    grid-area: 2 / 1; flex-direction: row; align-items: stretch; gap: 0; padding: 4px 4px max(14px, env(safe-area-inset-bottom, 0px));
+    grid-area: 2 / 1; flex-direction: row; align-items: stretch; gap: 0; padding: 2px 4px max(14px, env(safe-area-inset-bottom, 0px) - 6px);
   }
   /* A result's buttons wrap onto two lines at phone width, as in the website demo. */
   :global([data-phone]) .app { --below-capsule: calc(2 * 44px + 10px + 18px); --below-capsule-min: calc(2 * 44px + 10px + 18px); }
@@ -1670,9 +1898,11 @@
   :global([data-phone]) .side nav { display: flex; flex: 2; }
   :global([data-softkb]) .side { display: none; }
   :global([data-phone]) .nav {
-    flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 6px 2px; font-size: 12px;
-    text-align: center; line-height: 1.2;
+    flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: 4px 2px; font-size: 12px;
+    text-align: center; line-height: 1.2; min-width: 0;
   }
+  /* One line under the icon, never two (issue #47). */
+  :global([data-phone]) .nav span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   :global([data-phone]) .side > .nav { flex: 1; }
   :global([data-phone]) :is(.spacer, .health, .update) { display: none; }
   :global([data-phone]) .cat kbd { display: none; }

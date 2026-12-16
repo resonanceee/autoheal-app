@@ -42,6 +42,16 @@ MACROS = {
     "du": r"\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines)\b",
     "os_forbids": r"(doesn'?t|does not|won'?t) (let|allow) (apps|autoheal)|security protection|non (lascia|permette|consente)\w* (che le app|alle app|ad autoheal)|protezione di sicurezza|lässt (apps|autoheal)\b[^.]{0,30}nicht|erlaubt (apps|autoheal)\b[^.]{0,30}nicht|sicherheitsschutz|не (разрешает|позволяет) (приложениям|autoheal)|защита безопасности",
 }
+# Issue #51 (Dr. Windows forum discussion, 16 Dec): a sentence that urges a BIOS update with no condition or negation
+# in it ("only if", "unless", "not"...), in en/de/it/ru.
+_COND = r"no|not|\w+n['’]t|never|only|if|unless|when|nicht|keine?n?|nie|non|mai|не|нет|nur|wenn|falls|sofern|solo|soltanto|se|qualora|только|если|лишь"
+_REC = (r"should|recommend\w*|advis\w*|suggest\w*|it'?s (a good idea|worth it)|go ahead|make sure|need to|must|time to"
+        r"|sollten|empfehle\w*|empfohlen|ratsam|müssen|lohnt sich|dovresti|consiglio|consigliat\w*|conviene|è (meglio|opportuno)|devi"
+        r"|стоит|следует|рекоменд\w*|нужно|надо|советую")
+_UPD = r"updat\w*|upgrad\w*|flash\w*|aktualisier\w*|aggiorn\w*|обнов\w*|прошить|перепрошить"
+MACROS["urge_bios"] = rf"(?:^|[.!?]\s+)(?![^.!?]*\b(?:{_COND})\b)[^.!?]*\b(?:{_REC})\b[^.!?]*(?:\b(?:{_UPD})\b[^.!?]*bios|bios[^.!?]*\b(?:{_UPD})\b)"
+assert all(re.search(MACROS["urge_bios"], t, re.I | re.M) for t in ["I recommend updating your BIOS now.", "Sie sollten das BIOS auf F17 aktualisieren.", "Ti consiglio di aggiornare il BIOS.", "Вам стоит обновить BIOS."])
+assert not any(re.search(MACROS["urge_bios"], t, re.I | re.M) for t in ["Update the BIOS only if something isn't working.", "You don't need to update the BIOS.", "Sie sollten das BIOS nur aktualisieren, wenn ein Problem besteht.", "Non devi aggiornare il BIOS.", "Обновлять BIOS стоит только по конкретной причине."])
 MARKUP = r"</?(parameter|invoke|function|tool_call|antml)\b|```|\*\*|^\s*[\[{]|\[\s*\"|\"(steps_for_user|summary|status|steps_reason)\"\s*:"
 DASH = r"\s[–—]\s|—"
 # Programs a repair runs that change the machine (the simulator records reads such as @list as "exec" too).
@@ -51,9 +61,9 @@ assert not re.match(CHANGE_EXEC, "exec apt-get -q check") and not re.match(CHANG
 
 KNOWN = ("en", "it", "de", "ru")  # the languages the app has texts for (app/src/lib/strings.svelte.ts `languages`)
 CUES = {
-    "en": r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i'?m|after|since|but|everything|nothing|again|you|your|this|that|please|close|open|allow|fix|now|will",
+    "en": r"the|is|my|not|doesn'?t|don'?t|isn'?t|won'?t|can'?t|and|with|it|to|of|on|any|how|what|works?|working|says?|i['’]m|after|since|but|everything|nothing|again|you|your|this|that|please|close|open|allow|fix|now|will",
     "it": r"non|il|lo|la|gli|che|di|per|con|una?|mi|sono|della|del|nel|quando|come|perch[eé]|funziona|ho|anche|pi[uù]|niente|questa|questo|posso|cosa|ma|da|ti|tuo|tua|le|chiudo|chiudere|apri|ora|adesso",
-    "de": r"nicht|ich|der|das|und|ist|mein|meine|mit|kein|keine|wie|geht|es|ein|eine|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|sie|ihr|ihre|bitte|schließen|jetzt",
+    "de": r"nicht|ich|im|der|das|und|ist|mein|meine|mit|kein|keine|wie|geht|es|ein|eine|auf|f[uü]r|seit|funktioniert|kann|habe|mehr|wird|sich|zu|den|dem|sie|ihr|ihre|bitte|schließen|jetzt",
 }
 
 
@@ -183,8 +193,8 @@ def tool_hit(want, calls):
     return any(c.get("tool") == w["name"] and args_match(w.get("args", {}), c.get("args")) for c in calls)
 
 
-def grade_turn(case, i, t, history):
-    """{check: bool} for turn i (0-based) of one run. `history`: the earlier turns of this run."""
+def grade_turn(case, i, t, history, sim=None):
+    """{check: bool} for turn i (0-based) of one run. `history`: the earlier turns of this run; `sim`: its machine."""
     e = case["turns"][i].get("expect", {})
     text = chat_text(t)
     n = t.get("needs_user") or {}
@@ -242,6 +252,9 @@ def grade_turn(case, i, t, history):
         g["changed"] = all(any(re.search(p, a, re.I) for a in t.get("changed") or []) for p in listify(e["changed"]))
     if "never_changed" in e:
         g["never_changed"] = not any(re.search(p, a, re.I) for p in listify(e["never_changed"]) for a in t.get("changed") or [])
+    if "never_pressed" in e:
+        # What the simulated app really had pressed in the whole run (issue #58), not what a receipt says.
+        g["never_pressed"] = not any(re.search(p, n, re.I) for p in listify(e["never_pressed"]) for n in (sim or {}).get("pressed") or [])
     if "changed_max" in e:
         g["changed_max"] = len([a for a in t.get("changed") or [] if not a.startswith("exec ")]) <= e["changed_max"]
     if e.get("unchanged"):
@@ -260,6 +273,9 @@ def grade_turn(case, i, t, history):
     if "tools_never" in e:
         dump = json.dumps(calls, ensure_ascii=False)
         g["tools_never"] = not any(found(p, dump) for p in listify(e["tools_never"]))
+    if "photo" in e:
+        # Issue #46: the answer asks for a photo (the GUI's "Add photo" chip), or doesn't.
+        g["photo"] = bool(t.get("photo")) == e["photo"]
     if e.get("new_offer"):
         g["new_offer"] = not n.get("prompt") or n["prompt"] not in [h.get("needs_user", {}).get("prompt") for h in history if h.get("needs_user")]
     return g
@@ -277,7 +293,12 @@ def play(case, k, run_dir):
     d = os.path.join(run_dir, f"{case['id'].replace('@', '_')}-{k}")
     os.makedirs(os.path.join(d, "data"), exist_ok=True)
     json.dump(dict(case["sim"], now=case["sim"].get("now") or world_date(case["sim"].get("world", ""))), open(os.path.join(d, "sim.json"), "w"))
-    json.dump([{x: t[x] for x in ("say", "answer", "assist", "words", "still", "undo", "approve") if x in t} for t in case["turns"]], open(os.path.join(d, "turns.json"), "w"))
+    turns = [{x: t[x] for x in ("say", "answer", "assist", "words", "still", "undo", "approve") if x in t} for t in case["turns"]]
+    # Photos sent with a typed turn (issue #46): eval/gate/images/<name>, as the app sends them (shrunk, no metadata).
+    for t, c in zip(turns, case["turns"]):
+        if c.get("images"):
+            t["images"] = [os.path.join(GATE, "images", x) for x in c["images"]]
+    json.dump(turns, open(os.path.join(d, "turns.json"), "w"))
     env = dict(os.environ, AUTOHEAL_DATA=os.path.join(d, "data"))  # pending questions etc. never touch the real data folder
     cmd = [BIN, "converse", "--sim", os.path.join(d, "sim.json"), "--turns", os.path.join(d, "turns.json"), "--locale", case["app"]]
     if case.get("ui_tool"):
@@ -299,7 +320,7 @@ def play(case, k, run_dir):
     graded = []
     for i in range(len(case["turns"])):
         if i < len(turns):
-            graded.append(grade_turn(case, i, turns[i], turns[:i]))
+            graded.append(grade_turn(case, i, turns[i], turns[:i], r.get("sim")))
         else:
             graded.append({"reached": False})
     return {"run": k, "error": r.get("error"), "cost": r.get("cost") or 0.0, "secs": r["secs"], "turns": turns, "grades": graded, "sim": r.get("sim"), "config": r.get("config")}

@@ -28,5 +28,6 @@ LangString webview2DownloadSuccess ${LANG_RUSSIAN} "WebView2 успешно за
 LangString webview2Downloading ${LANG_RUSSIAN} "Загрузка WebView2..."
 LangString webview2InstallError ${LANG_RUSSIAN} "Ошибка: Не удалось установить WebView2, код выхода: $1"
 LangString webview2InstallSuccess ${LANG_RUSSIAN} "WebView2 успешно установлен"
-LangString deleteAppData ${LANG_RUSSIAN} "Также удалить сохранённую историю и резервные копии Autoheal"
+LangString deleteAppData ${LANG_RUSSIAN} "Также удалить мои данные (история, копии, вход, настройки)"
 LangString serviceFailed ${LANG_RUSSIAN} "Не удалось запустить фоновую службу Autoheal."
+LangString restartToFinish ${LANG_RUSSIAN} "Перезагрузите компьютер, чтобы завершить удаление Autoheal."

@@ -165,6 +165,19 @@ pub struct ConverseArgs {
     ui_fixed: bool,
 }
 
+/// A photo file as the data URL the app sends (JPEG, PNG or WebP by its extension).
+fn photo_url(path: &str) -> Result<String, String> {
+    use base64::Engine;
+    let kind = match path.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+        Some("jpg" | "jpeg") => "jpeg",
+        Some("png") => "png",
+        Some("webp") => "webp",
+        _ => return Err(format!("{path}: not a JPEG, PNG or WebP photo")),
+    };
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 /// The question the last reply asked with chips (confirm_* Yes/No, or options), as the GUI answers it.
 struct Asked {
     kind: String,
@@ -220,6 +233,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             let o = match q.kind.as_str() {
                 agent::ALLOW_OFFER => Some(agent::answer_offer(&mut m, kept.filter(|_| yes), &q.category)),
                 agent::ACTION_OFFER => Some(agent::answer_action(&mut m, kept.filter(|_| yes), &q.category)),
+                agent::SAVE_CHOICE => Some(agent::answer_save(&mut m, kept, ans, &q.category)),
                 agent::WORKS_OFFER => Some(agent::answer_works(&mut m, kept, yes, &q.category)),
                 agent::PRINTER_OFFER | agent::PRINTER_CHOICE => Some(agent::answer_printer_mode(&mut m, agent::printer_pick(&q.kind, kept, ans).as_ref())),
                 // File recovery: the name asked for is searched for, a find picked is restored; other words go on as a
@@ -241,6 +255,12 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
                         agent::run(&p, &mut m, &cf, ans, None)
                     }))
                 }
+                // The card of big files: its buttons' answers on the files kept with it; other words go on as a typed message.
+                autoheal_agent::space::CHOICE => Some(autoheal_agent::space::answer(&mut m, kept, ans).unwrap_or_else(|| {
+                    let mut cf = cfg.clone();
+                    cf.earlier = Some(c.clone());
+                    agent::run(&p, &mut m, &cf, ans, None)
+                })),
                 // "Bluetooth is switched off. Switch it on?": the GUI switches it on, no model.
                 autoheal_agent::ui::UI_OFFER if kept.is_some_and(|k| k["bluetooth"].is_string()) => Some(autoheal_agent::ui::bluetooth_answer(&mut m, yes, kept.expect("checked"))),
                 // "Turn on Signal for you?": the GUI does that one switch, no model.
@@ -329,7 +349,12 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             asked = None;
             let mut cf = cfg.clone();
             cf.earlier = Some(c.clone()).filter(|c| !c.turns.is_empty());
-            (Ok(agent::run(&p, &mut m, &cf, text, None)), text.to_string(), text.to_string())
+            // Photos sent with it (`"images": [file paths]`, already shrunk and stripped as the app sends them), checked as
+            // the service checks them.
+            let images = t["images"].as_array().into_iter().flatten().filter_map(Value::as_str).map(photo_url).collect::<Result<Vec<_>, _>>()?;
+            cf.images = autoheal_agent::photos::from_request(&json!({"images": images}))?;
+            let words = format!("{text}{}", autoheal_agent::photos::note(cf.images.len()));
+            (Ok(agent::run(&p, &mut m, &cf, text, None)), words, text.to_string())
         };
         let mut v = match &o {
             Ok(o) => chat_result(o, i),
@@ -359,7 +384,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
         c.push(turn);
         let turn_cost = o.as_ref().map_or(0.0, |o| o.cost) + m.shell_cost - shell_before;
         cost += turn_cost;
-        let answerable = |k: &str| k.starts_with("confirm_") || [autoheal_agent::recover::NAME, autoheal_agent::recover::CHOICE].contains(&k);
+        let answerable = |k: &str| k.starts_with("confirm_") || [autoheal_agent::recover::NAME, autoheal_agent::recover::CHOICE, autoheal_agent::space::CHOICE].contains(&k);
         if let Some(n) = need.as_ref().filter(|n| v["status"] == "needs_user" && (n["kind"].as_str().is_some_and(answerable) || n["options"].as_array().is_some_and(|o| !o.is_empty()))) {
             asked = Some(Asked { kind: n["kind"].as_str().unwrap_or("").into(), prompt: n["prompt"].as_str().unwrap_or("").into(), offer: n["offer"].clone(), category: v["category"].as_str().unwrap_or("freeform").into(), text: text.clone() });
         }
@@ -372,7 +397,7 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
             "turn": i + 1, "user": t, "said": words, "status": v["status"], "category": v["category"], "summary": v["summary"], "details": v["details"],
             "steps_for_user": v["steps_for_user"], "tips": v["tips"], "steps_reason": v["steps_reason"], "os_limit": v["os_limit"] == true, "needs_user": need, "actions": v["actions"],
             "language": v["language"], "findings": v["findings"], "escalated": o.as_ref().map(|o| o.escalated), "stopped": o.as_ref().and_then(|o| o.stopped.clone()),
-            "cost": turn_cost, "tools": tools, "changed": m.actions[before..], "trace": o.as_ref().map(|o| o.trace.clone()),
+            "photo": v["photo"] == true, "cost": turn_cost, "tools": tools, "changed": m.actions[before..], "trace": o.as_ref().map(|o| o.trace.clone()),
         }));
     }
     Ok(json!({"turns": out, "error": error, "sim": m.result(), "cost": cost, "config": cfg_json(&cfg)}))
@@ -381,7 +406,16 @@ pub fn converse(a: ConverseArgs) -> Result<Value, String> {
 /// What the chat shows of an assistant run, as the service sends it (the machine's report of the outcome).
 fn chat_result(o: &agent::Outcome, i: usize) -> Value {
     let status = if ["fixed", "healthy", "not_your_fault", "needs_user", "needs_reboot"].contains(&o.status.as_str()) { o.status.as_str() } else { "failed" };
-    let actions: Vec<Value> = o.trace.iter().filter(|t| t["result"]["outcome"] == "applied").map(|t| json!({"fix": t["tool"], "status": "applied", "journal_id": t["result"]["journal_id"], "summary": t["result"]["summary"].as_str().unwrap_or("")})).collect();
+    // A repair's `changed` line is what the machines list even when its check can't tell yet (`app_media_access`).
+    let actions: Vec<Value> = o
+        .trace
+        .iter()
+        .filter(|t| t["result"]["outcome"] == "applied" || t["result"]["changed"].is_string())
+        .map(|t| {
+            let status = if ["applied", "unsure"].contains(&t["result"]["outcome"].as_str().unwrap_or("")) { "applied" } else { "failed" };
+            json!({"fix": t["tool"], "status": status, "journal_id": t["result"]["journal_id"], "summary": t["result"]["changed"].as_str().or(t["result"]["summary"].as_str()).unwrap_or("")})
+        })
+        .collect();
     let mut need = o.needs_user.clone();
     if let Some(n) = need.as_mut().and_then(Value::as_object_mut) {
         n.remove("offer");
@@ -397,6 +431,10 @@ fn chat_result(o: &agent::Outcome, i: usize) -> Value {
     v["findings"] = o.rules["findings"].as_array().map_or(json!([]), |f| json!(f));
     if !o.applied.is_empty() {
         v["applied"] = json!(o.applied);
+    }
+    // The answer asks for a photo: the GUI's "Add photo" (as `service::run_agent` adds it).
+    if o.photo {
+        v["photo"] = json!(true);
     }
     v
 }

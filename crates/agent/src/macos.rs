@@ -335,6 +335,10 @@ impl Machine for MacMachine<'_> {
         crate::ui::mark(&mut self.journal, &mut self.actions, restore, waiting);
     }
 
+    fn history(&mut self) -> Vec<autoheal_core::Report> {
+        crate::past::saved()
+    }
+
     fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
         let out = std::process::Command::new("/sbin/route").args(["-n", "get", "default"]).output().ok()?;
         String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.trim().strip_prefix("gateway:")).and_then(|g| g.trim().parse().ok())
@@ -342,6 +346,10 @@ impl Machine for MacMachine<'_> {
 
     fn low_data(&mut self) -> Option<bool> {
         autoheal_core::macos::net::low_data_mode()
+    }
+
+    fn hotspot(&mut self) -> Option<bool> {
+        autoheal_core::macos::net::expensive()
     }
 
     fn run_rules(&mut self, category: &str, fix: bool) -> Value {
@@ -393,6 +401,7 @@ impl Machine for MacMachine<'_> {
         };
         self.say(&step);
         match name {
+            crate::space::FIND | crate::space::TRASH => crate::space::os_call(self.os(), name, args, &mut self.journal, &mut self.actions),
             "find_deleted" | "restore_deleted" => {
                 let progress = &mut self.progress;
                 crate::recover::os_call(name, args, &mut self.journal, &mut self.actions, &mut |s, n| {
@@ -412,6 +421,7 @@ impl Machine for MacMachine<'_> {
             "restart_camera_service" => self.category_fix("camera", camera::FIXES, "restart_camera_service"),
             "reinstall_package" => self.reinstall(args),
             "check_updates" => crate::updates::report(&update_state()),
+            crate::uptodate::TOOL => crate::uptodate::report(&crate::uptodate::macos_facts(&mut |a: &[String]| macos::session::run_for(a, Duration::from_secs(20))), crate::updates::today()),
             "watch_connection" => crate::watch_call(args, || autoheal_core::watch::start(autoheal_core::run_user())),
             "watch_result" => crate::watch_result(),
             "wifi_speed" => macos::dispatch::dispatch("diagnose", &crate::speed_request(&self.iface), &mut |_, _| {}).unwrap_or_else(|e| json!({"error": e})),
@@ -439,11 +449,17 @@ impl Machine for MacMachine<'_> {
                 }
                 let Some(user) = macos::session::console() else { return json!({"outcome": "refused", "summary": "Nobody is signed in at the screen."}) };
                 let r = crate::repair::close_app(args, &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut |a: &[String]| app_exec(&user, a)), Duration::from_secs(1));
-                if args["agreed"] == true {
+                if args["agreed"] == true && r["outcome"] != "needs_user" {
                     let status = if r["outcome"] == "applied" { ActionStatus::Applied } else { ActionStatus::Failed };
                     self.actions.push(Action { fix: "close_app".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
                 }
                 r
+            }
+            // Read only: what an open app the user names shows in a popup (issue #40), for the diagnosis.
+            // Without the GUI no popup can be read: not even the process list.
+            "app_popups" => {
+                let Some(user) = macos::session::console().filter(|_| self.ui.is_some()) else { return json!({"popups": []}) };
+                crate::repair::app_popups(args["text"].as_str().unwrap_or(""), &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut |a: &[String]| app_exec(&user, a)))
             }
             "open_app" => {
                 let Some(user) = macos::session::console() else { return json!({"outcome": "refused", "summary": "Nobody is signed in at the screen."}) };
@@ -466,7 +482,7 @@ impl Machine for MacMachine<'_> {
                 let r = crate::media::app_media_access(Os::MacOs, args, &mut |a: &[String]| crate::ui::popup_exec(&mut self.ui, a, &mut |a: &[String]| app_exec(&user, a)), Duration::from_secs(1));
                 if args["agreed"] == true {
                     let status = if r["outcome"] == "unsure" { ActionStatus::Applied } else { ActionStatus::Failed };
-                    self.actions.push(Action { fix: "app_media_access".into(), status, journal_id: None, summary: r["summary"].as_str().unwrap_or("").into() });
+                    self.actions.push(Action { fix: "app_media_access".into(), status, journal_id: None, summary: r["changed"].as_str().or(r["summary"].as_str()).unwrap_or("").into() });
                 }
                 r
             }
@@ -503,6 +519,12 @@ impl Machine for MacMachine<'_> {
             let _ = macos::rollback(&id);
         }
         json!({"rolled_back": errors.is_empty(), "errors": errors})
+    }
+
+    fn undo_run(&mut self, run_id: &str, summary: &str) -> bool {
+        let ok = crate::agent::all_undone(macos::rollback(run_id));
+        self.actions.push(Action { fix: crate::agent::UNDO_TOOL.into(), status: if ok { ActionStatus::Applied } else { ActionStatus::Failed }, journal_id: None, summary: summary.into() });
+        ok
     }
 }
 

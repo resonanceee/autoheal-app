@@ -131,6 +131,9 @@ pub static CAPS: &[Cap] = &[
     // Offered only by the rules, for a find the user saw (`recover`): no steps' words call for it.
     cap!("restore_deleted", ALL, &["recover"], "copy a deleted file or folder Autoheal found back to the Desktop, after the user's yes",
         r"\brestore_deleted\b", Args::Model, Offer::Asks),
+    // Offered only as Autoheal's card (`space`), for files the user sees and picks: no steps' words call for it.
+    cap!("trash_files", ALL, &[], "move files the user names to the Trash (Recycle Bin), after the user picks them on Autoheal's card; Undo puts them back",
+        r"\btrash_files\b", Args::Model, Offer::Asks),
     cap!("close_app", ALL, &[], "close or force quit the stuck apps the user names, after the user's yes",
         r"force ?quit|force ?close|end task|task manager|activity monitor|(close|quit) (the )?(app|program|window)|(won't|doesn't|does not|can't) (close|quit)|not responding|forza (la )?chiusura|termina (l'attività|il processo)|gestione attività|non risponde|(chiudi|chiudere) (l'app|il programma)|sofort beenden|task beenden|aufgabe beenden|task-manager|reagiert nicht|(schließen|beenden) (sie )?(die app|das programm)|снять задачу|принудительно (закрыть|завершить)|диспетчер задач|не отвечает|(закрой|закрыть) (приложение|программу)",
         Args::Model, Offer::Asks),
@@ -323,7 +326,7 @@ mod tests {
     /// the registry is the one list of what Autoheal can do.
     #[test]
     fn registry_covers_every_changing_tool_on_every_os() {
-        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "browser_media_permissions", "printer_report", "check_updates", "find_deleted", "wifi_speed", "watch_result"];
+        const READ_ONLY: &[&str] = &["run_probes", "apply_fix", "battery_report", "antivirus_status", "browser_media_permissions", "printer_report", "check_updates", "check_uptodate", "find_deleted", "find_large_files", "wifi_speed", "watch_result"];
         for os in [Windows, Linux, MacOs] {
             let have = names(os);
             for n in have.iter().filter(|n| !READ_ONLY.contains(&n.as_str())) {

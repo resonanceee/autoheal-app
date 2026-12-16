@@ -56,6 +56,7 @@ steps = ["Open {ui:settings} Settings, Power, and choose Balanced under Power Mo
 
 [[rule]]
 id = "slow.cpu_powersave"
+maybe_deliberate = true
 title = "The processor is set to its lowest speed"
 status = "needs_user"
 problem = "The processor is set to always run at its lowest speed (the \"powersave\" setting), which makes everything slow."

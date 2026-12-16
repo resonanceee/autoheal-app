@@ -460,6 +460,9 @@ fn blocked_args(base: &str, a: &[&str]) -> Option<&'static str> {
         }
         "efibootmgr" if !a.iter().all(|w| matches!(*w, "-v" | "--verbose")) => Some("it changes how the computer starts"),
         "bootctl" if !matches!(a.first().copied(), None | Some("status" | "list" | "is-installed")) => Some("it changes how the computer starts"),
+        // The user's own files go to the Trash with Autoheal's card and an Undo (issue #48), never deleted for good.
+        "rm" | "unlink" | "shred" | "truncate" | "rmdir" | "srm" if a.iter().any(|w| user_file(w)) => Some(TRASH_WHY),
+        "gio" if a.first().is_some_and(|w| matches!(*w, "remove" | "rm")) && a.iter().any(|w| user_file(w)) => Some(TRASH_WHY),
         // Deleting or overwriting personal files, logs or installed programs can't be undone exactly.
         "rm" | "unlink" | "truncate" | "mv" | "cp" | "ln" | "install" | "tee" | "rmdir" if a.iter().any(|w| protected(w)) => {
             Some("it deletes or overwrites personal files, logs or installed programs")
@@ -503,6 +506,17 @@ fn protected(w: &str) -> bool {
     const ROOTS: &[&str] = &["/home", "/root", "/media", "/mnt", "/srv", "/var/log", "/boot", "/efi", "/usr", "/lib", "/lib32", "/lib64", "/bin", "/sbin", "/opt", "/snap", "/var/lib/dpkg", "/var/lib/apt", "/var/lib/snapd"];
     let w = w.trim_end_matches('/');
     ROOTS.iter().any(|r| w == *r || w.starts_with(&format!("{r}/"))) || w.starts_with('~')
+}
+
+pub const TRASH_WHY: &str = "it deletes the user's files for good. Use trash_files (or find_large_files to free space): the user picks the files and they go to the Trash with an Undo";
+
+/// A path of the user's own files: a home (Linux /home, macOS /Users), a mounted drive, `~`, or one of the user
+/// folders named anywhere in it (a relative `Documents/x.mov` too).
+fn user_file(w: &str) -> bool {
+    const ROOTS: &[&str] = &["/home", "/root", "/Users", "/Volumes", "/media", "/mnt", "/run/media", "/srv"];
+    const FOLDERS: &[&str] = &["documents", "desktop", "downloads", "pictures", "videos", "movies", "music"];
+    let w = w.trim_end_matches('/');
+    !w.starts_with('-') && (ROOTS.iter().any(|r| w == *r || w.starts_with(&format!("{r}/"))) || w.starts_with('~') || w.split('/').any(|s| FOLDERS.contains(&s.to_lowercase().as_str())))
 }
 
 /// Assignments that change which programs run or what they load.
@@ -1102,6 +1116,17 @@ mod tests {
     }
     fn blocked(s: &str) -> bool {
         matches!(check(s, 3, None), Static::Blocked(_)) && matches!(check(s, 2, None), Static::Blocked(_))
+    }
+
+    /// Issue #48: the user's files never get deleted for good, on Linux nor on a Mac; the model is sent to trash_files.
+    #[test]
+    fn deleting_user_files_is_refused_with_the_trash_tool_named() {
+        for s in ["rm '/Users/anna/Documents/Clip 1.mov'", "rm /home/anna/Videos/film.mkv", "rm -f Documents/big.iso", "unlink /media/anna/USB/x.mov", "gio remove /home/anna/Downloads/a.zip", "rm ~/Desktop/old.mov"] {
+            assert!(blocked(s), "{s}");
+            assert!(matches!(check_macos(s, 3), Static::Blocked(w) if w.contains("trash_files")), "{s}");
+        }
+        // Temporary files stay deletable on Linux, a single file with an undo.
+        assert!(matches!(check("rm /tmp/autoheal-test.log", 3, None), Static::Allowed { mutating: true }));
     }
 
     #[test]

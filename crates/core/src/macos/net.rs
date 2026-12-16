@@ -89,6 +89,17 @@ pub fn http_get(ip: Ipv4Addr, via: Option<Via>, host: &str, path: &str) -> Resul
 /// Low Data Mode on the network this Mac uses now: Network.framework's current path `isConstrained` (support.apple.com
 /// /102433; read only, nothing opened or changed). None without a usable path or an answer within two seconds.
 pub fn low_data_mode() -> Option<bool> {
+    path_flags().map(|(constrained, _)| constrained)
+}
+
+/// The network this Mac uses now is a phone's Personal Hotspot (or cellular): the current path's `isExpensive`
+/// (`nw_path_is_expensive`, macOS 10.14+). Read only; None as for `low_data_mode`.
+pub fn expensive() -> Option<bool> {
+    path_flags().map(|(_, expensive)| expensive)
+}
+
+/// The current path's (isConstrained, isExpensive).
+fn path_flags() -> Option<(bool, bool)> {
     use std::ffi::{c_char, c_void};
     #[link(name = "Network", kind = "framework")]
     unsafe extern "C" {
@@ -99,6 +110,7 @@ pub fn low_data_mode() -> Option<bool> {
         fn nw_path_monitor_cancel(monitor: *mut c_void);
         fn nw_path_get_status(path: *mut c_void) -> i32;
         fn nw_path_is_constrained(path: *mut c_void) -> bool;
+        fn nw_path_is_expensive(path: *mut c_void) -> bool;
         fn nw_release(obj: *mut c_void);
     }
     unsafe extern "C" {
@@ -109,7 +121,7 @@ pub fn low_data_mode() -> Option<bool> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     // The first update is the current path; the path object lives only for the handler's call.
     let handler = block2::RcBlock::new(move |path: *mut c_void| {
-        let _ = tx.try_send(unsafe { (nw_path_get_status(path) == SATISFIED).then(|| nw_path_is_constrained(path)) });
+        let _ = tx.try_send(unsafe { (nw_path_get_status(path) == SATISFIED).then(|| (nw_path_is_constrained(path), nw_path_is_expensive(path))) });
     });
     unsafe {
         let queue = dispatch_queue_create(c"app.autoheal.low-data".as_ptr(), std::ptr::null_mut());

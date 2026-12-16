@@ -84,12 +84,23 @@ impl Flags {
         self.hidden.retain(|(u, c, r)| (u.as_str(), c.as_str(), r.as_str()) != (user, category, root_cause));
     }
 
-    /// `user` doesn't see this flag (a `status` entry or a `flagged` event): dismissed for good (`p`, their prefs),
-    /// hidden for now, or an opt-in one (`quick::OPT_IN`) they didn't turn on (another user at this computer did).
+    /// `user` doesn't see this flag (a `status` entry or a `flagged` event): kept on purpose or dismissed for good (`p`,
+    /// their prefs), hidden for now, an opt-in one (`quick::OPT_IN`) they didn't turn on (another user at this computer
+    /// did), the organisation's, or a possibly deliberate state that doesn't depart from their baseline
+    /// (`Prefs::deviates`). The watcher's `internet.down` is never judged by the baseline: no internet is a fault.
     pub fn hidden_from(&self, user: &str, p: &Prefs, f: &Value) -> bool {
         let (c, r) = (f["category"].as_str().unwrap_or(""), f["root_cause"].as_str().unwrap_or(""));
         let opt_in = autoheal_core::quick::OPT_IN.contains(&r);
-        p.is_dismissed(c, r) || (opt_in && !p.opted_in().contains(&r)) || self.hidden.iter().any(|(u, hc, hr)| (u.as_str(), hc.as_str(), hr.as_str()) == (user, c, r))
+        let judged = !opt_in && r != autoheal_core::quick::internet_down().root_cause;
+        p.is_dismissed(c, r)
+            || (opt_in && !p.opted_in().contains(&r))
+            || self.hidden.iter().any(|(u, hc, hr)| (u.as_str(), hc.as_str(), hr.as_str()) == (user, c, r))
+            || (judged && !p.deviates(c, r, f["maybe_deliberate"] == true, f["policy"] == true))
+    }
+
+    /// Every flag now, for building a baseline (`prefs::ensure_baseline`).
+    pub fn current(&self) -> Vec<Flag> {
+        self.list.iter().map(|(f, _)| f.clone()).collect()
     }
 
     /// For `status`: the flags `user` sees, oldest first.

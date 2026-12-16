@@ -21,6 +21,7 @@ steps = [
 
 [[rule]]
 id = "pointer.touchpad_disabled"
+maybe_deliberate = true
 title = "Your touchpad is turned off"
 fixes = ["enable_touchpad"]
 problem = "The touchpad is switched off in Windows, so the pointer doesn't move."
@@ -39,6 +40,7 @@ steps = ["Restart the computer."]
 
 [[rule]]
 id = "pointer.touchpad_off"
+maybe_deliberate = true
 title = "The touchpad is off in Settings"
 fixes = ["turn_on_touchpad"]
 status = "needs_user"
@@ -52,6 +54,7 @@ steps = [
 
 [[rule]]
 id = "pointer.off_with_mouse"
+maybe_deliberate = true
 title = "The touchpad turns off with a mouse plugged in"
 status = "needs_user"
 problem = "The touchpad turns itself off while a mouse is connected, and a mouse (or its small USB receiver) is plugged in."

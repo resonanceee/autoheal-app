@@ -16,6 +16,7 @@ steps = ["Restart the computer."]
 
 [[rule]]
 id = "audio.device_disabled"
+maybe_deliberate = true
 title = "Your sound hardware is turned off"
 fixes = ["enable_sound_device"]
 problem = "The sound hardware is switched off in Windows, so there is no sound or no microphone."
@@ -31,6 +32,7 @@ steps = ["Plug the speakers or headphones in again (or turn them on if they are 
 
 [[rule]]
 id = "audio.speaker_muted"
+maybe_deliberate = true
 title = "Your sound is muted"
 fixes = ["unmute_speakers"]
 problem = "The sound is muted."
@@ -39,6 +41,7 @@ resolved = "The sound was muted · unmuted"
 
 [[rule]]
 id = "audio.speaker_volume_low"
+maybe_deliberate = true
 title = "Your volume is all the way down"
 fixes = ["turn_up_speakers"]
 problem = "The volume is turned all the way down."
@@ -53,6 +56,7 @@ steps = ["Plug the headset or microphone in again (or turn it on if it is wirele
 
 [[rule]]
 id = "audio.mic_muted"
+maybe_deliberate = true
 title = "Your microphone is muted"
 fixes = ["unmute_microphone"]
 problem = "The microphone is muted, so people in calls can't hear you."
@@ -61,6 +65,7 @@ resolved = "The microphone was muted · unmuted"
 
 [[rule]]
 id = "audio.mic_volume_low"
+maybe_deliberate = true
 title = "Your microphone is turned all the way down"
 fixes = ["turn_up_microphone"]
 problem = "The microphone is turned all the way down, so people in calls can't hear you."
@@ -69,6 +74,7 @@ resolved = "The microphone was all the way down · turned back up"
 
 [[rule]]
 id = "audio.mic_blocked"
+maybe_deliberate = true
 title = "Apps aren't allowed to use the microphone"
 fixes = ["allow_microphone"]
 status = "needs_user"
@@ -80,6 +86,7 @@ steps = ["Open {ui:settings} Settings, then Privacy & security, then Microphone.
 # Web browsers (Chrome, Edge, Brave, Vivaldi, Opera, Firefox): {browser} and {site} come from the finding.
 [[rule]]
 id = "audio.browser_mic_off_for_all_sites"
+maybe_deliberate = true
 title = "{browser} blocks the microphone for all websites"
 fixes = ["unblock_site_microphone"]
 status = "needs_user"
@@ -94,6 +101,7 @@ steps = [
 
 [[rule]]
 id = "audio.site_mic_blocked"
+maybe_deliberate = true
 title = "{site} can't use your microphone"
 fixes = ["unblock_site_microphone"]
 status = "needs_user"
@@ -108,7 +116,19 @@ steps = [
 
 [[rule]]
 id = "audio.browser_mic_policy"
+maybe_deliberate = true
+policy = true
 title = "{browser} isn't allowed to use the microphone"
 status = "needs_user"
-problem = "A setting put on this computer by whoever manages it (for example work or school) stops {browser} from using the microphone. Autoheal doesn't change those settings."
-steps = ["Ask whoever manages this computer to allow the microphone in {browser}.", "Until then, join the call in another browser or in the call's own app."]
+problem = "{browser} may not use the microphone. Your organisation set this. Ask your IT department."
+steps = ["Ask your IT department to allow the microphone in {browser}.", "Until then, join the call in another browser or in the call's own app."]
+
+# Group Policy or MDM (AppPrivacy LetAppsAccess*, 2 = force deny): the organisation's setting, never fixed or asked.
+[[rule]]
+id = "audio.mic_privacy_policy"
+maybe_deliberate = true
+policy = true
+title = "Your organisation blocks the microphone"
+status = "needs_user"
+problem = "Apps may not use the microphone. Your organisation set this. Ask your IT department."
+steps = ["Ask your IT department to allow the microphone."]

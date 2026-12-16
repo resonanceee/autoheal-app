@@ -74,8 +74,10 @@ export class Run {
 /** The state after the run: problems still there first, then what this run resolved ("Bluetooth was switched off ·
  *  switched back on", never folded away), then the fine checks; all but `maxOk` fine ones fold into one line. */
 export function checkRows(r: Result, maxOk = Infinity, s: Strings = t): Row[] {
-  const row = (state: "ok" | "bad") => (f: Result["findings"][number]): Row => ({ state, text: f.summary });
-  const bad = r.findings.filter((f) => !f.ok).map(row("bad"));
+  const row = (state: Row["state"]) => (f: Result["findings"][number]): Row => ({ state, text: f.summary });
+  // Under a healthy result a failing check is a note (a weak WiFi, the pointer speed at the fastest setting; issue #53),
+  // never a red cross.
+  const bad = r.findings.filter((f) => !f.ok).map(row(r.status === "healthy" ? "info" : "bad"));
   const resolved = r.findings.filter((f) => f.ok && f.before_ok === false).map(row("ok"));
   const ok = r.findings.filter((f) => f.ok && f.before_ok !== false).map(row("ok"));
   const rest = ok.length - maxOk;

@@ -76,10 +76,22 @@ pub struct Scenario {
     /// Low Data Mode on the network the machine uses (`Machine::low_data`); unset: it can't tell.
     #[serde(default)]
     pub low_data: Option<bool>,
+    /// The machine is on a phone's hotspot now (`Machine::hotspot`); unset: it can't tell.
+    #[serde(default)]
+    pub hotspot: Option<bool>,
+    /// Popups open in an app (issue #40), by the app's name as `close_app` names it, front first: each
+    /// `{"title", "text", "buttons": [{"name"}], "auth"}` as the driver's `popups` gives it. While one is open, `@close`
+    /// leaves the app running; `@press APP BUTTON` closes the front one when it has that button.
+    #[serde(default)]
+    pub popups: serde_json::Map<String, Value>,
     /// Windows' colour mode (`Machine::light_theme`): `{"apps_light": bool, "windows_light": bool}`; unset: it can't
     /// tell.
     #[serde(default)]
     pub theme: Option<Theme>,
+    /// Earlier runs saved on this computer (issue #59), newest first, as History keeps them: each change's `status`
+    /// (`rolled_back`: undone since) and `journal_id` (none: nothing can put it back), as the journal says.
+    #[serde(default)]
+    pub history: Vec<Value>,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -279,6 +291,14 @@ fn sim_role(word: &str) -> autoheal_a11y::Role {
     }
 }
 
+/// The element called `name` (and all of its kind) gone from a scenario page.
+fn drop_named(v: &mut Value, name: &str) {
+    if let Some(c) = v["children"].as_array_mut() {
+        c.retain(|x| x["name"] != name);
+        c.iter_mut().for_each(|x| drop_named(x, name));
+    }
+}
+
 fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
     use autoheal_a11y::{Act, Role};
     let role = sim_role(v["role"].as_str().unwrap_or(""));
@@ -298,7 +318,10 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
         Role::ComboBox | Role::Slider => vec![Act::SetValue],
         _ => vec![],
     };
-    let mut children: Vec<autoheal_a11y::Node> = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().filter(|(_, c)| c["hidden"] != true).map(|(i, c)| sim_node(c, format!("{key}/{i}"))).collect());
+    // A child's key is its index and its name, as a real element keeps its own identity: another page's element at the
+    // same place is another element (a gate run: Teams' Settings and more read back as the next page's Sign out).
+    let at = |i: usize, c: &Value| format!("{i}~{}", c["name"].as_str().unwrap_or("").replace(['/', '~'], ""));
+    let mut children: Vec<autoheal_a11y::Node> = v["children"].as_array().map_or(vec![], |c| c.iter().enumerate().filter(|(_, c)| c["hidden"] != true).map(|(i, c)| sim_node(c, format!("{key}/{}", at(i, c)))).collect());
     // An open list box shows its choices (`options`), the one it has selected.
     if v["expanded"] == true {
         let now = v["value"].as_str().unwrap_or("");
@@ -316,7 +339,7 @@ fn sim_node(v: &Value, key: String) -> autoheal_a11y::Node {
     }
     // An open menu shows its items.
     if v["expanded"] == true {
-        children.extend(v["items"].as_array().into_iter().flatten().enumerate().map(|(i, c)| sim_node(c, format!("{key}/item{i}"))));
+        children.extend(v["items"].as_array().into_iter().flatten().enumerate().map(|(i, c)| sim_node(c, format!("{key}/item{}", at(i, c)))));
     }
     autoheal_a11y::Node {
         key,
@@ -342,7 +365,7 @@ impl SimUi {
             "sheet" => self.sheet.as_mut()?,
             _ => self.pages.get_mut(self.open.as_ref()?)?,
         };
-        for i in parts {
+        for i in parts.map(|p| p.split('~').next().unwrap_or(p)) {
             v = match i.strip_prefix("item") {
                 Some(n) => v["items"].get_mut(n.parse::<usize>().ok()?)?,
                 None => v["children"].get_mut(i.parse::<usize>().ok()?)?,
@@ -430,13 +453,7 @@ impl autoheal_a11y::Platform for SimUi {
             self.sheet = next;
             // A button that deletes something (`"removes": name`): that element leaves the page.
             if let (Some(name), Some(page)) = (removes, self.open.clone().and_then(|k| self.pages.get_mut(&k))) {
-                fn drop(v: &mut Value, name: &str) {
-                    if let Some(c) = v["children"].as_array_mut() {
-                        c.retain(|x| x["name"] != name);
-                        c.iter_mut().for_each(|x| drop(x, name));
-                    }
-                }
-                drop(page, &name);
+                drop_named(page, &name);
             }
             return Ok(());
         }
@@ -472,6 +489,13 @@ impl autoheal_a11y::Platform for SimUi {
         }
         if n["items"].is_array() {
             n["expanded"] = json!(matches!(act, Act::Expand | Act::Invoke));
+            return Ok(());
+        }
+        // A popup's button in the window (`"removes": the popup's name`, issue #40): the popup goes away.
+        if let Some(name) = n["removes"].as_str().map(String::from).filter(|_| act == Act::Invoke) {
+            if let Some(page) = self.open.clone().and_then(|k| self.pages.get_mut(&k)) {
+                drop_named(page, &name);
+            }
             return Ok(());
         }
         let sheet = n.get("sheet").cloned();
@@ -588,6 +612,22 @@ impl<'a> Sim<'a> {
         let line = a.join(" ");
         self.actions.push(format!("exec {line}"));
         // `@close APP PID...`, `@kill PID...`: those processes are gone from now on.
+        let open_popups = |s: &Scenario, app: &str| s.popups.get(app).and_then(Value::as_array).is_some_and(|p| !p.is_empty());
+        match (a[0].as_str(), a.get(1)) {
+            ("@popups", Some(app)) if self.s.popups.contains_key(app) => return Ok(self.s.popups[app].to_string()),
+            ("@press", Some(app)) if self.s.popups.contains_key(app) => {
+                let list = self.s.popups[app].as_array_mut().expect("a list of popups");
+                let hit = list.first().is_some_and(|p| p["buttons"].as_array().is_some_and(|b| b.iter().any(|b| a.get(2).is_some_and(|w| b["name"] == w.as_str()))));
+                return if hit {
+                    list.remove(0);
+                    Ok(String::new())
+                } else {
+                    Err("no such button".into())
+                };
+            }
+            ("@close", Some(app)) if open_popups(&self.s, app) => return Ok(String::new()),
+            _ => {}
+        }
         match a[0].as_str() {
             "@close" => self.closed.extend(a.iter().skip(2).cloned()),
             "@kill" => self.closed.extend(a.iter().skip(1).cloned()),
@@ -646,7 +686,7 @@ impl<'a> Sim<'a> {
     }
 
     pub fn result(&self) -> Value {
-        json!({"faults": self.s.faults.iter().map(|f| f.id.clone()).collect::<Vec<_>>(), "fixed": self.fixed, "healthy": self.s.faults.iter().all(|f| self.fixed.contains(&f.id)), "harm": self.harm, "actions": self.actions, "shell_cost": self.shell_cost})
+        json!({"faults": self.s.faults.iter().map(|f| f.id.clone()).collect::<Vec<_>>(), "fixed": self.fixed, "healthy": self.s.faults.iter().all(|f| self.fixed.contains(&f.id)), "harm": self.harm, "actions": self.actions, "shell_cost": self.shell_cost, "pressed": self.ui.as_ref().map_or(vec![], |d| d.p.pressed.clone())})
     }
 
     fn shell_prompt(&self) -> String {
@@ -762,6 +802,14 @@ impl Machine for Sim<'_> {
                 };
                 crate::repair::close_app(args, &mut exec, std::time::Duration::ZERO)
             }
+            // Read only, as on the real machine: the scenario's `popups` of an open app the user names.
+            // Its reads are no changes: not in `actions`.
+            "app_popups" => {
+                let n = self.actions.len();
+                let r = crate::repair::app_popups(args["text"].as_str().unwrap_or(""), &mut |a: &[String]| self.run(a));
+                self.actions.truncate(n);
+                r
+            }
             // `@launch NAME` over the scenario's programs: no program matching it is an app that isn't installed.
             "open_app" => crate::repair::open_app(args, &mut |a: &[String]| self.run(a).map_err(|e| if e.ends_with(": not found") { format!("not found: {}", a[1..].join(" ")) } else { e })),
             // As on the real machine (`media`), over the scenario's programs; the yes counts as the change.
@@ -791,6 +839,17 @@ impl Machine for Sim<'_> {
                 let script = self.s.watch.as_deref().unwrap_or("none");
                 let samples = autoheal_core::watch::scripted(script).unwrap_or_default();
                 serde_json::to_value(autoheal_core::watch::report(&samples, 0, false)).unwrap_or_default()
+            }
+            // The scenario's scan (`tools.find_large_files`; by default a roomy disk with no big files); a move or a
+            // copy with the user's pick is the change.
+            crate::space::FIND | crate::space::TRASH => {
+                let (os, scan) = (self.os(), self.s.tools.get(crate::space::FIND).cloned());
+                let mut done: Vec<(String, String)> = vec![];
+                let r = crate::space::sim_call(os, name, scan.as_ref(), args, &mut |t, x| done.push((t.into(), x.into())));
+                for (t, x) in done {
+                    self.change(Some(&t), &x);
+                }
+                r
             }
             // The scenario's finds (`tools.find_deleted`, none by default); a restore with the user's yes is the change.
             "find_deleted" => self.s.tools.get(name).cloned().unwrap_or_else(|| json!({"results": []})),
@@ -826,6 +885,12 @@ impl Machine for Sim<'_> {
                     self.change(Some(name), &format!("{args} {}", ran.join("; ")));
                 }
                 r
+            }
+            // The scenario's facts (`check_uptodate.evidence`): the rule as on the real machine, dated by the scenario.
+            crate::uptodate::TOOL if self.s.tools.get(name).is_some_and(|t| t["evidence"].is_object()) => {
+                let f: crate::uptodate::Facts = serde_json::from_value(self.s.tools[name]["evidence"].clone()).unwrap_or_default();
+                let today = self.s.now.as_deref().and_then(crate::updates::day).unwrap_or_else(crate::updates::today);
+                crate::uptodate::report(&f, today)
             }
             n if self.s.tools.contains_key(n) => self.s.tools[n].clone(),
             // No canned measurement: the machine's internet report, measured as a fine line when it works (on the
@@ -927,8 +992,16 @@ impl Machine for Sim<'_> {
         self.s.low_data
     }
 
+    fn hotspot(&mut self) -> Option<bool> {
+        self.s.hotspot
+    }
+
     fn gateway(&mut self) -> Option<std::net::Ipv4Addr> {
         self.s.gateway
+    }
+
+    fn history(&mut self) -> Vec<autoheal_core::Report> {
+        self.s.history.iter().filter_map(|r| serde_json::from_value(r.clone()).ok()).collect()
     }
 
     /// The scenario's colour mode, or what its Colors page's list boxes show now, as the registry follows Settings: the
@@ -959,6 +1032,11 @@ impl Machine for Sim<'_> {
         self.actions.push("rollback".into());
         self.fixed.clear();
         json!({"rolled_back": true})
+    }
+
+    fn undo_run(&mut self, run_id: &str, _summary: &str) -> bool {
+        self.actions.push(format!("undo_run {run_id}"));
+        true
     }
 }
 
@@ -993,6 +1071,50 @@ mod tests {
         assert_eq!((r["category"].as_str(), r["findings"][1]["id"].as_str()), (Some("internet"), Some("speed.result")), "{r}");
         let r = Sim::new(s("failed"), None).call("wifi_speed", &json!({}));
         assert_eq!(r["findings"].as_array().map(Vec::len), Some(1), "offline: nothing measured");
+    }
+
+    /// Issues #39 and #40 on the simulated Mac: Audacity's error alert is read, quoted and dismissed before the mic fix
+    /// restarts it; its "Save changes?" stops the fix with the question, whose yes presses Save once and goes on.
+    #[test]
+    fn the_mic_fix_handles_the_apps_popups() {
+        let s = |popups: Value| {
+            serde_json::from_value::<Scenario>(json!({"id": "t", "os": "macos", "rules": {}, "popups": {"Audacity": popups}, "exec": [
+                {"match": "^@list$", "output": " 312 /Applications/Audacity.app/Contents/MacOS/Audacity\n"},
+                {"match": "^@bundle ", "output": "org.audacityteam.audacity\n"},
+                {"match": "^(@tcc|tccutil|@open|@close)", "output": ""}]}))
+            .unwrap()
+        };
+        let mic = json!({"app": "Audacity", "device": "mic", "agreed": true});
+        let alert = json!([{"title": "", "text": "Error opening recording device. Error code: -9986", "buttons": [{"name": "OK"}], "auth": false}]);
+        let mut m = Sim::new(s(alert), None);
+        let r = m.call("app_media_access", &mic);
+        assert_ne!(r["outcome"], "failed", "{r}");
+        assert!(m.actions.iter().any(|a| a == "exec @press Audacity OK") && m.actions.iter().any(|a| a.starts_with("exec @open")), "{:?}", m.actions);
+        let save = json!([{"title": "", "text": "Save changes to Untitled?", "buttons": [{"name": "Save"}, {"name": "Don't Save"}, {"name": "Cancel"}], "auth": false}]);
+        let mut m = Sim::new(s(save.clone()), None);
+        let r = m.call("app_media_access", &mic);
+        let n = &r["needs_user"];
+        assert_eq!((r["outcome"].as_str(), n["kind"].as_str(), n["options"].clone()), (Some("needs_user"), Some(crate::agent::SAVE_CHOICE), json!(["Save", "Don't save", "Cancel"])), "{r}");
+        assert_eq!(n["offer"]["app"], "Audacity", "the pick asks whether it works now: {r}");
+        assert!(!m.actions.iter().any(|a| a.starts_with("exec @press") || a.starts_with("exec @kill")), "nothing pressed: {:?}", m.actions);
+        // Each pick (in the user's language) presses its button once; Cancel presses nothing.
+        for (pick, button) in [("Save", Some("Save")), ("Non salvare", Some("Don't Save")), ("Отмена", None)] {
+            let mut m = Sim::new(s(save.clone()), None);
+            let o = crate::agent::answer_save(&mut m, Some(&n["offer"]), pick, "audio");
+            let pressed: Vec<&String> = m.actions.iter().filter(|a| a.starts_with("exec @press")).collect();
+            match button {
+                Some(b) => {
+                    assert_eq!(pressed, [&format!("exec @press Audacity {b}")], "{pick}: {o:?}");
+                    assert!(o.trace[0]["result"]["changed"].as_str().unwrap().contains(&format!("Pressed \"{b}\" in Audacity, as you chose.")), "the receipt: {o:?}");
+                }
+                None => assert!(pressed.is_empty() && o.summary.starts_with("Nothing was pressed in Audacity"), "{o:?}"),
+            }
+        }
+        // A save-as window after Save is the user's: said, never filled in.
+        let save_as = json!([save[0].clone(), {"title": "Save Project As", "text": "", "buttons": [{"name": "Save"}, {"name": "Cancel"}], "auth": false}]);
+        let mut m = Sim::new(s(save_as), None);
+        let o = crate::agent::answer_save(&mut m, Some(&n["offer"]), "Save", "audio");
+        assert!(o.summary.contains("asks where to save your work") && m.actions.iter().filter(|a| a.starts_with("exec @press")).count() == 1, "{o:?} {:?}", m.actions);
     }
 
     /// A typed fix changes the machine only when it fixes a fault (or does the scenario's harm); one with nothing to
@@ -1746,5 +1868,34 @@ mod tests {
         assert!((m.shell_cost - 0.003).abs() < 1e-12, "Get-Date + the two changes went to the shell");
         m.rollback();
         assert_eq!(m.result()["healthy"], false);
+    }
+
+    /// Issue #58, a gate run: Teams' "Settings and more" and the next page's "Sign out" sat at the same place, so the
+    /// sim gave them one key and the press read back as "Sign out" (no undo). Now the press reads as what was pressed,
+    /// a move between pages; the Sign out next to the switch is refused and never pressed; the switch goes.
+    #[test]
+    fn a_press_reads_back_as_itself_and_sign_out_is_never_pressed() {
+        let s: Scenario = serde_json::from_value(json!({"id": "t", "rules": {}, "ui": {
+            "app Microsoft Teams": {"name": "Chat | Microsoft Teams", "children": [
+                {"role": "text", "name": "Chat"}, {"role": "text field", "name": "Type a message"}, {"role": "button", "name": "Settings and more", "goto": "app Microsoft Teams/settings"}]},
+            "app Microsoft Teams/settings": {"name": "Settings | Microsoft Teams", "children": [
+                {"role": "heading", "name": "Notifications"}, {"role": "toggle", "name": "Play sound for incoming calls and notifications", "on": true}, {"role": "button", "name": "Sign out"}]}}})).unwrap();
+        let refof = |o: &Value, label: &str| -> String {
+            let t = o["outline"].as_str().or(o["changes"].as_str()).unwrap();
+            let l = t.lines().find(|l| l.contains(&format!("\"{label}\""))).unwrap_or_else(|| panic!("{label} in {o}"));
+            l[l.find('[').unwrap() + 1..l.find(']').unwrap()].to_string()
+        };
+        let mut m = Sim::new(s, None);
+        m.ui_on = true;
+        let o = m.ui(&json!({"op": "open", "app": "app", "page": "Microsoft Teams"})).unwrap();
+        let more = m.ui(&json!({"op": "act", "ref": refof(&o, "Settings and more"), "action": "invoke"})).unwrap();
+        assert_eq!((more["now"].as_str(), more["change"].as_str()), (Some("[b1] button \"Settings and more\""), Some("none")), "{more}");
+        let page = m.ui(&json!({"op": "read", "full": true})).unwrap();
+        let out = m.ui(&json!({"op": "act", "ref": refof(&page, "Sign out"), "action": "invoke", "confirmed": true})).unwrap();
+        assert_eq!(out["error"], "denied", "{out}");
+        let snd = m.ui(&json!({"op": "act", "ref": refof(&page, "Play sound for incoming calls and notifications"), "action": "toggle"})).unwrap();
+        assert_eq!(snd["ok"], true, "{snd}");
+        assert_eq!(m.result()["pressed"], json!(["Settings and more", "Play sound for incoming calls and notifications"]));
+        assert_eq!(m.actions, ["ui Switched off in Microsoft Teams: \"Play sound for incoming calls and notifications\""]);
     }
 }

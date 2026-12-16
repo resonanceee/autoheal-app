@@ -23,6 +23,10 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Ask Autoheal's Add photo (issue #46): the web view's photo picker offers Take Photo, which iOS refuses (and the
+	     app quits) without this line. English only: the iOS build bundles no InfoPlist.strings yet. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo for Autoheal to read, like the router's lights or an error on a screen.</string>
 	<!-- Only HTTPS and the OS's own crypto: no export compliance paperwork per build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>

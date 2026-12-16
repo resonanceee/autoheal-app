@@ -136,7 +136,8 @@ pub fn turn(owner: &str, conv: &str, p: &Value, v: Result<&Value, &String>) {
         // A yes or no to an offer (a password question's answer is redacted by its key).
         (Some(a), _) => ("click", json!({"action": "answer", "answer": a})),
         (None, true) => ("click", json!({"action": "still_not_working", "text": p["text"]})),
-        (None, false) => ("user", json!({"text": p["text"], "category": p["category"]})),
+        // Photos are never shared: only how many there were.
+        (None, false) => ("user", json!({"text": p["text"], "category": p["category"], "photos": p["images"].as_array().map_or(0, Vec::len)})),
     };
     record(owner, conv, lang, kind, data);
     let run = LAST_RUN.lock().unwrap_or_else(|e| e.into_inner()).take();

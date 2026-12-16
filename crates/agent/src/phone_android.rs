@@ -256,7 +256,7 @@ pub enum Fail {
     NotFound,
     /// The phone has not allowed this computer (its "Allow USB debugging?" question).
     NotAllowed,
-    /// Another program (adb) holds the phone.
+    /// Another program (an adb server: adb, Android Studio, scrcpy) holds the phone.
     Busy,
     /// Windows: no USB driver for the phone's debugging interface.
     NoDriver,
@@ -274,17 +274,22 @@ pub fn not_read(f: &Fail) -> Value {
     let (id, summary, steps): (&str, String, Vec<&str>) = match f {
         Fail::NotFound => ("phone.not_found", "No Android phone with USB debugging is plugged in. Switch USB debugging on once, then plug the phone in:".into(), ENABLE.to_vec()),
         Fail::NotAllowed => ("phone.not_allowed", "The phone has not allowed this computer yet.".into(), ENABLE[2..].to_vec()),
-        Fail::Busy => ("phone.busy", "Another program on this computer is using the phone's USB debugging (adb, Android Studio). Close it, then try again.".into(), vec![]),
+        Fail::Busy => ("phone.busy", "Another program on this computer is using the phone (Android tools). Close it, then check again.".into(), vec![]),
         Fail::NoDriver => (
             "phone.no_driver",
             "Windows has no driver for the phone's USB debugging.".into(),
             vec!["Install the phone maker's USB driver (or Google's USB driver), then unplug the phone and plug it in again.", "Phones with Android 10 or later need no driver: update the phone if you can."],
         ),
-        Fail::Other(e) => ("phone.unreadable", format!("Autoheal could not read the phone: {e}"), vec!["Unplug the phone, plug it in again and unlock it, then try again."]),
+        Fail::Other(_) => ("phone.unreadable", "Autoheal could not read the phone.".into(), vec!["Unplug the phone, plug it in again and unlock it, then try again."]),
+    };
+    // The library's own error text is for Details (History, the report), never the answer's line.
+    let evidence = match f {
+        Fail::Other(e) => json!({"error": e}),
+        _ => json!({}),
     };
     json!({
         "category": "phone", "platform": "android", "status": "needs_user", "root_cause": id, "summary": summary,
-        "findings": [finding(id, false, summary.clone(), json!({}))], "actions": [], "steps_for_user": steps,
+        "findings": [finding(id, false, summary.clone(), evidence)], "actions": [], "steps_for_user": steps,
     })
 }
 
@@ -307,12 +312,23 @@ mod usb {
     use adb_client::{ADBDeviceExt, RustADBError};
     use std::path::{Path, PathBuf};
 
+    /// The port an adb server listens on (adb itself, Android Studio, scrcpy all start one).
+    pub(super) const ADB_PORT: u16 = 5037;
+
+    /// An adb server runs on this computer: it holds the phone's USB interface, so libusb gets Access denied or Busy.
+    pub(super) fn adb_server(port: u16) -> bool {
+        std::net::TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), std::time::Duration::from_millis(300)).is_ok()
+    }
+
     /// What an adb_client error means for the user. `windows`: a USB interface libusb can't open there has no WinUSB
-    /// driver bound (Android 10 and later bind it by themselves).
-    pub(super) fn fail_of(e: &RustADBError, windows: bool) -> Fail {
+    /// driver bound (Android 10 and later bind it by themselves). `adb`: an adb server runs here (`adb_server`).
+    pub(super) fn fail_of(e: &RustADBError, windows: bool, adb: bool) -> Fail {
+        use rusb::Error as U;
         match e {
-            RustADBError::DeviceNotFound(_) | RustADBError::USBDeviceNotFound(..) | RustADBError::UsbError(rusb::Error::NoDevice) => Fail::NotFound,
-            RustADBError::DeviceBusy | RustADBError::UsbError(rusb::Error::Busy) => Fail::Busy,
+            RustADBError::DeviceNotFound(_) | RustADBError::USBDeviceNotFound(..) | RustADBError::UsbError(U::NoDevice) => Fail::NotFound,
+            RustADBError::DeviceBusy | RustADBError::UsbError(U::Busy) => Fail::Busy,
+            // issue #49: an adb server holding the interface, not missing permissions or a driver.
+            RustADBError::UsbError(U::Access | U::Io | U::Other | U::NotSupported | U::NotFound) if adb => Fail::Busy,
             // The phone waits for the user's Allow (10 s per try), or answered the key with another AUTH.
             RustADBError::UsbError(rusb::Error::Timeout) | RustADBError::WrongResponseReceived(..) | RustADBError::ADBRequestFailed(_) => Fail::NotAllowed,
             RustADBError::UsbError(rusb::Error::NotSupported | rusb::Error::NotFound | rusb::Error::Access) if windows => Fail::NoDriver,
@@ -343,14 +359,14 @@ mod usb {
     pub(super) fn read(data: &Path, say: &mut dyn FnMut(&str)) -> Result<Raw, Fail> {
         let windows = cfg!(windows);
         let key = key(data).map_err(Fail::Other)?;
-        let phones = find_all_connected_adb_devices().map_err(|e| fail_of(&e, windows))?;
+        let phones = find_all_connected_adb_devices().map_err(|e| fail_of(&e, windows, adb_server(ADB_PORT)))?;
         let p = phones.first().ok_or(Fail::NotFound)?;
         // About a minute for the user to unlock the phone and tap Allow.
         let mut tries = 0;
         let d = loop {
             match ADBUSBDevice::new_with_custom_private_key(p.vendor_id, p.product_id, &key) {
                 Ok(d) => break d,
-                Err(e) => match fail_of(&e, windows) {
+                Err(e) => match fail_of(&e, windows, adb_server(ADB_PORT)) {
                     Fail::NotAllowed if tries < 6 => {
                         tries += 1;
                         say(ALLOW);
@@ -453,6 +469,14 @@ mod tests {
         assert_eq!((r["category"].as_str(), r["status"].as_str(), r["root_cause"].as_str()), (Some("phone"), Some("needs_user"), Some("phone.not_found")));
         assert!(r["steps_for_user"][0].as_str().unwrap().contains("Build number 7 times"));
         assert_eq!(not_read(&Fail::NoDriver)["steps_for_user"].as_array().unwrap().len(), 2);
+        // issue #49: the library's error never is the answer's line, only Details' evidence.
+        let r = not_read(&Fail::Other("USB Error: Access denied (insufficient permissions)".into()));
+        assert_eq!(r["summary"], "Autoheal could not read the phone.");
+        assert_eq!(r["findings"][0]["evidence"]["error"], "USB Error: Access denied (insufficient permissions)");
+        // Another program holds the phone: closing it is the step, so no unplugging steps.
+        let r = not_read(&Fail::Busy);
+        assert!(r["summary"].as_str().unwrap().starts_with("Another program on this computer is using the phone"));
+        assert!(r["steps_for_user"].as_array().unwrap().is_empty());
     }
 
     /// The Windows branches, checked on any OS: libusb errors of an interface without WinUSB mean a missing driver.
@@ -460,12 +484,27 @@ mod tests {
     #[test]
     fn usb_errors_mean_what_the_user_must_do() {
         use adb_client::RustADBError as E;
-        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::NotSupported), true), Fail::NoDriver);
-        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Access), true), Fail::NoDriver);
-        assert!(matches!(usb::fail_of(&E::UsbError(rusb::Error::Access), false), Fail::Other(_)));
-        assert_eq!(usb::fail_of(&E::DeviceBusy, false), Fail::Busy);
-        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Timeout), true), Fail::NotAllowed);
-        assert_eq!(usb::fail_of(&E::DeviceNotFound("x".into()), true), Fail::NotFound);
+        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::NotSupported), true, false), Fail::NoDriver);
+        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Access), true, false), Fail::NoDriver);
+        assert!(matches!(usb::fail_of(&E::UsbError(rusb::Error::Access), false, false), Fail::Other(_)));
+        assert_eq!(usb::fail_of(&E::DeviceBusy, false, false), Fail::Busy);
+        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Timeout), true, false), Fail::NotAllowed);
+        assert_eq!(usb::fail_of(&E::DeviceNotFound("x".into()), true, false), Fail::NotFound);
+        // issue #49: an adb server running (the owner's Mac) makes Access denied mean another program, on any OS.
+        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Access), false, true), Fail::Busy);
+        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Access), true, true), Fail::Busy);
+        assert_eq!(usb::fail_of(&E::UsbError(rusb::Error::Timeout), false, true), Fail::NotAllowed, "a phone waiting for Allow stays that");
+    }
+
+    /// An adb server is seen by its listening port; nothing listening: none.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn an_adb_server_is_seen_by_its_port() {
+        let l = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(usb::adb_server(port));
+        drop(l);
+        assert!(!usb::adb_server(port));
     }
 
     /// The key is made once and kept: the phone's "Always allow" remembers it.

@@ -222,7 +222,8 @@ pub fn mac_facts(needle: &str, home: &str, user: &mut Run, root: &mut Run) -> Va
     let default = user(&["/usr/bin/defaults", "read", "com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers"]).map(|t| ls_default_browser(&t)).unwrap_or_default();
     let mut login = root(&["/usr/bin/sfltool", "dumpbtm"]).map(|t| btm_enabled(&t)).unwrap_or_default();
     for d in [format!("{home}/Library/LaunchAgents"), "/Library/LaunchAgents".to_string()] {
-        login.extend(std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()));
+        // A launch agent left behind by an uninstalled app starts nothing (issue #52).
+        login.extend(std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| autoheal_core::health::login_item_live(&e.path())).map(|e| e.file_name().to_string_lossy().into_owned()));
     }
     json!({"apps": apps, "default_browser": default, "login": login})
 }
@@ -304,34 +305,39 @@ pub fn linux_facts(needle: &str, home: &str, root: &mut Run, user: &mut Run) -> 
     let default = user(&["xdg-settings", "get", "default-web-browser"]).unwrap_or_default().trim().to_string();
     let login: Vec<String> = [format!("{home}/.config/autostart"), "/etc/xdg/autostart".to_string()]
         .iter()
-        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| autoheal_core::health::login_item_live(&e.path())).map(|e| e.file_name().to_string_lossy().into_owned()))
         .collect();
     json!({"apps": apps, "default_browser": default, "login": login})
 }
 
 /// `@app-info` on Windows, run as SYSTEM: installed programs (machine and the signed-in user's Uninstall keys, Store
 /// packages) whose name has `needle`, the user's https handler (UserChoice ProgId) and their startup entries (Run keys,
-/// Startup folders). One JSON object.
+/// Startup folders). One JSON object. Leftovers of an uninstalled program (an Uninstall entry, Run value or shortcut
+/// whose files are gone, `winlogic::GONE`) are left out: they are not the app (issue #52).
 pub fn win_script(needle: &str) -> String {
     format!(
-        r#"$n = {n}; $sid = $null; $u = (Get-CimInstance Win32_ComputerSystem).UserName
+        r#"{GONE}
+$n = {n}; $sid = $null; $u = (Get-CimInstance Win32_ComputerSystem).UserName
 if ($u) {{ $sid = ([Security.Principal.NTAccount]$u).Translate([Security.Principal.SecurityIdentifier]).Value }}
 $roots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
 if ($sid) {{ $roots += "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVersion\Uninstall" }}
-$apps = @(foreach ($r in $roots) {{ Get-ChildItem $r -EA SilentlyContinue | % {{ Get-ItemProperty $_.PSPath -EA SilentlyContinue }} | ? {{ $_.DisplayName -like "*$n*" }} | % {{ @{{name="$($_.DisplayName)"; installed="$($_.InstallDate)"; publisher="$($_.Publisher)"; version="$($_.DisplayVersion)"; path="$($_.InstallLocation)"; source=$(if ($r -like 'Registry::HKU*') {{ 'installed for this user only' }} else {{ 'installed for all users' }})}} }} }})
+$apps = @(foreach ($r in $roots) {{ Get-ChildItem $r -EA SilentlyContinue | % {{ Get-ItemProperty $_.PSPath -EA SilentlyContinue }} | ? {{ $_.DisplayName -like "*$n*" -and -not (left $_) }} | % {{ @{{name="$($_.DisplayName)"; installed="$($_.InstallDate)"; publisher="$($_.Publisher)"; version="$($_.DisplayVersion)"; path="$($_.InstallLocation)"; source=$(if ($r -like 'Registry::HKU*') {{ 'installed for this user only' }} else {{ 'installed for all users' }})}} }} }})
 $apps += @(Get-AppxPackage -AllUsers -Name "*$n*" -EA SilentlyContinue | ? {{ -not $_.IsFramework }} | % {{ @{{name="$($_.Name)"; installed=''; publisher="$($_.PublisherId)"; version="$($_.Version)"; path="$($_.InstallLocation)"; source='Microsoft Store'}} }})
-$def = ''; $run = @()
+$def = ''; $run = @(); $prof = $null
+function links($d) {{ Get-ChildItem $d -File -EA SilentlyContinue | ? {{ $_.Name -ne 'desktop.ini' -and -not (lnkgone $_.FullName) }} | % {{ $_.Name }} }}
 if ($sid) {{
   $def = "$((Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice" -EA SilentlyContinue).ProgId)"
   $keys = @("Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVersion\Run")
   $prof = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -EA SilentlyContinue).ProfileImagePath
-  if ($prof) {{ $run += @(Get-ChildItem "$prof\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" -EA SilentlyContinue | % {{ $_.Name }}) }}
+  if ($prof) {{ $run += @(links "$prof\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup") }}
 }} else {{ $keys = @() }}
 $keys += @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')
-foreach ($k in $keys) {{ $p = Get-ItemProperty $k -EA SilentlyContinue; if ($p) {{ $run += @($p.PSObject.Properties | ? {{ $_.Name -notlike 'PS*' }} | % {{ "$($_.Name) $($_.Value)" }}) }} }}
-$run += @(Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp" -EA SilentlyContinue | % {{ $_.Name }})
+foreach ($k in $keys) {{ $i = Get-Item $k -EA SilentlyContinue; $pf = if ($k -like 'Registry::HKU*') {{ $prof }}
+  if ($i) {{ $run += @($i.GetValueNames() | ? {{ $_ }} | % {{ $c = "$($i.GetValue($_, $null, 'DoNotExpandEnvironmentNames'))"; if (-not (gone $c $pf)) {{ "$_ $c" }} }}) }} }}
+$run += @(links "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp")
 @{{apps=$apps; default_browser=$def; login=$run}}"#,
-        n = autoheal_core::q(needle)
+        n = autoheal_core::q(needle),
+        GONE = autoheal_core::winlogic::GONE
     )
 }
 

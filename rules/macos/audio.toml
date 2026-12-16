@@ -14,6 +14,7 @@ steps = ["Plug the speakers or headphones in again (or turn them on if they are 
 
 [[rule]]
 id = "audio.speaker_muted"
+maybe_deliberate = true
 title = "Your sound is muted"
 fixes = ["unmute_speakers"]
 problem = "The sound is muted."
@@ -22,6 +23,7 @@ resolved = "The sound was muted · unmuted"
 
 [[rule]]
 id = "audio.speaker_volume_low"
+maybe_deliberate = true
 title = "Your volume is all the way down"
 fixes = ["turn_up_speakers"]
 problem = "The volume is turned all the way down."
@@ -37,6 +39,7 @@ steps = ["Plug the headset or microphone in again (or turn it on if it is Blueto
 
 [[rule]]
 id = "audio.mic_muted"
+maybe_deliberate = true
 title = "Your microphone is muted"
 fixes = ["unmute_microphone"]
 problem = "The microphone is muted, so people in calls can't hear you."
@@ -45,6 +48,7 @@ resolved = "The microphone was muted · unmuted"
 
 [[rule]]
 id = "audio.mic_volume_low"
+maybe_deliberate = true
 title = "Your microphone is turned all the way down"
 fixes = ["turn_up_microphone"]
 problem = "The microphone is turned all the way down, so people in calls can't hear you."
@@ -63,6 +67,7 @@ steps = ["Open {ui:settings} System Settings, then {ui:privacy} Privacy & Securi
 # Web browsers (Chrome, Edge, Brave, Arc, Vivaldi, Opera, Firefox, Safari): {browser} and {site} come from the finding.
 [[rule]]
 id = "audio.browser_mic_off_for_all_sites"
+maybe_deliberate = true
 os_limit = false
 title = "{browser} blocks the microphone for all websites"
 fixes = ["unblock_site_microphone"]
@@ -78,6 +83,7 @@ steps = [
 
 [[rule]]
 id = "audio.site_mic_blocked"
+maybe_deliberate = true
 os_limit = false
 title = "{site} can't use your microphone"
 fixes = ["unblock_site_microphone"]
@@ -93,8 +99,10 @@ steps = [
 
 [[rule]]
 id = "audio.browser_mic_policy"
+maybe_deliberate = true
+policy = true
 os_limit = false
 title = "{browser} isn't allowed to use the microphone"
 status = "needs_user"
-problem = "A setting put on this Mac by whoever manages it (for example work or school) stops {browser} from using the microphone. Autoheal doesn't change those settings."
-steps = ["Ask whoever manages this Mac to allow the microphone in {browser}.", "Until then, join the call in another browser or in the call's own app."]
+problem = "{browser} may not use the microphone. Your organisation set this. Ask your IT department."
+steps = ["Ask your IT department to allow the microphone in {browser}.", "Until then, join the call in another browser or in the call's own app."]

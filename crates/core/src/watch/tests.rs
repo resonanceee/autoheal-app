@@ -13,6 +13,7 @@ fn every_scripted_class_is_told_apart() {
         ("router_hangs", "watch.router_hangs", 2),
         ("router_restarts", "watch.router_restarts", 2),
         ("router_restarts_wired", "watch.router_restarts", 2),
+        ("router_restarts_once", "watch.router_restarts", 1),
         ("line", "watch.line", 2),
         ("line_reconnect", "watch.line", 2),
         ("line_restarts", "watch.line_restarts", 2),
@@ -94,7 +95,7 @@ fn local_clock() {
 
 #[test]
 fn texts_have_no_dash_separators() {
-    for name in ["none", "wifi", "weak_wifi", "router_hangs", "router_restarts", "line", "line_restarts", "dns"] {
+    for name in ["none", "wifi", "weak_wifi", "router_hangs", "router_restarts", "router_restarts_once", "line", "line_restarts", "dns"] {
         let r = report(&of(name), 0, false);
         for t in std::iter::once(&r.summary).chain(&r.steps_for_user).chain(std::iter::once(&r.details)) {
             assert!(!t.contains('—') && !t.contains(" – "), "{name}: {t}");
@@ -109,4 +110,16 @@ fn a_wifi_down_while_everything_answers_is_no_drop() {
         x.wifi = Some(Link::default());
     }
     assert!(drops(&s).is_empty(), "the lab laptop on Ethernet with its Wi-Fi off: {:?}", drops(&s));
+}
+
+#[test]
+fn a_router_that_restarts_again_and_again_is_a_reboot_loop() {
+    // Issue #34: twice or more by itself is a loop (power adapter or the router), never "restart the router".
+    let r = report(&of("router_restarts"), 0, false);
+    assert!(r.summary.starts_with("Your router keeps restarting by itself"), "{}", r.summary);
+    assert!(r.steps_for_user.iter().any(|s| s.contains("another power adapter")) && r.steps_for_user.iter().any(|s| s.contains("replace")), "{:?}", r.steps_for_user);
+    assert!(!r.steps_for_user.iter().any(|s| s.starts_with("Restart")), "{:?}", r.steps_for_user);
+    // Once is no loop yet.
+    let r = report(&of("router_restarts_once"), 0, false);
+    assert!(r.summary.starts_with("Your router restarted itself while I watched"), "{}", r.summary);
 }

@@ -1,7 +1,12 @@
 #!/bin/sh
-# remove keeps /var/lib/autoheal (history, undo records); purge deletes it.
+# remove keeps /var/lib/autoheal (history, undo records, sign-in, settings) but drops its scratch and download folders;
+# purge deletes it. Per-user data (~/.local/share/com.autoheal.app, ~/.cache/com.autoheal.app) is the user's to delete:
+# Debian policy keeps package scripts out of home folders.
 set -e
 [ -d /run/systemd/system ] && systemctl daemon-reload || true
+if [ "$1" = remove ]; then
+  rm -rf /var/lib/autoheal/tmp /var/lib/autoheal/update
+fi
 if [ "$1" = purge ]; then
   rm -rf /var/lib/autoheal /run/autoheal
 fi

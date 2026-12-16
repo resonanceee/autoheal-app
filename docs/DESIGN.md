@@ -134,8 +134,13 @@ Tauri's NSIS bundle, per-machine (`app/src-tauri/tauri.installer.conf.json`, hoo
 `vault-drivers --local` when no driver is saved yet. Upgrade = run the new setup: same hook, service stopped, exe
 replaced, started; the data dir is kept. Languages: English, Italian, German, Russian (`languages`; NSIS picks the
 Windows display language, English otherwise); each has `windows/<Language>.nsh` = Tauri's strings for it plus
-Autoheal's `deleteAppData` and `serviceFailed` (`customLanguageFiles` replaces Tauri's whole file). Uninstall: `service uninstall` (also removes a leftover `autoheal-settings`
-task), then `bin\` is deleted; the whole data dir only when the uninstall page's checkbox is ticked.
+Autoheal's `deleteAppData`, `serviceFailed` and `restartToFinish` (`customLanguageFiles` replaces Tauri's whole file). Uninstall: `service uninstall` (also removes a leftover `autoheal-settings`
+task), every process run from the install dir or `bin\` (tray app, a console `autoheal.exe`) and the app's WebView2
+processes are ended, then `bin\`, `tmp\`, `update\`, the speech model (`%APPDATA%\com.autoheal.app\models`), the installer's
+`Software\Autoheal` keys and Windows' tray records of `autoheal-app.exe` are deleted. The user's data (history, Undo
+records, sign-in, settings: the data dir, `%APPDATA%`/`%LOCALAPPDATA%\com.autoheal.app`) goes only when the uninstall
+page's "Also remove my data" checkbox is ticked, or silently with `uninstall.exe /S /DELETEAPPDATA` (issue #55). A file
+still held after 5 s (an antivirus scan) is deleted at the next restart, and a message says a restart finishes the uninstall.
 
 Build on Windows (cargo + `cargo install tauri-cli` only): `pnpm build` in `app/` on a dev machine, copy `app/build`,
 then `powershell -File tools\build-installer.ps1 [-Version x.y.z]`. It fails if the service exe contains `LAB_LOCK` or
@@ -166,6 +171,80 @@ then `powershell -File tools\build-installer.ps1 [-Version x.y.z]`. It fails if 
 - GUI: the Tauri app on WebKitGTK, solid window (`window_effect` = `none`), tray through AppIndicator (`libayatana-appindicator3`; GNOME needs the AppIndicator extension, on by default in Ubuntu; tray clicks aren't reported there, so left and right click both open the menu). Rows come from `status.categories` like on every OS (categories the engine doesn't have are left out rather than shown and refused); on Linux the assistant's features (Ask Autoheal, "Still not working", the Settings "Internet" row, the tour's Ask step) show only while `status.online` is true, rather than shown and then refused.
 - Undo records: `Undo::Exec` (argv lists run in order), `Undo::File` (backups for /etc/hosts, /etc/environment) and `Undo::Browser` (browser site permissions).
 - Lab plan: `lab/README-linux.md` (disposable machine only).
+
+## Background checks and deliberate states (issue #53)
+
+Owner's rule: no background fix for a state the user may have chosen. Owner's decision (16 Dec 2026): such states
+are asked about once, at the first scan, and the answers are the user's **baseline**; background checks then flag only
+departures from it. The tour's opt-ins (`quick::OPT_IN`: a very dark screen, Bluetooth switched off) keep their own switch.
+
+- **Marking.** A rule marks the state `maybe_deliberate` (or `maybe_deliberate_if = "<evidence key>"`); a rule for a
+  setting the organisation made (Group Policy or MDM, a macOS configuration profile, a browser's managed policy, Linux
+  `/etc/*/policies`) is `policy = true` (never `fixes`, `Rules::check`; texts end "Your organisation set this. Ask your IT
+  department."). Policy rules: `{camera,audio}.browser_*_policy` on all three OSes, Windows `camera.privacy_policy` and
+  `audio.mic_privacy_policy` (AppPrivacy `LetAppsAccessCamera` / `LetAppsAccessMicrophone` = 2, Group Policy first,
+  then MDM's `PolicyManager\current\device\Privacy`: `winlogic::app_privacy_ps`). Quick checks return these flags marked
+  (`Flag::maybe_deliberate`, `Flag::policy`); `quick::background` only drops `NOT_FLAGGED` hardware.
+- **Baseline store.** Per user (SID / uid), in their prefs file (`<data_dir>/prefs/<owner>.json`, `baseline`): entries
+  `{category, root_cause, title, state (the flag's summary when recorded), decision: keep | fixed | policy, at}`. It
+  survives updates and goes with the data folder ("Also remove my data", `--delete-data`, `apt purge`). `null`: none yet.
+- **First scan.** `first_scan` lists each possibly deliberate state (summary = the rule's title,
+  `evidence.maybe_deliberate`) and each organisation one (`evidence.policy`), and records them in the caller's baseline
+  as keep / policy (`prefs::record_scan`), so skipping the question keeps them. The GUI's "On purpose?" card asks per
+  item Keep / Fix ("Keep all" above two); Fix runs the category's usual fix (with Undo) and a good result answers
+  `choose fixed`. Organisation items are listed read-only under "Locked" with the organisation line.
+- **Background.** `quick::deviates`: a real fault always shows; the organisation's never; a possibly deliberate state
+  only when the user has a baseline and it doesn't have the state kept (absent, or fixed: mic on in the baseline and muted
+  now flags; muted on purpose and still muted doesn't). Applied per user in `Flags::hidden_from` (`Prefs::deviates`);
+  the watcher's `internet.down` is never judged by it. The comparison is by rule, not by text, so a reworded rule
+  never floods anyone after an update.
+- **Update migration.** A subscribed user without a baseline, once the machine's first scan is done (an update from a
+  version without baselines, another user of the computer), gets one built silently after the next quick round from
+  what is flagged then (all kept, plus their old `dismissed` list): `service::migrate_baselines`,
+  `quick::baseline_from`. Before that nothing possibly deliberate shows.
+- **Answers later.** Pipe `choose {category, root_cause, decision: keep | fixed | reset}` (organisation entries refused
+  with the organisation line); a flag row's keep (`dismiss`) is a keep; Settings "Your choices" lists keep and fixed
+  entries with "Ask again" (reset: the state is flagged at the next check while it is there, i.e. asked again).
+- **Asked about it.** A click on the category or Ask Autoheal still finds the state and offers the usual fix, except an
+  organisation one: the rule has no fix, the agent's prompt says to explain and never offer, a failing `*_policy`
+  finding turns off the steps-to-offer check, `app_media_access` reports the AppPrivacy policy before anything else and
+  the browser web flow says "Your organisation stops {browser} from using the camera. Ask your IT department."
+
+The health sweep's possibly deliberate items (power saver, a graphics card switched off, transparency and animations)
+are left out of the first scan's flags (`health::flags`). An extreme pointer speed (macOS, Linux) is an `advisory`:
+under a click on Pointer it is a tip below "working" (its failing check shows as a note, never a red cross), never the
+cause. Ask Autoheal still sees the finding, so "my mouse is too fast" gets the speed steps.
+
+Background flag sources: the internet watcher (`internet.down`: no internet is a real fault, even with WiFi switched
+off), use detection (Windows: a browser failing to reach the internet while offline: real), and the quick checks below
+(every finding id their `quick` can return, audited 16 Dec 2026). D = possibly deliberate, asked at the first scan and
+raised only as a departure from the baseline; F = real fault, raised; H = hardware the computer may not have or a normal
+state, never raised (`NOT_FLAGGED`); `*_policy` and Windows privacy blocks set by Group Policy / MDM are the
+organisation's, never raised.
+
+| Category | Windows | macOS | Linux |
+|---|---|---|---|
+| audio | F: service_stopped. D: device_disabled, speaker_muted, speaker_volume_low, mic_muted, mic_volume_low, mic_blocked (privacy), browser_mic_off_for_all_sites, site_mic_blocked, browser_mic_policy. H: no_speaker, no_mic | F: no_speaker. D: speaker_muted, speaker_volume_low, mic_muted, mic_volume_low, app_denied, browser_mic_off_for_all_sites, site_mic_blocked, browser_mic_policy. H: no_mic | F: no_sound_card, service_stopped, no_speaker, wrong_output. D: speaker_muted, speaker_volume_low, mic_muted, mic_volume_low, mic_blocked, browser_mic_off_for_all_sites, site_mic_blocked, browser_mic_policy. H: no_mic |
+| camera | F: driver_problem. D: disabled, blocked (privacy), browser_camera_off_for_all_sites, site_camera_blocked, browser_camera_policy. H: missing | F: usb_unrecognized. D: app_denied, browser_camera_off_for_all_sites, site_camera_blocked, browser_camera_policy. H: missing | F: driver_problem, no_permission. D: blocked, browser_camera_off_for_all_sites, site_camera_blocked, browser_camera_policy. H: missing |
+| pointer | F: touchpad_driver_problem. D: touchpad_disabled, touchpad_off. H: no_touchpad | F: bt_battery_low. D: off_with_mouse, speed_extreme. H: not_found, bt_disconnected | F: mouse_not_working. D: touchpad_off, off_with_mouse, device_disabled. H: not_found |
+| bluetooth | F: driver_problem, service_stopped (unless set to Disabled). D: adapter_disabled, off, airplane_mode, radio_hw_off, service_stopped set to Disabled (opt-in: off, airplane_mode, radio_hw_off). H: no_adapter | F: service_stopped, not_responding. D: off (opt-in). H: no_adapter | F: driver_problem, service_stopped (unless disabled at startup, masked or not installed). D: off (rfkill soft block or adapter powered off, KDE and GNOME alike), airplane_mode, radio_hw_off (opt-in), service_stopped when disabled, masked or not installed. H: no_adapter |
+| keyboard | D: accessibility_recent | D: accessibility_recent, wrong_layout, zoomed_in | D: wrong_layout |
+| display | D: too_dark (opt-in) | F: external_not_detected. D: night_shift, night_shift_scheduled, mirrored, scaling_odd, too_dark (opt-in) | D: rotated, screen_unused, blank_too_soon, scaling_odd, too_dark (opt-in) |
+| slow | F: disk_full. D: cpu_capped, power_saver | F: disk_full, memory_low, cpu_hog, too_hot. D: power_saver | F: disk_full, memory_low, swap_thrashing, cpu_hog. D: cpu_powersave, power_saver. H: power_limited |
+| printer | F: spooler_stopped, stuck_jobs | F: spooler_stopped, stuck_jobs | F: spooler_stopped, stuck_jobs. H: no_cups |
+| driver | F: wifi_problem, recent_broken, problem. D: disabled | F: extension_waiting, kext_blocked. D: extension_disabled | F: network_problem, module_missing, probe_failed, load_failed. D: blacklisted. H: no_driver |
+| battery | F: not_found, device_disabled, driver_problem, unreadable, not_charging. D: saver_always. H: none | F: not_found, weak_charger, not_charging. D: charge_held, low_power_always. H: none | F: not_found, not_charging. D: saver_on. H: none |
+| health (first scan) | F: the sweep's other items. D: power_saver, gpu_off, effects | same | same |
+
+Rules for states not reached by any quick check today are marked the same way (Windows keyboard accessibility_on and
+wrong_layout, display rotated and screen_unused, pointer off_with_mouse; macOS keyboard accessibility_on, repeat_off,
+repeat_extreme; Linux keyboard accessibility_on, display night_light and external_dark), so a future quick check can't
+raise them either. Tests: `quick::tests::possibly_deliberate_states_are_never_raised_in_the_background`,
+`quick::tests::baseline_from_the_current_state_after_an_update`, `service::tests::company_pc_from_the_forum_baseline`
+(the forum's company PC), `prefs::tests::baseline_per_user_persisted_and_validated`,
+`winlogic::tests::app_privacy_policy_force_deny_only`, gate cases `policy-camera-windows`, `policy-camera-edge-windows`,
+`engine::tests::an_extreme_pointer_speed_is_only_a_tip`, `linux::bluetooth::tests::bluetooth_off_on_purpose_is_never_flagged_in_the_background`,
+gate cases `teams-chrome-camera-windows`, `mouse-too-fast-macos` (eval/gate/cases/deliberate.json).
 
 ## Contract: CLI / IPC result JSON
 
@@ -231,7 +310,7 @@ IPC details (agreed with GUI, `app/src-tauri/src/pipe.rs`):
 - `rollback` params: `{"run_id"}` → the updated result object (actions `rolled_back`; a summary note when some could not be undone).
 - `report` params `{}` → array of result objects, newest first. GUI parses date from `run_id` prefix `YYYY-MM-DDTHH:MM:SSZ-…`.
 - Events: client sends `{"id":0,"method":"subscribe"}`, service pushes `{"event":"auto_fixed","result":{…}}` (the watcher's repair, to everyone; automatic brightening, to that user only), `{"event":"flagged","category","root_cause","title","summary","run_id"?,"maybe_deliberate"?,"in_use"?}` (one flag, added or replaced: a quick check found it, use detection saw an attempt, or the watcher noticed the internet down, before it repairs and again with the report's summary when the repair didn't fix it) and `{"event":"cleared","category","root_cause"?}` (without `root_cause`: every flag of that category; sent when the watcher fixed it, any `fix` of that category ended fixed/healthy, or a check no longer finds it). A subscriber gets no `flagged` event for a problem its user hid (`dismiss`).
-- Phone to computer link (issue #42, `crates/cli/src/service/link.rs`; macOS and Windows): while an account session exists the service polls `GET /v1/link/pending` every 10 s (one request at a time; after errors 20 s doubling to 5 min; no request while signed out). An open request pushes `{"event":"phone_link","id","platform":"ios"|"android","model"}` each poll until the GUI reports a state for it; with no GUI subscribed the app is started for the console user first (macOS `open -b com.autoheal.app`, Windows a task in the user's session). A request no longer open pushes `{"event":"phone_link_closed","id"}`. `phone_check` params `{}` → the agent's `run_rules phone` result plus `phone`: none | seen | read (runs that read no phone are removed from History: the GUI asks every 3 s while it waits). `link_report` params `{id, state: opened|phone_seen|checking|done|failed, summary?, findings?}` → `POST /v1/link/{id}`; `{"ok":true}` or `{"error": code}` ("closed": expired or the phone gave up).
+- Phone to computer link (issue #42, `crates/cli/src/service/link.rs`; macOS and Windows): while an account session exists the service polls `GET /v1/link/pending` every 10 s (one request at a time; after errors 20 s doubling to 5 min; no request while signed out). An open request pushes `{"event":"phone_link","id","platform":"ios"|"android","model"}` each poll until the GUI reports a state for it; with no GUI subscribed the app is started for the console user first (macOS `open -b com.autoheal.app`, Windows a task in the user's session). A request no longer open pushes `{"event":"phone_link_closed","id"}`: the phone closes it itself (`POST /v1/link/{id}` `{"state":"failed"}`) when its sheet closes or no computer opened it within 30 s, else the proxy's 10 min expiry does. `phone_check` params `{}` → the agent's `run_rules phone` result plus `phone`: none | seen | read (runs that read no phone are removed from History: the GUI asks every 3 s while it waits). `link_report` params `{id, state: opened|phone_seen|checking|done|failed, summary?, findings?}` → `POST /v1/link/{id}`; `{"ok":true}` or `{"error": code}` ("closed": expired or the phone gave up).
 - Errors: `{"id":1,"error":"plain text"}`.
 - Language: every request may carry `params.locale` (BCP 47 or POSIX, e.g. `"it-IT"`; `subscribe` too). The service
   answers in it: progress `step`s, the result's `summary`, findings' and actions' `summary`, `needs_user.prompt`,
@@ -382,7 +461,7 @@ Rules first, AI second. `autoheal agent --text "..." [--category c] [--tier 1|2|
    - Coverage: the rules that ran must cover what the user's own words name. `COVERS` (next to `CATEGORIES` in `agent.rs`) lists per category the words a user names its subject by (battery, charging, plugged in...); `uncovered(text, category)`: the text names one or more categories' subjects and the category that ran is none of them -> escalate to the first named category with the complaint and that rules result (e.g. "my battery does not work properly" routed to `slow` never ends on "nothing is slowing the computer down"). Only the user's text counts, not the name of the button they pressed. A run re-routed this way that then hits a limit ends `failed` with a generic sentence, never with the other category's result.
    - Named app: internet rules `fixed` but the user's text names a specific app/program/site (fixed list, `named_app`; browsers excluded) -> escalate, since the internet rules only check the system-wide connection.
    The fix prompt requires the final summary to answer the user's stated problem; hardware or other causes software can't fix are said plainly (status `needs_user`, 2-3 practical steps, no blame or jargon).
-2. Fix model gets the rules report and typed tools: `run_probes`, `apply_fix` (the engine's probes/fixes, journaled), `hosts_remove_entry`, `firewall_disable_rule`, `run_rules`, and argument-free journaled fixes `fix_vpn_routes`, `allow_microphone`, `fix_dns_over_https`, `resync_clock`, `bluetooth_on`, `reset_battery_driver` (`ONE_SHOT` in `crates/agent/src/lib.rs`; each checks first and skips when nothing is wrong); read-only `battery_report`; `run_powershell` by tier; `ask_user` (irreversible data loss only, one plain sentence); `finish`.
+2. Fix model gets the rules report and typed tools: `run_probes`, `apply_fix` (the engine's probes/fixes, journaled), `hosts_remove_entry`, `firewall_disable_rule`, `run_rules`, and argument-free journaled fixes `fix_vpn_routes`, `allow_microphone`, `fix_dns_over_https`, `resync_clock`, `bluetooth_on`, `reset_battery_driver` (`ONE_SHOT` in `crates/agent/src/lib.rs`; each checks first and skips when nothing is wrong); read-only `battery_report`, `antivirus_status` (Windows Security's list without the leftovers of uninstalled programs, issue #52; psfilter sends direct SecurityCenter2 antivirus reads there); `run_powershell` by tier; `ask_user` (irreversible data loss only, one plain sentence); `finish`.
 3. PowerShell tiers (service config `<data_dir>\agent.json` `{"tier":2}`, CLI `--tier`): 1 typed tools only, **2 (default on Windows and macOS) + read-only PowerShell**, 3 + changes, each with an `undo_script` journaled first. Every script: offline filter (`psfilter.rs`: deny-list in every tier, including anything network-capable — DNS lookups, pings, web/socket/COM clients, remote parameters, UNC paths, URLs — so a script can't carry data out; network diagnosis uses `run_probes`; read-only allow-list in tier 2), then the judge (`judge.rs`, Jev decisions model; ported from agent-police): safe -> run, risky -> agent must justify or use a typed tool, blocked -> another path or a plain report. Users never see PowerShell; summaries with code are bounced.
    Linux (`Machine::os() == Os::Linux`, `crates/agent/src/linux.rs`): the same tiers with `run_shell` (bash as root) and `shfilter.rs`, which tokenizes like bash (quotes, escapes, `$'…'`, `$(…)`, backticks, here-docs, operators; every substitution body checked as its own script) and blocks in every tier shells/interpreters, anything that runs other commands (eval, env, xargs, sudo, find -exec…), every network tool, `/dev/tcp`, URLs, secrets, disk/power/account/log tools, recursive rm, chmod/chown on system paths, decoders, `&`, process substitution, PATH=/LD_*= assignments, startup files when writing; tier 2 is an allow-list of read-only commands (ip/nmcli/systemctl/journalctl -n/rfkill/pactl/wpctl/lpstat/upower…, files only from /proc, /sys, /etc, /run, /var/log) with no variables, `$(…)` or writing redirections. Scripts run as argv when they are one plain command, else `bash --noprofile --norc -c`, with a scrubbed environment from an empty root-only directory, in their own process group killed after 60 s; pactl/wpctl scripts run in the desktop user's session (`linux::session`). Typed tools: `run_probes`/`apply_fix` (Linux internet engine), `hosts_remove_entry`, `battery_report` (sysfs), `bluetooth_on` (rfkill), `resync_clock` (NTP), and the privileged repairs `reinstall_package`, `repair_package_system`, `restart_service` (item 8; free-form shell stays read-only in tier 2, privileged work only through them); other categories through `run_rules` (`linux::dispatch`); a category without Linux rules answers `failed`, so the fix model diagnoses it with the shell. Judge: the same rubric worded for bash/root/Linux. Fixtures: `eval/judge_fixtures_linux.json` (`"shell": "bash"`; static-only 34/34).
    Linux defaults to **tier 3** (owner decision 2026-12-12: most Linux problems are fixed from the command line and it has few typed fixes; `Config::tier(os)`, `agent.json` `tier` still wins; Windows and macOS stay at 2). A changing script never runs from the model's call: it needs `undo_script` and `question` (one plain yes/no line naming what changes), passes the filter and the judge, then the run ends with that question (`ACTION_OFFER`, the service keeps the exact script and undo); the yes runs it (`answer_action`: filter checked again, undo journaled first so the report's Undo works, a failed change is put back at once) and asks "Done. Does it work now?". Tier 3 also blocks in `shfilter.rs`: deleting or overwriting under /home, /root, /media, /mnt, /srv, /var/log, /boot, /usr, /lib*, /bin, /sbin, /opt, /snap and the package databases (also by redirection, `sed -i`, or a file named by a variable), `cd`, boot loader and initramfs tools, taking the network down (`nmcli networking/radio off`, device disconnect, `ip link … down`, `ip … flush`, `rfkill block` of WiFi/all, stopping NetworkManager/networkd/wpa_supplicant/iwd/resolved/ssh), closing the desktop (display managers, dbus, logind, polkit, `loginctl terminate`, `pkill gnome-shell`…), changes that can't be undone (`nmcli connection delete`, `bluetoothctl remove`, `lpadmin -x`) and firewall opening (`ufw default allow`, `firewall-cmd` trusted/panic). `systemctl --user` scripts run in the desktop user's session. An undo that unloads a numbered module after a `pactl load-module` is sent back (`shfilter::guessed_id`: the number is only known when the change runs; the undo finds it with `pactl list short modules`). The report lists the change by its question ("Restart the sound system."), and Undo drops a "Does it work now?" still waiting (`engine::undone`). Reads: a `for` loop over a fixed list is checked once per value; `[`, `fuser` (without -k), sed with only print/delete/substitute programs, and patterns under /proc/asound count as reads. CUPS as a snap: the rules use `snap.cups.cupsd.service` and /snap/bin/cups.* when the system has no CUPS tools; the shell takes `/snap/bin/cups.<tool>` under the usual tool's rules.

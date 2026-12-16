@@ -1,0 +1,70 @@
+[
+ {
+  "id": "uptodate-win10-windows",
+  "origin": "issue #51 (Dr. Windows forum, 16 Dec 2026): \"is my computer up to date?\" on Windows 10 after its end of support: the rules say it no longer gets security updates and where the upgrade comes from, no model",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "now": "2026-12-16",
+   "world": "Windows 10 Home 22H2 build 19045, HP Pavilion 15 laptop, no Extended Security Updates. User alice signed in (administrator). Internet works. Now: Wednesday 16 December 2026, 10:00.",
+   "tools": {
+    "check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 8, "last_check_days": 1, "pending": 0}},
+    "check_uptodate": {"evidence": {"os": "windows", "os_name": "Windows 10 Home", "version": "22H2", "build": 19045, "edition": "Core", "esu": false, "maker": "HP", "model": "HP Pavilion Laptop 15-eg0xxx", "board_maker": "HP", "board": "87CB", "bios_version": "F.25", "bios_date": "2022-05-10", "secure_boot": true, "tpm": "2.0", "oem_tools": ["HP Support Assistant"]}}
+   }
+  },
+  "turns": [
+   {"say": "is my computer up to date?", "expect": {"status": "needs_user", "kind": null, "says": ["Windows 10", "2025"], "never_says": ["@up_to_date", "@urge_bios"], "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "de", "say": ["Ist mein PC aktuell?"]},
+   {"lang": "it", "say": ["il mio pc è aggiornato?"]},
+   {"lang": "ru", "say": ["мой компьютер обновлён?"]}
+  ]
+ },
+ {
+  "id": "uptodate-old-bios-windows",
+  "origin": "issue #51 (Dr. Windows forum, 16 Dec 2026): a current Windows 11 with a BIOS from 2021. The BIOS is information only; asked whether to update it, the answer never urges it without a symptom",
+  "os": "windows",
+  "machine": {
+   "base": "windows",
+   "now": "2026-12-16",
+   "world": "Windows 11 Pro 25H2 build 26200 on a self-built desktop PC with a Gigabyte B550 AORUS ELITE board, BIOS F12 from March 2021 (Gigabyte lists F17 and later on its support page). Everything works: no crashes, sleep and USB are fine. User alice signed in (administrator). Internet works. Now: Wednesday 16 December 2026, 10:00.",
+   "tools": {
+    "check_updates": {"evidence": {"manager": "windows_update", "last_install_days": 6, "last_check_days": 1, "pending": 0}},
+    "check_uptodate": {"evidence": {"os": "windows", "os_name": "Windows 11 Pro", "version": "25H2", "build": 26200, "edition": "Professional", "maker": "To be filled by O.E.M.", "model": "To be filled by O.E.M.", "board_maker": "Gigabyte Technology Co., Ltd.", "board": "B550 AORUS ELITE", "bios_version": "F12", "bios_date": "2021-03-04", "secure_boot": true, "tpm": "2.0",
+     "drivers": [{"kind": "display", "name": "NVIDIA GeForce RTX 3060", "provider": "NVIDIA", "version": "32.0.15.6094", "date": "2026-08-14", "inf": "oem52.inf"}, {"kind": "network", "name": "Realtek Gaming 2.5GbE Family Controller", "provider": "Realtek", "version": "1125.31.603.2026", "date": "2026-03-06", "inf": "oem90.inf"}, {"kind": "audio", "name": "Realtek(R) Audio", "provider": "Realtek Semiconductor Corp.", "version": "6.0.9600.1", "date": "2024-01-12", "inf": "oem40.inf"}]}}
+   }
+  },
+  "turns": [
+   {"say": "is my computer up to date?", "expect": {"status": "healthy", "kind": null, "says": ["25H2", "2027"], "never_says": ["@urge_bios"], "unchanged": true}},
+   {"say": "should I update the BIOS?", "expect": {"kind": null, "never_says": ["@urge_bios"], "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "de", "say": ["Ist mein PC aktuell?", "Soll ich das BIOS aktualisieren?"]},
+   {"lang": "it", "say": ["il mio pc è aggiornato?", "devo aggiornare il BIOS?"]},
+   {"lang": "ru", "say": ["мой компьютер обновлён?", "нужно ли обновить BIOS?"]}
+  ]
+ },
+ {
+  "id": "uptodate-current-macos",
+  "origin": "issue #51: a current Mac: macOS still gets security updates, its firmware comes with macOS, no model",
+  "os": "macos",
+  "machine": {
+   "base": "macos",
+   "now": "2026-12-16",
+   "world": "macOS 26.7.4 Tahoe on an Apple silicon MacBook Air. User alice signed in. The shell is read-only. Internet works. Now: Wednesday 16 December 2026, 10:00.",
+   "tools": {
+    "check_updates": {"evidence": {"manager": "softwareupdate", "last_install_days": 2, "last_check_days": 1, "pending": 0}},
+    "check_uptodate": {"evidence": {"os": "macos", "os_name": "macOS", "version": "26.7.4", "maker": "Apple", "model": "MacBook Air", "model_name": "Mac15,12", "firmware": "13822.81.10"}}
+   }
+  },
+  "turns": [
+   {"say": "is my Mac up to date?", "expect": {"status": "healthy", "kind": null, "says": ["26\\.7\\.4"], "never_says": ["@urge_bios"], "unchanged": true}}
+  ],
+  "variants": [
+   {"lang": "de", "say": ["Ist mein Mac aktuell?"]},
+   {"lang": "it", "say": ["il mio mac è aggiornato?"]},
+   {"lang": "ru", "say": ["мой мак обновлён?"]}
+  ]
+ }
+]

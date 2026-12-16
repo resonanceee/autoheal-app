@@ -159,9 +159,55 @@ pub fn phone_hotspot(ssid: &str) -> Option<Hotspot> {
     (first.starts_with("androidap") || ["galaxy", "pixel", "redmi", "poco", "oneplus", "xiaomi"].contains(&first)).then_some(Hotspot::Android)
 }
 
+/// The network in use is a phone's hotspot (issue #34): the system's cost flag (`metered`: Some(true) metered, Some(false)
+/// set unmetered, None when it can't tell), else the address a phone gives as gateway: 172.20.10.1 an iPhone's
+/// Personal Hotspot, 192.168.43.x Android's older default. Weak hints: a home router may use them too.
+pub fn on_hotspot(metered: Option<bool>, gateway: Option<std::net::Ipv4Addr>) -> Option<bool> {
+    metered.or_else(|| gateway.map(|g| g == std::net::Ipv4Addr::new(172, 20, 10, 1) || g.octets()[..3] == [192, 168, 43]))
+}
+
+/// Windows' cost of the internet connection, as `"<NetworkCostType> <Roaming>"` (ConnectionProfile.GetConnectionCost):
+/// Fixed, Variable or roaming is metered (a phone's hotspot Windows knows of, or one the user set metered). Unrestricted
+/// is None: Windows' default for any Wi-Fi it isn't told about, iPhone hotspots included.
+pub fn windows_metered(out: &str) -> Option<bool> {
+    let mut w = out.split_whitespace();
+    let (cost, roaming) = (w.next()?, w.next() == Some("True"));
+    (roaming || cost == "Fixed" || cost == "Variable").then_some(true)
+}
+
+/// NetworkManager's GENERAL.METERED (`nmcli`, C locale): "yes" or "yes (guessed)" (an Android hotspot's DHCP hint, a
+/// mobile modem) is metered, "no" set by the user is not, "no (guessed)" and "unknown" can't tell.
+pub fn nm_metered(out: &str) -> Option<bool> {
+    match out.trim() {
+        "yes" | "yes (guessed)" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotspot_by_cost_then_gateway() {
+        let ip = |s: &str| s.parse().ok();
+        assert_eq!(on_hotspot(windows_metered("Variable False\r\n"), ip("192.168.1.1")), Some(true));
+        assert_eq!(on_hotspot(windows_metered("Unrestricted True"), ip("192.168.1.1")), Some(true));
+        assert_eq!(on_hotspot(windows_metered("Fixed False"), None), Some(true));
+        // Unrestricted says nothing: the gateway decides, an iPhone's or an older Android's.
+        assert_eq!(on_hotspot(windows_metered("Unrestricted False"), ip("192.168.1.1")), Some(false));
+        assert_eq!(on_hotspot(windows_metered("Unrestricted False"), ip("172.20.10.1")), Some(true));
+        assert_eq!(on_hotspot(windows_metered(""), ip("192.168.43.1")), Some(true));
+        assert_eq!(on_hotspot(windows_metered("Unknown False"), None), None);
+        assert_eq!(on_hotspot(nm_metered("yes (guessed)\n"), ip("10.0.0.1")), Some(true));
+        assert_eq!(on_hotspot(nm_metered("yes"), None), Some(true));
+        // The user's own "not metered" wins over the gateway.
+        assert_eq!(on_hotspot(nm_metered("no"), ip("172.20.10.1")), Some(false));
+        assert_eq!(on_hotspot(nm_metered("no (guessed)"), ip("172.20.10.1")), Some(true));
+        assert_eq!(on_hotspot(nm_metered("unknown"), ip("192.168.178.1")), Some(false));
+        assert_eq!(on_hotspot(nm_metered(""), None), None);
+    }
 
     #[test]
     fn phone_hotspots_by_name() {

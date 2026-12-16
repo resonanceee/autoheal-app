@@ -7,6 +7,7 @@
 use autoheal_agent::agent::{self, Config, Machine};
 use autoheal_agent::convo::{self, Convo, Turn};
 use autoheal_agent::recover;
+use autoheal_agent::space;
 use autoheal_agent::ui;
 #[cfg(target_os = "linux")]
 use autoheal_agent::linux::LinuxMachine as OsMachine;
@@ -16,7 +17,7 @@ use autoheal_agent::provider::{Hosted, OpenRouter, Provider};
 #[cfg(windows)]
 use autoheal_agent::win::WinMachine as OsMachine;
 use autoheal_core::engine::Progress;
-use autoheal_core::quick::{Flag, internet_down};
+use autoheal_core::quick::{Decision, Flag, internet_down};
 use autoheal_core::{Action, ActionStatus, Finding, Layer, Report, Status, i18n};
 #[cfg(windows)]
 use autoheal_core::win::{self as os, dispatch::{self as rules, online}};
@@ -93,6 +94,9 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
         // The connection watch's Stop (issue #45): it ends now and saves what it saw.
         "watch_stop" => return Ok(json!({"stopped": autoheal_core::watch::stop()})),
         "dismiss" | "undismiss" => return dismiss(p, owner, method == "undismiss", &crate::prefs::dir(), &mut flag::flags()),
+        // The first scan's "Is this on purpose?" and Settings' "Your choices": {category, root_cause, decision:
+        // keep | fixed | reset}; answers the prefs.
+        "choose" => return choose(p, owner, &crate::prefs::dir(), &flag::flags()),
         // Once per machine, the GUI's first look after setup (`first_scan`); every later ask answers at once.
         "first_scan" if !first_scan_due(&autoheal_core::data_dir()) => return Ok(json!({"skipped": true})),
         // Recover a deleted file or folder: read-only searches, then a copy of one result as the caller.
@@ -119,11 +123,15 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
     if method == "first_scan" {
         let cats = autoheal_core::quick::categories();
         autoheal_core::quick::prefetch(&cats);
-        return first_scan(&autoheal_core::data_dir(), &cats, |c| Some(autoheal_core::quick::quick_check(c)), || autoheal_core::health::flags(&autoheal_core::health::items()));
+        return first_scan(&autoheal_core::data_dir(), owner, &cats, |c| Some(autoheal_core::quick::quick_check(c)), || autoheal_core::health::flags(&autoheal_core::health::items()));
     }
     // `diagnose --category updates`: the assistant's read-only update check, no rules; starting them stays the assistant's.
     if p["category"] == "updates" {
         return if method == "diagnose" { Ok(OsMachine::new(None)?.call("check_updates", &json!({}))) } else { Err("Autoheal only checks for updates here. Install them in Ask Autoheal.".into()) };
+    }
+    // `diagnose --category uptodate` (issue #51): read-only, nothing to fix.
+    if p["category"] == autoheal_agent::uptodate::CATEGORY {
+        return if method == "diagnose" { Ok(OsMachine::new(None)?.call(autoheal_agent::uptodate::TOOL, &json!({}))) } else { Err("Autoheal only reads what is up to date here. It never installs drivers or firmware.".into()) };
     }
     if method == "phone_check" {
         return phone_check(&reports);
@@ -229,8 +237,9 @@ fn status(owner: &str) -> Value {
 /// A request line has this long to arrive: a client that connects and stays silent must not hold a thread and a
 /// pipe instance forever.
 const READ_DEADLINE: Duration = Duration::from_secs(5);
-/// 64 KiB is far more than any request; caps memory a misbehaving client can make us use.
-const MAX_REQUEST: usize = 1 << 16;
+/// Room for a chat message's photos (`photos::MAX` of `photos::MAX_CHARS`) and its words; caps memory a misbehaving
+/// client can make us use.
+const MAX_REQUEST: usize = autoheal_agent::photos::MAX * autoheal_agent::photos::MAX_CHARS + (1 << 16);
 /// Concurrent connections (one thread each): GUI requests, up to MAX_SUBS event connections, the CLI. More wait.
 const MAX_INSTANCES: usize = 64;
 
@@ -340,15 +349,45 @@ fn dismiss(p: &Value, owner: &str, again: bool, dir: &std::path::Path, flags: &m
     }
     if again {
         flags.unhide(owner, c, r);
-        return crate::prefs::undismiss(dir, owner, c, r).map(|p| p.to_json());
+        crate::prefs::ensure_baseline(dir, owner, &flags.current(), crate::prefs::now())?;
+        return crate::prefs::choose(dir, owner, c, r, None, None, crate::prefs::now()).map(|p| p.to_json());
     }
     let f = flags.get(c, r).ok_or("That problem isn't showing any more.")?;
     if f.maybe_deliberate && f.root_cause != internet_down().root_cause {
-        let title = f.title.clone();
-        return crate::prefs::dismiss(dir, owner, c, r, &title).map(|p| p.to_json());
+        crate::prefs::ensure_baseline(dir, owner, &flags.current(), crate::prefs::now())?;
+        return crate::prefs::choose(dir, owner, c, r, Some(Decision::Keep), Some(f), crate::prefs::now()).map(|p| p.to_json());
     }
     flags.hide(owner, c, r);
     Ok(crate::prefs::load(dir, owner).to_json())
+}
+
+/// `choose` {category, root_cause, decision}: `keep` (on purpose: never flagged while it stays), `fixed` (flagged when
+/// it comes back) or `reset` (asked again: flagged at the next check while it is there). A user without a baseline gets
+/// one from the current state first (`prefs::ensure_baseline`). The organisation's states can't be chosen.
+fn choose(p: &Value, owner: &str, dir: &std::path::Path, flags: &flag::Flags) -> Result<Value, String> {
+    let (c, r) = (p["category"].as_str().unwrap_or(""), p["root_cause"].as_str().unwrap_or(""));
+    let decision = match p["decision"].as_str() {
+        Some("keep") => Some(Decision::Keep),
+        Some("fixed") => Some(Decision::Fixed),
+        Some("reset") => None,
+        _ => return Err("decision must be keep, fixed or reset".into()),
+    };
+    let now = crate::prefs::now();
+    crate::prefs::ensure_baseline(dir, owner, &flags.current(), now)?;
+    crate::prefs::choose(dir, owner, c, r, decision, flags.get(c, r), now).map(|p| p.to_json())
+}
+
+/// Users with a GUI open and no baseline yet (an update from a version without one, or another user of a computer
+/// whose first scan is done) get one from what this round found: what is there now counts as kept, so nobody gets a
+/// flood of possible problems after updating. Not while the first scan is still due: it asks.
+fn migrate_baselines(owners: &[String], data: &std::path::Path, flags: &flag::Flags) {
+    let dir = data.join("prefs");
+    for o in owners.iter().filter(|o| crate::prefs::load(&dir, o).baseline.is_none()) {
+        if first_scan_due(data) {
+            return;
+        }
+        let _ = crate::prefs::ensure_baseline(&dir, o, &flags.current(), crate::prefs::now());
+    }
 }
 
 /// In the data folder once the first scan ran on this machine (it holds that run's id).
@@ -362,10 +401,12 @@ fn first_scan_due(data: &std::path::Path) -> bool {
 
 /// `first_scan` → its report, or `{"skipped": true}` when it isn't due. Read-only: `check` only looks (the background
 /// quick checks: nothing is fixed, no AI is asked, hardware the computer may not have isn't a problem). What it finds
-/// is flagged like a quick round's (a possible problem stays one: `evidence.maybe_deliberate`) and saved as one
-/// History entry, category `first_scan`; the GUI offers to fix it with the usual fix runs.
+/// is flagged like a quick round's (a possible problem stays one: `evidence.maybe_deliberate`; the organisation's:
+/// `evidence.policy`, its title as the line) and saved as one History entry, category `first_scan`; the GUI offers to
+/// fix the real problems with the usual fix runs and asks "Is this on purpose?" about the possible ones. These and the
+/// organisation's become `owner`'s baseline (kept until they answer: skipping keeps them, issue #53).
 /// `sweep`: the health sweep's findings as flags, top first (`autoheal_core::health`).
-fn first_scan(data: &std::path::Path, categories: &[&str], check: fn(&str) -> Option<Vec<Flag>>, sweep: fn() -> Vec<Flag>) -> Result<Value, String> {
+fn first_scan(data: &std::path::Path, owner: &str, categories: &[&str], check: fn(&str) -> Option<Vec<Flag>>, sweep: fn() -> Vec<Flag>) -> Result<Value, String> {
     if !first_scan_due(data) {
         return Ok(json!({"skipped": true}));
     }
@@ -373,10 +414,18 @@ fn first_scan(data: &std::path::Path, categories: &[&str], check: fn(&str) -> Op
     // The health sweep (startup apps, disk, duplicate antivirus...) joins the quick checks: the first scan is the
     // proactive one. Its top `MAX` are flagged (each opens the sweep's own question), all are in the report.
     let health = (autoheal_core::health::CATEGORY.to_string(), sweep());
+    let mut all = vec![];
     for (c, found) in flag::Rounds::default().run(categories, flag::CHECK_TIMEOUT, check).into_iter().chain([health]) {
         for f in &found {
-            r.findings.push(Finding::bad(&f.root_cause, Layer::Local, &f.summary, json!({"category": c, "maybe_deliberate": f.maybe_deliberate})));
+            let mut ev = json!({"category": c, "maybe_deliberate": f.maybe_deliberate});
+            if f.policy {
+                ev["policy"] = json!(true);
+            }
+            // A possible problem or the organisation's is one short line in the GUI's question: its title.
+            let line = if (f.maybe_deliberate || f.policy) && !f.title.is_empty() { &f.title } else { &f.summary };
+            r.findings.push(Finding::bad(&f.root_cause, Layer::Local, line, ev));
         }
+        all.extend(found.iter().cloned());
         let flagged = if c == autoheal_core::health::CATEGORY { found.into_iter().take(autoheal_core::health::MAX).collect() } else { found };
         for ev in flag::reconcile(&c, flagged) {
             push(&ev);
@@ -389,6 +438,7 @@ fn first_scan(data: &std::path::Path, categories: &[&str], check: fn(&str) -> Op
         _ => (Status::Failed, format!("Autoheal checked your computer and found {n} things.")),
     };
     autoheal_core::save_report(&data.join("reports"), &r)?;
+    crate::prefs::record_scan(&data.join("prefs"), owner, &all, crate::prefs::now())?;
     std::fs::write(data.join(FIRST_SCAN_DONE), &r.run_id).map_err(|e| e.to_string())?;
     to_json(r)
 }
@@ -497,7 +547,7 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         crate::telemetry::stash(&o.trace, Value::Null, 0.0);
         remember(&o);
         let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
-        return to_json(rep);
+        return to_json(rep).map(|v| applied(v, &o));
     }
     // The answer to the assistant's offer of a typed repair: a yes runs what was kept with that question (tool and
     // validated arguments), never what the client sends; no model and no rules run.
@@ -505,7 +555,22 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
         let offer = autoheal_core::take_offer(agent::ACTION_OFFER).map(|(_, d)| d).filter(|_| autoheal_core::is_yes(a));
         let mut m = OsMachine::new(None)?;
         m.progress = Some(progress);
+        m.ui = ui_bridge().filter(|_| offer.as_ref().is_some_and(reads_popups));
         let o = agent::answer_action(&mut m, offer.as_ref(), category);
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep).map(|v| applied(v, &o));
+    }
+    // The pick for an app's "Save changes?" (issue #40): that button pressed by the repair kept with the question,
+    // never what the client sends; Cancel presses nothing.
+    if let Some(a) = p["answer"][agent::SAVE_CHOICE].as_str() {
+        let kept = autoheal_core::take_offer(agent::SAVE_CHOICE).map(|(_, d)| d);
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        m.ui = ui_bridge();
+        let o = agent::answer_save(&mut m, kept.as_ref(), a, category);
         let rep = m.result(&o);
         crate::telemetry::stash(&o.trace, Value::Null, 0.0);
         remember(&o);
@@ -537,6 +602,27 @@ fn fix_run(p: &Value, progress: Progress, earlier: Option<Convo>, prior: Option<
                 Err((id, finding, summary, steps)) => to_json(failure(category, &summary, id, finding, steps)),
             };
         };
+        let rep = m.result(&o);
+        crate::telemetry::stash(&o.trace, Value::Null, 0.0);
+        remember(&o);
+        let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
+        return to_json(rep).map(|v| applied(v, &o));
+    }
+    // The card of big files (`space`): the pick runs on the files kept with the card, never paths the client sends
+    // (a "Copy first" folder is the user's pick, written as them). Words that are none of its answers go on as a
+    // typed message, and the card stays answerable.
+    if let Some(a) = p["answer"][space::CHOICE].as_str() {
+        let kept = autoheal_core::peek_offer(space::CHOICE).map(|(_, d)| d);
+        let mut m = OsMachine::new(None)?;
+        m.progress = Some(progress);
+        let Some(o) = space::answer(&mut m, kept.as_ref(), a) else {
+            drop(m);
+            return match assistant() {
+                Ok(provider) => run_agent(provider.as_ref(), p, None, a, None, None, earlier, false, progress, None),
+                Err((id, finding, summary, steps)) => to_json(failure(category, &summary, id, finding, steps)),
+            };
+        };
+        let _ = autoheal_core::take_offer(space::CHOICE);
         let rep = m.result(&o);
         crate::telemetry::stash(&o.trace, Value::Null, 0.0);
         remember(&o);
@@ -833,6 +919,7 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
     cfg.earlier = earlier;
     cfg.still_broken = still_broken;
     cfg.locale = i18n::locale(p["locale"].as_str().unwrap_or(""));
+    cfg.images = autoheal_agent::photos::from_request(p)?;
     let bridge = ui_bridge();
     // A/B: the tool only for devices the proxy puts in the ui group, and only with a GUI that can operate apps.
     cfg.ui_tool = provider.ui_tool() && bridge.is_some();
@@ -874,6 +961,9 @@ fn run_agent(provider: &dyn Provider, p: &Value, category: Option<&str>, text: &
     let _ = autoheal_core::save_report(&autoheal_core::reports_dir(), &rep);
     let mut v = applied(to_json(rep)?, &o);
     v["language"] = json!(o.language);
+    if o.photo {
+        v["photo"] = json!(true);
+    }
     // `ui_tool` and `ui` go to Ask Autoheal telemetry with the answer, so fixed rates compare by A/B group.
     v["agent"] = json!({"escalated": o.escalated, "steps": o.steps, "cost": o.cost, "secs": o.secs, "stopped": o.stopped, "ui_tool": cfg.ui_tool, "ui_fixed": cfg.ui_fixed, "ui": o.ui});
     Ok(v)
@@ -937,19 +1027,26 @@ fn ui_bridge() -> Option<ui::Bridge<'static>> {
 }
 
 /// What the run did with the user's yes, for the conversation (`convo::Turn::applied`: never offered again), and the
-/// finds a file recovery question shows (`recover`; the saved report keeps only the question).
+/// finds a file recovery question shows (`recover`) or the files the space card lists (`space`; the saved report keeps
+/// only the question).
 fn applied(mut v: Value, o: &agent::Outcome) -> Value {
     if !o.applied.is_empty() {
         v["applied"] = json!(o.applied);
     }
     if let Some(n) = o.needs_user.as_ref().filter(|_| v["needs_user"].is_object()) {
-        for k in ["finds", "more"] {
-            if !n[k].is_null() {
-                v["needs_user"][k] = n[k].clone();
+        for k in ["finds", "more"].iter().chain(space::SHOWN) {
+            if !n[*k].is_null() {
+                v["needs_user"][*k] = n[*k].clone();
             }
         }
     }
     v
+}
+
+/// A repair that quits an app on its way (`close_app`, `app_media_access`'s restart): it reads and answers that app's
+/// popups through the GUI (issue #40), so a "Save changes?" is never force quit away.
+fn reads_popups(offer: &Value) -> bool {
+    offer["tool"] == "close_app" || (offer["tool"] == "app_media_access" && offer["args"]["step"].is_null())
 }
 
 /// The assistant's own yes/no questions, kept so that a yes approves only them (with what the yes does).
@@ -958,7 +1055,7 @@ fn remember(o: &agent::Outcome) {
     let (kind, prompt) = (n["kind"].as_str().unwrap_or(""), n["prompt"].as_str().unwrap_or(""));
     match kind {
         "confirm_data_loss" => autoheal_core::ask(kind, prompt),
-        agent::ALLOW_OFFER | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER | ui::UI_OFFER | recover::CHOICE => autoheal_core::ask_with(kind, prompt, &n["offer"]),
+        agent::ALLOW_OFFER | agent::SAVE_CHOICE | agent::PRINTER_OFFER | agent::PRINTER_CHOICE | agent::ACTION_OFFER | agent::WORKS_OFFER | ui::UI_OFFER | recover::CHOICE | space::CHOICE => autoheal_core::ask_with(kind, prompt, &n["offer"]),
         _ => {}
     }
 }
@@ -1104,6 +1201,7 @@ fn quick_rounds() {
                 push(&ev);
             }
         }
+        migrate_baselines(&owners, &autoheal_core::data_dir(), &flag::flags());
     }
 }
 
@@ -1474,7 +1572,7 @@ mod tests {
         }
         let cats = ["fs_test_internet", "fs_test_slow"];
         assert!(first_scan_due(&data), "new machine");
-        let r = first_scan(&data, &cats, check, sweep).unwrap();
+        let r = first_scan(&data, "S-1-5-21-fs", &cats, check, sweep).unwrap();
         assert_eq!((r["category"].as_str(), r["status"].as_str()), (Some("first_scan"), Some("failed")));
         assert_eq!(r["summary"], "Autoheal checked your computer and found 3 things.");
         assert_eq!(r["actions"], json!([]), "read-only: nothing changed");
@@ -1482,17 +1580,21 @@ mod tests {
         let f = r["findings"].as_array().unwrap();
         assert_eq!((f[0]["id"].as_str(), f[0]["evidence"]["maybe_deliberate"].as_bool()), (Some("slow.disk_full"), Some(false)));
         assert_eq!(f[1]["evidence"], json!({"category": "fs_test_slow", "maybe_deliberate": true}));
+        assert_eq!(f[1]["summary"], "Power saver is on", "a possible problem: its title, one short line");
         assert_eq!((f[2]["id"].as_str(), &f[2]["evidence"]), (Some("health.startup_apps"), &json!({"category": "health", "maybe_deliberate": false})), "the sweep's finding");
         assert!(autoheal_core::load_report(&data.join("reports"), r["run_id"].as_str().unwrap()).is_ok(), "in History");
         assert!(!first_scan_due(&data));
-        assert_eq!(first_scan(&data, &cats, check, sweep).unwrap(), json!({"skipped": true}), "once");
+        assert_eq!(first_scan(&data, "S-1-5-21-fs", &cats, check, sweep).unwrap(), json!({"skipped": true}), "once");
+        // The baseline exists from now on (its test categories aren't this OS's, so no entry survives a load; the
+        // entries: `company_pc_from_the_forum_baseline`).
+        assert!(crate::prefs::load(&data.join("prefs"), "S-1-5-21-fs").baseline.is_some());
 
         // An install that already has runs (an update) never gets one, and nothing found reads as fine.
         std::fs::remove_dir_all(&data).unwrap();
         autoheal_core::save_report(&data.join("reports"), &autoheal_core::failed_report("audio", "x")).unwrap();
         assert!(!first_scan_due(&data));
         std::fs::remove_dir_all(&data).unwrap();
-        let r = first_scan(&data, &cats[..1], check, none).unwrap();
+        let r = first_scan(&data, "S-1-5-21-fs", &cats[..1], check, none).unwrap();
         assert_eq!((r["status"].as_str(), r["summary"].as_str()), (Some("healthy"), Some("Autoheal checked your computer. Everything looks fine.")));
         flag::reconcile("fs_test_slow", vec![]);
         flag::reconcile("health", vec![]);
@@ -1665,13 +1767,14 @@ mod tests {
         let ev = flags.set(saver, None);
         let disk = flags.set(Flag::new("slow", "slow.disk_full", "The disk is almost full", "Full."), None);
         let key = |r: &str| json!({"category": "slow", "root_cause": r});
+        crate::prefs::record_scan(&dir, b, &[], 0).unwrap();
 
         // Strict input; only a problem flagged right now.
         assert!(dismiss(&json!({"category": "scanner", "root_cause": "x"}), a, false, &dir, &mut flags).is_err());
         assert!(dismiss(&json!({"category": "slow"}), a, false, &dir, &mut flags).is_err());
         assert!(dismiss(&key("slow.not_flagged"), a, false, &dir, &mut flags).is_err());
 
-        // A possible problem: for good, kept in a's prefs; b still gets it.
+        // A possible problem: for good, kept in a's baseline; b's baseline doesn't have it, so b still gets it.
         let p = dismiss(&key("slow.power_saver"), a, false, &dir, &mut flags).unwrap();
         assert_eq!(p["dismissed"], json!([{"category": "slow", "root_cause": "slow.power_saver", "title": "Power saver is on"}]));
         assert!(!shown(&ev, a, &dir, &flags) && shown(&ev, b, &dir, &flags));
@@ -1690,9 +1793,10 @@ mod tests {
         let disk = flags.set(Flag::new("slow", "slow.disk_full", "", ""), None);
         assert!(shown(&disk, b, &dir, &flags));
 
-        // Show again (Settings, or Undo right after).
+        // Show again (Settings, or Undo right after): reset, asked again while it is there.
         let p = dismiss(&key("slow.power_saver"), a, true, &dir, &mut flags).unwrap();
         assert_eq!(p["dismissed"], json!([]));
+        assert!(p["baseline"].is_array(), "a has a baseline now");
         assert!(shown(&ev, a, &dir, &fresh));
         dismiss(&key("slow.disk_full"), b, false, &dir, &mut flags).unwrap();
         dismiss(&key("slow.disk_full"), b, true, &dir, &mut flags).unwrap();
@@ -1704,5 +1808,90 @@ mod tests {
         assert_eq!(p["dismissed"], json!([]));
         assert_eq!(flags.list_for(a, &crate::prefs::load(&dir, a)).as_array().unwrap().len(), 1, "only disk_full");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The forum's company PC (issue #53, 16 Dec 2026): the microphone volume at 0, Windows privacy blocking the
+    /// microphone and camera by Group Policy, Edge's policy blocking both for every site, the Bluetooth service set to
+    /// Disabled. The first scan lists the organisation's as such (never asked, never a fix) and asks about the rest;
+    /// afterwards nothing is flagged in the background, a later departure from the baseline is, and a fixed one that
+    /// comes back is. An update without a baseline builds one silently from the current state.
+    #[test]
+    fn company_pc_from_the_forum_baseline() {
+        use autoheal_core::engine::{Rules, flags};
+        fn found(c: &str) -> Option<Vec<Flag>> {
+            let edge = json!({"browser": "Microsoft Edge"});
+            let bad = |id: &str, ev: Value| Finding::bad(id, Layer::Local, "x", ev);
+            let (rules, f) = match c {
+                "audio" => (include_str!("../../../rules/audio.toml"), vec![bad("audio.mic_volume_low", json!({})), bad("audio.mic_privacy_policy", json!({"policy": "2"})), bad("audio.browser_mic_policy", edge)]),
+                "camera" => (include_str!("../../../rules/camera.toml"), vec![bad("camera.privacy_policy", json!({"policy": "2"})), bad("camera.browser_camera_policy", edge)]),
+                "bluetooth" => (include_str!("../../../rules/bluetooth.toml"), vec![bad("bluetooth.service_stopped", json!({"start": "Disabled", "by_choice": true}))]),
+                _ => return Some(vec![]),
+            };
+            Some(flags(c, &Rules::parse(rules).unwrap(), &f))
+        }
+        fn none() -> Vec<Flag> {
+            vec![]
+        }
+        let data = std::env::temp_dir().join(format!("autoheal-company-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let (dir, user, other) = (data.join("prefs"), "S-1-5-21-company", "S-1-5-21-colleague");
+        let r = first_scan(&data, user, &["audio", "camera", "bluetooth"], found, none).unwrap();
+        let fs = r["findings"].as_array().unwrap();
+        let ids = |policy: bool| -> Vec<&str> { fs.iter().filter(|f| (f["evidence"]["policy"] == true) == policy).map(|f| f["id"].as_str().unwrap()).collect() };
+        assert_eq!(ids(true), ["audio.mic_privacy_policy", "audio.browser_mic_policy", "camera.privacy_policy", "camera.browser_camera_policy"], "the organisation's");
+        assert_eq!(ids(false), ["audio.mic_volume_low", "bluetooth.service_stopped"], "asked");
+        assert!(fs.iter().all(|f| f["evidence"]["maybe_deliberate"] == true), "none is fixed by the scan's yes");
+        let policy_line = fs.iter().find(|f| f["id"] == "camera.browser_camera_policy").unwrap();
+        assert_eq!(policy_line["summary"], "Microsoft Edge isn't allowed to use the camera");
+        let p = crate::prefs::load(&dir, user);
+        let decision = |p: &crate::prefs::Prefs, r: &str| p.baseline.as_ref().unwrap().iter().find(|c| c.root_cause == r).map(|c| c.decision);
+        assert_eq!(decision(&p, "audio.mic_volume_low"), Some(Decision::Keep), "skipping keeps it");
+        assert_eq!(decision(&p, "camera.browser_camera_policy"), Some(Decision::Policy));
+
+        // The background, with everything still as it was: nothing for this user.
+        let mut fl = flag::Flags::default();
+        let mut evs = vec![];
+        for c in ["audio", "camera", "bluetooth"] {
+            evs.extend(fl.reconcile(c, found(c).unwrap()));
+        }
+        assert_eq!(evs.len(), 6);
+        assert!(evs.iter().all(|ev| fl.hidden_from(user, &p, ev)), "no flood after the first scan");
+        // The organisation's can't be chosen; the user's can.
+        let refused = choose(&json!({"category": "audio", "root_cause": "audio.mic_privacy_policy", "decision": "keep"}), user, &dir, &fl);
+        assert_eq!(refused.unwrap_err(), crate::prefs::ORGANISATION);
+        assert!(choose(&json!({"category": "audio", "root_cause": "audio.mic_volume_low", "decision": "maybe"}), user, &dir, &fl).is_err());
+        let v = choose(&json!({"category": "audio", "root_cause": "audio.mic_volume_low", "decision": "fixed"}), user, &dir, &fl).unwrap();
+        assert!(v["baseline"].as_array().unwrap().iter().any(|c| c["root_cause"] == "audio.mic_volume_low" && c["decision"] == "fixed"));
+        // Fixed, then back at 0: a departure, flagged. A new possibly deliberate state (speakers muted): flagged too.
+        let p = crate::prefs::load(&dir, user);
+        let low = fl.list_for(user, &p);
+        assert_eq!(low.as_array().unwrap().iter().map(|f| f["root_cause"].as_str().unwrap()).collect::<Vec<_>>(), ["audio.mic_volume_low"]);
+        let muted = fl.set(Flag { maybe_deliberate: true, ..Flag::new("audio", "audio.speaker_muted", "Your sound is muted", "Muted.") }, None);
+        assert!(!fl.hidden_from(user, &p, &muted), "not in the baseline, there now");
+        // Reset ("Ask again" in Settings): the Bluetooth service is asked again (flagged while it stays off).
+        choose(&json!({"category": "bluetooth", "root_cause": "bluetooth.service_stopped", "decision": "reset"}), user, &dir, &fl).unwrap();
+        let bt = json!({"category": "bluetooth", "root_cause": "bluetooth.service_stopped", "maybe_deliberate": true});
+        assert!(!fl.hidden_from(user, &crate::prefs::load(&dir, user), &bt));
+
+        // Another user (or an update from 0.9.1): no baseline. Nothing possibly deliberate shows before the round
+        // builds it; after, the states there now count as kept (the old dismissed list too) and only real faults or
+        // later departures show.
+        fl.clear("audio", Some("audio.speaker_muted"));
+        std::fs::write(dir.join(format!("{other}.json")), r#"{"dismissed":[{"category":"slow","root_cause":"slow.power_saver","title":"Power saver is on"}]}"#).unwrap();
+        let before = crate::prefs::load(&dir, other);
+        assert!(before.baseline.is_none() && fl.list_for(other, &before) == json!([]));
+        migrate_baselines(&[other.to_string()], &data, &fl);
+        let after = crate::prefs::load(&dir, other);
+        assert_eq!(fl.list_for(other, &after), json!([]), "no flood after updating");
+        assert_eq!(decision(&after, "slow.power_saver"), Some(Decision::Keep), "dismissed before: kept");
+        assert_eq!(decision(&after, "camera.privacy_policy"), Some(Decision::Policy));
+        let stopped = fl.set(Flag::new("audio", "audio.service_stopped", "Sound isn't working", "Stopped."), None);
+        assert!(!fl.hidden_from(other, &after, &stopped), "a real fault still shows");
+        migrate_baselines(&[other.to_string()], &data, &fl);
+        assert_eq!(crate::prefs::load(&dir, other), after, "built once, then kept");
+        std::fs::remove_dir_all(&data).unwrap();
+        for c in ["audio", "camera", "bluetooth"] {
+            flag::reconcile(c, vec![]);
+        }
     }
 }

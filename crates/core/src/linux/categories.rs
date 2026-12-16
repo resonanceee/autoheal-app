@@ -105,7 +105,7 @@ pub fn quick_check(category: &str, opt_in: &[&str]) -> Option<Vec<Flag>> {
     let (text, _, _, quick) = parts(category)?;
     let rules = Rules::parse(text).ok()?;
     let findings = quick(&mut Ctx::new(None, HashMap::new()));
-    Some(crate::engine::flags(category, &rules, &findings).into_iter().filter(|f| crate::quick::flagged(&f.root_cause, NOT_FLAGGED, opt_in)).collect())
+    Some(crate::engine::flags(category, &rules, &findings).into_iter().filter(|f| crate::quick::background(f, NOT_FLAGGED, opt_in)).collect())
 }
 
 #[cfg(test)]

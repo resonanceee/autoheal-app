@@ -400,13 +400,12 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
     };
     let exes = vec![targets[0].exe.clone()];
     let pids = running(&exes[0], s.uid);
-    let sites = and(hosts);
     if !pids.is_empty() {
         if crate::run_user().is_some_and(|u| u != s.uid.to_string()) {
             return Skipped(format!("{list} is open for the person signed in at this computer; only they can choose to close it."));
         }
         if !agreed {
-            return NeedsUser(NeedsUser { router: None, kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, query: None, prompt: Media::allow_question(kinds, &sites, &list, true) });
+            return NeedsUser(NeedsUser { router: None, kind: "confirm_allow_site_media".into(), options: vec![], ssid: None, query: None, prompt: Media::allow_question(kinds, hosts, &list, true) });
         }
         if signal("TERM", &pids).is_err() || !wait_closed(&exes, s.uid, 20) {
             return Failed(format!("{list} did not close, so nothing was changed. Close it yourself, then ask Autoheal again."));
@@ -439,7 +438,7 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
     if !pids.is_empty() {
         reopen(&s, &targets, &exes);
     }
-    failed.unwrap_or_else(|| Applied(Media::allowed(kinds, &sites, &list)))
+    failed.unwrap_or_else(|| Applied(Media::allowed(kinds, hosts, &list)))
 }
 
 /// Read-only summary for the AI agent: per device, what each browser blocks (any site), its browser-wide default,
@@ -447,7 +446,11 @@ pub fn allow(j: &mut Journal, browser: &str, hosts: &[String], kinds: &[Media], 
 pub fn summary() -> Value {
     let Some(s) = session::console() else { return json!({"error": "Nobody is signed in at the screen."}) };
     let ps = parse_ps(&super::run("/bin/ps", &["-axo", "pid=,uid=,comm="]).unwrap_or_default());
-    let open: Vec<&str> = BROWSERS.iter().filter(|b| !pids_in(&ps, b.exe, s.uid).is_empty()).map(|b| b.name).collect();
+    let mut open: Vec<&str> = BROWSERS.iter().filter(|b| !pids_in(&ps, b.exe, s.uid).is_empty()).map(|b| b.name).collect();
+    // Safari too, so "the open one" is never another browser while the call runs in Safari (issue #43).
+    if ps.iter().any(|(_, u, p)| *u == s.uid && p.contains("/Safari.app/Contents/MacOS/")) {
+        open.push("Safari");
+    }
     // The user's desktop call apps (Zoom, Teams …): their executable name is the last part of the path.
     let names: Vec<String> = ps.iter().filter(|(_, u, _)| *u == s.uid).filter_map(|(_, _, p)| p.rsplit('/').next().map(str::to_string)).collect();
     let mut out = json!({"call_apps": crate::browsers::call_apps_in(&names, |a| a.macos)});

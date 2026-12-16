@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn catalog(entries: &[(&str, Text)], locale: &str) -> Catalog {
-    let mut c = Catalog { exact: HashMap::new(), templates: vec![], plural: PluralRules::create(locale.parse::<unic_langid::LanguageIdentifier>().unwrap(), PluralRuleType::CARDINAL).ok(), language: String::new(), words: HashMap::new() };
+    let mut c = Catalog { exact: HashMap::new(), templates: vec![], plural: PluralRules::create(locale.parse::<unic_langid::LanguageIdentifier>().unwrap(), PluralRuleType::CARDINAL).ok(), language: String::new(), words: HashMap::new(), options: HashMap::new() };
     for (en, t) in entries {
         let t = match t {
             Text::One(s) => Text::One(s.clone()),
@@ -169,6 +169,23 @@ const WORDS: &[&str] = &[
     "December",
 ];
 
+/// A choice's buttons (`repair::save_choice`, issue #40): `[options]` in every locale, rendered whole as `options`
+/// and never inside a sentence, where "Save" is the app's own button.
+#[test]
+fn options_are_buttons_only() {
+    for l in locales().into_iter().filter(|l| *l != BASE) {
+        let m = file(&format!("{l}/messages.toml")).unwrap_or_default();
+        let have: BTreeSet<&str> = m.get("options").and_then(|v| v.as_table()).into_iter().flatten().filter(|(_, v)| v.as_str().is_some_and(|s| !s.trim().is_empty())).map(|(k, _)| k.as_str()).collect();
+        assert_eq!(have, ["Cancel", "Don't save", "Save"].into_iter().collect(), "{l}/messages.toml [options]");
+        let mut v = serde_json::json!({"summary": "Pressed \"Save\" in Audacity, as you chose.", "needs_user": {"options": ["Save", "Don't save", "Cancel", "HP LaserJet"]}});
+        localize(&mut v, l);
+        assert!(v["summary"].as_str().unwrap().contains("Save"), "{l}: the app's button keeps its name: {v}");
+        assert_ne!(v["needs_user"]["options"][1], "Don't save", "{l}");
+        assert_eq!(v["needs_user"]["options"][3], "HP LaserJet", "{l}");
+        assert_eq!(label("Don't save", l), v["needs_user"]["options"][1].as_str().unwrap(), "{l}");
+    }
+}
+
 #[test]
 fn words_are_translated_everywhere() {
     let names: Vec<&str> = crate::winlogic::TOGGLES.iter().map(|t| t.2).collect();
@@ -288,7 +305,9 @@ fn steps_name_their_object() {
             texts.extend(list(r.get("steps")));
         }
         for s in texts.iter().filter(|s| !PRONOUN_OK.contains(&s.as_str())) {
-            let w: Vec<String> = s.split_whitespace().take(3).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_lowercase()).collect();
+            let w: Vec<String> = s.split_whitespace().take(3).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\''))
+                .map(|w| if w == "IT" { w.to_string() } else { w.to_lowercase() }) // "your IT department" isn't "it"
+                .collect();
             // "that" is a pronoun only at the start or after "If" ("If that doesn't help"), not in "Check that the ...".
             if (0..w.len()).any(|i| PRONOUNS.contains(&w[i].as_str()) && (w[i] != "that" || i == 0 || w[i - 1] == "if")) {
                 bad.push(format!("rules/{path}: {s}"));
@@ -375,6 +394,13 @@ const SKIP_FILES: &[&str] = &["judge.rs", "psfilter.rs", "shfilter.rs", "sim.rs"
 /// Strings in other files that look like sentences but are never shown to a user, by prefix: what the AI models
 /// read (prompts, tool specs, tool replies, the user's words as passed on to them) and internal markers.
 const INTERNAL: &[&str] = &[
+    // ui.rs: the takeover guard's note to the model after an unasked destructive press (issue #58)
+    "Autoheal pressed \"",
+    // space.rs: tool specs and replies to the fix model (issue #48)
+    "Not asked: Autoheal never deletes",
+    "Offer to move files the user asked",
+    "The disk is nearly full, but Autoheal found",
+    "The disk is not nearly full: removing",
     // agent.rs: the reply to the model's watch_connection when the user asked to act (issue #45)
     "The user asked Autoheal to do something now",
     // agent.rs: prompts, tool specs and replies to the models
@@ -400,6 +426,12 @@ const INTERNAL: &[&str] = &[
     "The user says it's still not working.",
     "The user pressed the",
     "The user wrote:",
+    // ui.rs (issue #40): what the fix model reads about another app's popups before a takeover
+    "{app} showed this message before Autoheal started",
+    "{why} Autoheal never answers that",
+    // photos.rs and agent.rs (issue #46): what the models read about the user's photos
+    "(The user sent",
+    "The user sent photos",
     "Call one of the tools",
     "The checks fixed {what}",
     "Call run_rules first",
@@ -507,11 +539,16 @@ const INTERNAL: &[&str] = &[
     "VERB is valid",
     "The user didn't say whether it is the camera or the microphone",
     "Not run: the user did not ask to open an app.",
+    "Not run: the user said they use",
     "Unable to find application",
     // agent updates.rs, agent.rs: the update checks' regexes, the claims guard's reply to the model
     "PAUSE_NAME is valid",
     "UP_TO_DATE is valid",
     "Never say the computer is up to date",
+    // claims.rs, agent.rs: the change claims guard and its reply to the model (issue #59)
+    "CHANGE is valid",
+    "NOT_DONE is valid",
+    "Nothing was changed in this run or this conversation",
     // agent caps.rs, claims.rs, repair.rs: the registry and the repairs as the models read them (tool specs, refusals
     // the model gets back, the finish fields), regex checks, and a technical timeout line
     "CAPS intents are valid",
@@ -581,6 +618,7 @@ const INTERNAL: &[&str] = &[
     "Nothing was changed in this run and no check asks for a restart",
     "The user writes in",
     "Don't hand the user steps for a setting you can reach",
+    "The typed checks found no block and the user says it still doesn't work",
     // agent media.rs: app_media_access's spec, regex checks and replies only the model reads
     "BUNDLE_ID is valid",
     "CAMERA is valid",
@@ -618,6 +656,10 @@ const INTERNAL_EXACT: &[&str] = &[
     "An option that is not in its menus is usually on the app's own Settings page (its Settings or gear button): look there before giving up.",
     "Before giving up, look on the app's own Settings page: press its Settings button with ui act, read it, and change the option there if it is there.",
     "You chose", "Not charging", "This device is disabled", "Unknown symbol", "NetworkManager.service", "{id} needs a wait line", "Recovered by Autoheal", "DISM.exe", "UsoClient.exe", "InfoPlist.loctable", "{l}.lproj/InfoPlist.strings",
+    // ui::Session::popups_first (issue #40): why a takeover stops, for the fix model; a choice's button in [words]
+    "{app} shows a message{quoted}, and it could not be closed.", "{app} is waiting for a password or sign in.", "{app} shows a message{quoted}.",
+    // repair::save_choice's button: translated in [options] (options_are_buttons_only)
+    "Don't save",
     // ui::named_setting: System Settings' own label, for the model (the Mac shows it in its own language)
     "Allow wallpaper tinting in windows", "Updates in the sidebar, then Update All", "Library, then Get updates",
     "Low Data Mode, in the Details of the network the Mac is connected to: switch it on",
@@ -720,12 +762,12 @@ fn key(s: &str) -> String {
     out.trim().to_string()
 }
 
-/// Looks like words for a person: a capital (or a placeholder, quote, bracket) first, no code, two or more words
+/// Looks like words for a person: a capital (or a placeholder, quote, bracket, a list's bullet) first, no code, two or more words
 /// outside placeholders, and not only names ("Google Chrome").
 fn user_facing(s: &str) -> bool {
     let bare: String = parts(s).into_iter().filter_map(|p| if let Part::Lit(l) = p { Some(l) } else { None }).collect();
     let words: Vec<&str> = bare.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| w.len() >= 2).collect();
-    s.starts_with(|c: char| c.is_ascii_uppercase() || "({\"'".contains(c))
+    s.starts_with(|c: char| c.is_ascii_uppercase() || "({\"'•".contains(c))
         && !s.contains('\n')
         && !CODE.iter().any(|c| s.contains(c))
         && words.len() >= 2

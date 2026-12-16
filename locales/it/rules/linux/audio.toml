@@ -108,8 +108,8 @@ steps = [
 
 [rule."audio.browser_mic_policy"]
 title = "{browser} non può usare il microfono"
-problem = "Un'impostazione messa su questo computer da chi lo gestisce (per esempio il lavoro o la scuola) impedisce a {browser} di usare il microfono. Autoheal non modifica queste impostazioni."
+problem = "{browser} non può usare il microfono. Lo ha impostato la tua organizzazione. Chiedi al reparto IT."
 steps = [
-  "Chiedi a chi gestisce questo computer di consentire il microfono in {browser}.",
+  "Chiedi al reparto IT di consentire il microfono in {browser}.",
   "Nel frattempo, entra nella chiamata con un altro browser o con l'app della chiamata.",
 ]

@@ -8,6 +8,7 @@ healthy_tips = [
 
 [[rule]]
 id = "pointer.touchpad_off"
+maybe_deliberate = true
 title = "The touchpad is off in Settings"
 fixes = ["turn_on_touchpad"]
 status = "needs_user"
@@ -18,6 +19,7 @@ steps = ["Open {ui:settings} Settings, choose Mouse & Touchpad, and switch on \"
 
 [[rule]]
 id = "pointer.off_with_mouse"
+maybe_deliberate = true
 title = "The touchpad turns off with a mouse plugged in"
 fixes = ["turn_on_touchpad"]
 status = "needs_user"
@@ -28,6 +30,7 @@ steps = ["Unplug the mouse or its small USB receiver, then try the touchpad."]
 
 [[rule]]
 id = "pointer.device_disabled"
+maybe_deliberate = true
 title = "Your touchpad or mouse is switched off"
 fixes = ["enable_pointer_device"]
 status = "needs_user"
@@ -56,7 +59,10 @@ steps = [
 
 [[rule]]
 id = "pointer.speed_extreme"
+maybe_deliberate = true
 title = "The pointer speed is set to an extreme"
 status = "needs_user"
-problem = "The pointer speed is set all the way to slow or fast, so the pointer crawls or jumps."
+# A tip under the result, never the cause: an extreme speed is often chosen on purpose (issue #53).
+advisory = true
+problem = "Your pointer speed is set to the fastest or slowest setting. If the pointer feels hard to control, change it."
 steps = ["Open {ui:settings} Settings, choose Mouse & Touchpad, and move the speed slider towards the middle."]

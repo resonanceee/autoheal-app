@@ -23,8 +23,9 @@ struct Out {
 
 #[derive(Args)]
 struct Target {
-    /// `health`: the health sweep. `updates`: the read-only update check (diagnose only).
-    #[arg(long, default_value = "internet", value_parser = ["internet", "audio", "printer", "slow", "pointer", "bluetooth", "driver", "camera", "display", "keyboard", "battery", "health", "updates"])]
+    /// `health`: the health sweep. `updates`: the read-only update check, `uptodate`: the read-only "is it up to date"
+    /// check of the OS's support, BIOS, drivers, Secure Boot and TPM (both diagnose only).
+    #[arg(long, default_value = "internet", value_parser = ["internet", "audio", "printer", "slow", "pointer", "bluetooth", "driver", "camera", "display", "keyboard", "battery", "health", "updates", "uptodate"])]
     category: String,
     /// Only check and change this network adapter (lab mode: keeps Ethernet untouched).
     #[arg(long)]
@@ -291,7 +292,7 @@ mod tests {
         assert!(Cli::try_parse_from(["autoheal", "diagnose", "--category", "battery"]).is_ok());
         assert!(Cli::try_parse_from(["autoheal", "quick-check", "--category", "battery"]).is_ok());
         assert!(Cli::try_parse_from(["autoheal", "diagnose", "--category", "health"]).is_ok() && Cli::try_parse_from(["autoheal", "quick-check", "--category", "health"]).is_ok());
-        assert!(Cli::try_parse_from(["autoheal", "diagnose", "--category", "updates"]).is_ok());
+        assert!(Cli::try_parse_from(["autoheal", "diagnose", "--category", "updates"]).is_ok() && Cli::try_parse_from(["autoheal", "diagnose", "--category", "uptodate"]).is_ok());
         assert!(Cli::try_parse_from(["autoheal", "quick-check", "--category", "camera"]).is_ok() && Cli::try_parse_from(["autoheal", "quick-check"]).is_ok());
     }
 

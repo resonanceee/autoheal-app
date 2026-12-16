@@ -24,6 +24,7 @@ steps = [
 
 [[rule]]
 id = "bluetooth.adapter_disabled"
+maybe_deliberate = true
 title = "Your Bluetooth hardware is turned off"
 fixes = ["enable_bluetooth_adapter"]
 problem = "The Bluetooth hardware is switched off in Windows, so nothing can connect over Bluetooth."
@@ -42,6 +43,8 @@ steps = ["Restart the computer."]
 
 [[rule]]
 id = "bluetooth.service_stopped"
+# The service set to Disabled: switched off on purpose (issue #53), so never a background flag.
+maybe_deliberate_if = "by_choice"
 title = "The Bluetooth service is off"
 fixes = ["start_bluetooth_service"]
 problem = "The Windows Bluetooth service is switched off, so Bluetooth devices can't connect."

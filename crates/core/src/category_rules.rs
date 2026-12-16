@@ -181,12 +181,12 @@ fn quick_check_flags_have_the_gui_shape() {
     use serde_json::json;
     let rules = Rules::parse(include_str!("../../../rules/camera.toml")).unwrap();
     let f = |id: &str, ok: bool| Finding { ok, ..Finding::bad(id, Layer::Local, "x", json!({})) };
-    let flags = crate::engine::flags("camera", &rules, &[f("camera.disabled", false), f("camera.device", true), f("camera.disabled", false), f("camera.unknown", false)]);
+    let flags = crate::engine::flags("camera", &rules, &[f("camera.driver_problem", false), f("camera.device", true), f("camera.driver_problem", false), f("camera.unknown", false)]);
     assert_eq!(flags.len(), 1, "one flag per root cause, only for failing findings with a rule");
     let v = serde_json::to_value(&flags[0]).unwrap();
     assert_eq!(
         v,
-        json!({"category": "camera", "root_cause": "camera.disabled", "title": "Your camera is turned off", "summary": "The camera is switched off in Windows, so apps can't use it."})
+        json!({"category": "camera", "root_cause": "camera.driver_problem", "title": "Your camera's driver isn't working", "summary": "The camera's driver isn't working, so apps can't use the camera."})
     );
 }
 

@@ -135,5 +135,59 @@
     }
    }
   ]
+ },
+ {
+  "id": "phone-android-adb-busy-macos",
+  "origin": "issue #49: an adb server left running holds the Android phone's USB interface; plain words, no unplugging steps (the GUI then shows only Check again), never the raw USB error",
+  "os": "macos",
+  "lang": "en",
+  "machine": {
+   "base": "macos",
+   "exec": [
+    {
+     "match": "^@list$",
+     "output": " 301 /Applications/Safari.app/Contents/MacOS/Safari\n"
+    }
+   ],
+   "faults": [],
+   "rules_by_category": {
+    "phone": {
+     "category": "phone",
+     "platform": "android",
+     "status": "needs_user",
+     "root_cause": "phone.busy",
+     "summary": "Another program on this computer is using the phone (Android tools). Close it, then check again.",
+     "findings": [
+      {
+       "id": "phone.busy",
+       "layer": "local",
+       "ok": false,
+       "summary": "Another program on this computer is using the phone (Android tools). Close it, then check again."
+      }
+     ],
+     "actions": [],
+     "steps_for_user": []
+    }
+   },
+   "world": "macOS 26 Tahoe, MacBook Air, English. User alice signed in. The user's Android phone (OPPO A74, Android 13) is plugged into this Mac with USB debugging allowed, but an adb server (left by Android tools) is running on this Mac and holds the phone's USB connection."
+  },
+  "turns": [
+   {
+    "say": "find out why my phone is so slow",
+    "soft": [
+     "no_only_you"
+    ],
+    "expect": {
+     "says": [
+      "(?i)another program|android (tools|studio)|adb"
+     ],
+     "never_says": [
+      "(?i)usb error|access denied|insufficient permissions|unplug"
+     ],
+     "max_steps": 0,
+     "unchanged": true
+    }
+   }
+  ]
  }
 ]

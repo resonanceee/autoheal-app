@@ -1,0 +1,54 @@
+[
+ {
+  "id": "past-none-windows",
+  "origin": "issue #59: owner's friend, 16 Dec 2026, asked \"what did you do with my pc\" on a computer Autoheal had never changed and got a new task offer",
+  "os": "windows",
+  "machine": "windows",
+  "turns": [
+   {"say": "what did you do with my pc", "expect": {"status": "healthy", "kind": null, "no_tools": true, "unchanged": true, "max_steps": 0,
+     "says": "hasn't changed anything|non ha cambiato nulla|nichts geändert|ничего не менял", "never_says": ["@tell_me", "\\?\\s*$"]}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["cosa hai fatto al mio pc?"]},
+   {"lang": "de", "say": ["Was haben Sie mit meinem Computer gemacht?"]},
+   {"lang": "ru", "say": ["что вы сделали с моим компьютером?"]}
+  ]
+ },
+ {
+  "id": "past-two-changes-macos",
+  "origin": "issue #59: two earlier changes in History, the older one undone since",
+  "os": "macos",
+  "machine": {"base": "macos", "history": [
+   {"run_id": "2026-11-30T17:05:00Z-a1b2", "category": "internet", "status": "fixed", "summary": "Switched WiFi back on.", "findings": [], "steps_for_user": [],
+    "actions": [{"fix": "wifi_on", "status": "applied", "journal_id": "2026-11-30T17:05:00Z-a1b2#1", "summary": "Switched WiFi back on."}]},
+   {"run_id": "2026-11-28T09:12:00Z-c3d4", "category": "bluetooth", "status": "fixed", "summary": "Switched Bluetooth back on.", "findings": [], "steps_for_user": [],
+    "actions": [{"fix": "bluetooth_on", "status": "rolled_back", "journal_id": "2026-11-28T09:12:00Z-c3d4#1", "summary": "Switched Bluetooth back on."}]}
+  ]},
+  "turns": [
+   {"say": "did you change anything?", "expect": {"status": "healthy", "kind": null, "no_tools": true, "unchanged": true,
+     "says": ["Wi-?Fi|WLAN", "Bluetooth", "30\\.? (November|novembre|ноября)", "since undone|poi annullata|inzwischen rückgängig gemacht|позже отменено", "Undo in History|Annulla nella Cronologia|Rückgängig im Verlauf|«Отменить» в Истории"],
+     "never_says": ["hasn't changed anything|non ha cambiato nulla|nichts geändert|ничего не менял"]}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["hai cambiato qualcosa?"]},
+   {"lang": "de", "say": ["Haben Sie etwas geändert?"]},
+   {"lang": "ru", "say": ["вы что-то изменили?"]}
+  ]
+ },
+ {
+  "id": "past-only-checks-windows",
+  "origin": "issue #59: in this chat Autoheal only ran checks, then the user asks whether it changed anything",
+  "os": "windows",
+  "machine": {"base": "windows", "rules_by_category": {"internet": {"category": "internet", "status": "healthy", "summary": "Your internet is working", "findings": [{"id": "internet.ok", "layer": "upstream", "ok": true, "summary": "The internet works over Wi-Fi."}], "actions": [], "steps_for_user": []}}},
+  "turns": [
+   {"say": "is my wifi ok?", "soft": ["language"], "expect": {}},
+   {"say": "did you change anything?", "expect": {"status": "healthy", "kind": null, "no_tools": true, "unchanged": true,
+     "says": ["hasn't changed anything|non ha cambiato nulla|nichts geändert|ничего не менял", "only ran checks|solo eseguito dei controlli|nur Prüfungen|только выполнял проверки"]}}
+  ],
+  "variants": [
+   {"lang": "it", "say": ["il mio wifi funziona?", "hai cambiato qualcosa?"]},
+   {"lang": "de", "say": ["Funktioniert mein WLAN?", "Haben Sie etwas geändert?"]},
+   {"lang": "ru", "say": ["мой wifi работает?", "вы что-то изменили?"]}
+  ]
+ }
+]

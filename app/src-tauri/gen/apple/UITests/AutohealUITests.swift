@@ -72,11 +72,11 @@ final class AutohealUITests: XCTestCase {
         shot("07-tour-last")
         tap("Start using Autoheal")
         wait(1)
-        tap("Fix a problem")
+        tap("Fix")
         wait(1)
         shot("10-home")
 
-        tap("Internet / WiFi")
+        tap("Internet / Wi-Fi")
         wait(12)
         shot("11-internet")
         tap("Done")
@@ -103,7 +103,7 @@ final class AutohealUITests: XCTestCase {
         shot("17-mac")
         tap("Done")
 
-        tap("Ask Autoheal")
+        tap("Ask")
         wait(2)
         shot("20-ask-consent")
         tap("Agree")
@@ -125,9 +125,9 @@ final class AutohealUITests: XCTestCase {
 
         XCUIDevice.shared.appearance = .dark
         wait(2)
-        tap("Fix a problem")
+        tap("Fix")
         shot("40-dark-home")
-        tap("Internet / WiFi")
+        tap("Internet / Wi-Fi")
         wait(12)
         shot("41-dark-internet")
         tap("Done")

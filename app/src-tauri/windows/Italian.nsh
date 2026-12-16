@@ -28,5 +28,6 @@ LangString webview2DownloadSuccess ${LANG_ITALIAN} "Download bootstrapper WebVie
 LangString webview2Downloading ${LANG_ITALIAN} "Download bootstrapper WebView2..."
 LangString webview2InstallError ${LANG_ITALIAN} "Errore: l'installazione di WebView2 è fallita con codice errore $1"
 LangString webview2InstallSuccess ${LANG_ITALIAN} "WebView2 installato correttamente"
-LangString deleteAppData ${LANG_ITALIAN} "Elimina anche la cronologia e i backup salvati da Autoheal"
+LangString deleteAppData ${LANG_ITALIAN} "Rimuovi anche i miei dati (cronologia, backup, accesso, impostazioni)"
 LangString serviceFailed ${LANG_ITALIAN} "Non è stato possibile avviare il servizio in background di Autoheal."
+LangString restartToFinish ${LANG_ITALIAN} "Riavvia il computer per completare la rimozione di Autoheal."

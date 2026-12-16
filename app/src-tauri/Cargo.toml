@@ -1,6 +1,6 @@
 [package]
 name = "autoheal-app"
-version = "0.9.0"
+version = "0.9.1"
 description = "Autoheal desktop app"
 edition = "2024"
 license = "AGPL-3.0-or-later"
@@ -27,6 +27,7 @@ ttf-parser = "0.25"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros"] }
 ureq = "3"
 sha2 = "0.10"
+tauri-plugin-dialog = "2"
 
 # Desktop only: speech to text in the chat box, on this computer (stt.rs), and operating Settings for the assistant's
 # `ui` tool (a11y.rs): UI Automation, macOS Accessibility.
@@ -51,6 +52,11 @@ window-vibrancy = "0.8"
 # Already in the tree through tauri; only the "Reduce transparency" getter is used.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+# The update swaps only the bundle's Contents (update.rs); all four already in the tree through tauri-plugin-updater.
+flate2 = "1"
+tar = "0.4"
+libc = "0.2"
+tempfile = "3"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2.5.5"
