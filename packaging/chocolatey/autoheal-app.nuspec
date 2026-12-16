@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>autoheal-app</id>
+    <version>0.9.1</version>
+    <packageSourceUrl>https://github.com/resonanceee/autoheal-app/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>resonanceee</owners>
+    <title>Autoheal</title>
+    <authors>Yaroslav Rivny</authors>
+    <projectUrl>https://autoheal.app</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/resonanceee/autoheal-app@v0.9.1/app/src-tauri/icons/icon.png</iconUrl>
+    <copyright>2026 Yaroslav Rivny</copyright>
+    <licenseUrl>https://github.com/resonanceee/autoheal-app/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/resonanceee/autoheal-app</projectSourceUrl>
+    <docsUrl>https://autoheal.app/help/</docsUrl>
+    <bugTrackerUrl>https://github.com/resonanceee/autoheal-app/issues</bugTrackerUrl>
+    <tags>autoheal troubleshooting repair diagnostics network wifi printer audio foss admin</tags>
+    <summary>Fixes everyday computer problems in plain words, and asks before every change.</summary>
+    <description><![CDATA[Autoheal fixes the computer problems people usually call a relative about. Describe the problem in your own words, or pick it from a short list: WiFi connected but nothing loads, a mic nobody hears in calls, a printer that says offline, a full disk, a slow laptop.
+
+It runs real checks on the computer (network, name lookup, sound devices, printer, disk, the home router), explains the cause in one plain sentence and offers a fix. Nothing changes without your yes, and most changes can be undone. Most fixes come from local rules that work offline.
+
+The app is free and open source (AGPL-3.0-or-later). An optional AI helper (Ask Autoheal) needs a free account; everything else works without one. English, Italian, German and Russian.
+
+### Package notes
+
+- Installs for all users (admin rights needed) with the vendor's signed NSIS installer, run silently with `/S`.
+- The installer also sets up the Autoheal background service (runs as LocalSystem), which applies the fixes you approve. Uninstalling the package removes the service.
+- 64-bit Windows 10 and 11 only.
+- The app shows an "Update available" notice and installs a newer version only when you click "Update now". You can also update with `choco upgrade autoheal-app`.
+]]></description>
+    <releaseNotes>https://github.com/resonanceee/autoheal-app/releases/tag/v0.9.1</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
