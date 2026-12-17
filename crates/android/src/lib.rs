@@ -88,7 +88,7 @@ pub fn run(phone: &dyn Phone, params: &Value, env: &Env, progress: Progress) -> 
         "internet" if env.ios => ios::internet(phone, params, &run_id, progress),
         "storage" if env.ios => ios::storage(phone, env.locale),
         "battery" if env.ios => ios::battery(phone),
-        "computer" if env.ios => ios::computer(),
+        "computer" if env.ios => ios::computer(phone),
         "computer" => apps::computer(),
         "internet" => net::run(phone, params, &run_id, progress, &mut recipes),
         "hogs" => apps::hogs(phone, params, env.locale),

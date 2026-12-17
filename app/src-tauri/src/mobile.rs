@@ -1,7 +1,7 @@
 //! The phones: the same commands the desktop page calls, answered in the app (there is no service), with the rules
 //! engine and texts in crates/android. Android reads the phone through the Kotlin plugin AutohealPlugin (gen/android,
-//! registered here as the app-internal plugin "autoheal"); the iPhone through Rust (`ios::measure`, statvfs) and
-//! UIDevice for the battery.
+//! registered here as the app-internal plugin "autoheal"); the iPhone and the iPad through Rust (`ios::measure`,
+//! statvfs) and UIDevice for the battery and the model.
 
 use autoheal_android::{Env, Phone};
 use serde_json::{Value, json};
@@ -41,23 +41,42 @@ impl Phone for Device {
                 let (free, total) = autoheal_android::ios::disk(&autoheal_core::data_dir()).ok_or("statvfs failed")?;
                 Ok(json!({ "free": free, "total": total }))
             }
-            // UIDevice is main-thread only; its battery level is -1 until monitoring is on.
-            "battery" => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                self.0
-                    .run_on_main_thread(move || {
-                        if let Some(mtm) = objc2::MainThreadMarker::new() {
-                            let d = objc2_ui_kit::UIDevice::currentDevice(mtm);
-                            d.setBatteryMonitoringEnabled(true);
-                            let _ = tx.send(json!({ "level": d.batteryLevel(), "state": d.batteryState().0 }));
-                        }
-                    })
-                    .map_err(|e| e.to_string())?;
-                rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())
+            // Its battery level is -1 until monitoring is on.
+            "battery" => self.ui_device(|d| {
+                d.setBatteryMonitoringEnabled(true);
+                json!({ "level": d.batteryLevel(), "state": d.batteryState().0 })
+            }),
+            // UIDevice's model: "iPhone" or "iPad" (issue #66: the iPad's texts name it), the same for the app's life.
+            "device" => {
+                static DEVICE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+                if let Some(d) = DEVICE.get() {
+                    return Ok(d.clone());
+                }
+                let d = self.ui_device(|d| {
+                    let model = d.model().to_string();
+                    let os = if model.starts_with("iPad") { "iPadOS" } else { "iOS" };
+                    json!({ "model": model, "os": os })
+                })?;
+                Ok(DEVICE.get_or_init(|| d).clone())
             }
-            "device" => Ok(json!({ "model": "iPhone", "os": "iOS" })),
-            _ => Err(format!("{cmd}: not on the iPhone")),
+            _ => Err(format!("{cmd}: not on iOS")),
         }
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl Device {
+    /// `f` on the current UIDevice, which is main-thread only.
+    fn ui_device(&self, f: impl FnOnce(&objc2_ui_kit::UIDevice) -> Value + Send + 'static) -> Result<Value, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.0
+            .run_on_main_thread(move || {
+                if let Some(mtm) = objc2::MainThreadMarker::new() {
+                    let _ = tx.send(f(&objc2_ui_kit::UIDevice::currentDevice(mtm)));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())
     }
 }
 
@@ -116,8 +135,8 @@ async fn prefs() -> Value {
     load_prefs()
 }
 
-/// Sign-in in the system browser (Android) or by the emailed code in the app (the iPhone), then polled (SignIn.svelte);
-/// the session stays in the app's data folder.
+/// Sign-in in the system browser (Android), or in the app (the iPhone: auth_session, the emailed code), then polled
+/// (SignIn.svelte); the session stays in the app's data folder.
 async fn account(app: &AppHandle, method: &'static str, p: Value) -> Result<Value, String> {
     with_phone(app, move |_, env| autoheal_android::account(env, method, &p)).await
 }
@@ -140,6 +159,106 @@ async fn sign_in_email(app: AppHandle, flow: String, email: String) -> Result<Va
 #[tauri::command]
 async fn sign_in_code(app: AppHandle, flow: String, code: String) -> Result<Value, String> {
     account(&app, "sign_in_code", json!({ "flow": flow, "code": code })).await
+}
+
+/// The iPhone's sign-in with Apple, Google or GitHub (SignIn.svelte, App Store guideline 4.8): the sign-in page `url` in
+/// the app's own browser sheet (ASWebAuthenticationSession), not Safari. The page hands back by going to
+/// autoheal://signed-in, which closes the sheet: that URL, or None when the user closed it. Then the page polls.
+#[tauri::command]
+async fn auth_session(app: AppHandle, url: String) -> Result<Option<String>, String> {
+    // Only the proxy's own sign-in page.
+    if !url.starts_with(&format!("{}/auth?", api_url())) {
+        return Err("not a sign-in page".into());
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let w = app.get_webview_window("main").ok_or("no window")?;
+        w.with_webview(move |wv| auth::start(wv.inner(), &url, tx)).map_err(|e| e.to_string())?;
+        // No answer (the sheet couldn't open): as if closed.
+        Ok(rx.await.unwrap_or(None))
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = app;
+        Err("iPhone only".into())
+    }
+}
+
+#[cfg(target_os = "ios")]
+mod auth {
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+    use objc2_authentication_services::{ASWebAuthenticationPresentationContextProviding, ASWebAuthenticationSession};
+    use objc2_foundation::{NSError, NSString, NSURL};
+    use objc2_ui_kit::{UIView, UIWindow};
+    use std::cell::{Cell, RefCell};
+    use tokio::sync::oneshot::Sender;
+
+    pub struct Ivars {
+        window: Retained<UIWindow>,
+    }
+
+    define_class!(
+        /// The window the sheet shows over (the session holds its provider weakly: kept in OPEN).
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "AutohealAuthAnchor"]
+        #[ivars = Ivars]
+        struct Anchor;
+
+        unsafe impl NSObjectProtocol for Anchor {}
+
+        unsafe impl ASWebAuthenticationPresentationContextProviding for Anchor {
+            #[unsafe(method_id(presentationAnchorForWebAuthenticationSession:))]
+            fn anchor(&self, _session: &ASWebAuthenticationSession) -> Retained<UIWindow> {
+                self.ivars().window.clone()
+            }
+        }
+    );
+
+    thread_local! {
+        /// The open sheet and its anchor: a session must stay alive while it shows. Replaced by the next one.
+        static OPEN: RefCell<Option<(Retained<ASWebAuthenticationSession>, Retained<Anchor>)>> = const { RefCell::new(None) };
+    }
+
+    /// On the main thread (with_webview): opens `url` over the web view's window; `tx` gets the callback URL, or None
+    /// when the user closed the sheet. Dropped unanswered when it can't open.
+    pub fn start(webview: *mut std::ffi::c_void, url: &str, tx: Sender<Option<String>>) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        // SAFETY: tauri hands over its live WKWebView (a UIView), on the main thread.
+        let Some(window) = unsafe { &*(webview as *const UIView) }.window() else { return };
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else { return };
+        let tx = Cell::new(Some(tx));
+        let done = RcBlock::new(move |back: *mut NSURL, _: *mut NSError| {
+            // SAFETY: the session passes a valid NSURL or nil.
+            let back = unsafe { back.as_ref() }.and_then(|u| u.absoluteString()).map(|s| s.to_string());
+            if let Some(tx) = tx.take() {
+                let _ = tx.send(back);
+            }
+        });
+        let anchor = mtm.alloc::<Anchor>().set_ivars(Ivars { window });
+        // SAFETY: NSObject's init on a freshly allocated object.
+        let anchor: Retained<Anchor> = unsafe { msg_send![super(anchor), init] };
+        // SAFETY: the block is valid (the session copies it); the provider is set before start, both kept in OPEN.
+        // The deprecated scheme initializer: the callback one needs iOS 17.4, the app runs from 16. Not ephemeral, so
+        // a sign-in already in Safari (Apple, Google, GitHub) carries over.
+        #[allow(deprecated)]
+        unsafe {
+            let session = ASWebAuthenticationSession::initWithURL_callbackURLScheme_completionHandler(
+                ASWebAuthenticationSession::alloc(),
+                &url,
+                Some(&NSString::from_str("autoheal")),
+                RcBlock::as_ptr(&done),
+            );
+            session.setPresentationContextProvider(Some(ProtocolObject::from_ref(&*anchor)));
+            if session.start() {
+                OPEN.with(|o| o.replace(Some((session, anchor))));
+            }
+        }
+    }
 }
 
 /// The phone to computer link (issue #42): ask the account's computer to check this phone, then follow it.
@@ -281,7 +400,7 @@ pub fn start() {
         .plugin(tauri_plugin_opener::init())
         .plugin(plugin())
         .invoke_handler(tauri::generate_handler![
-            status, run, set_locale, prefs, sign_in, sign_in_poll, sign_in_email, sign_in_code, sign_out, delete_account, link_start, link_state, link_cancel, usb_state, qa_report, first_scan, forget_chats, chat_event, cancel, rollback, window_effect, set_tray,
+            status, run, set_locale, prefs, sign_in, sign_in_poll, sign_in_email, sign_in_code, auth_session, sign_out, delete_account, link_start, link_state, link_cancel, usb_state, qa_report, first_scan, forget_chats, chat_event, cancel, rollback, window_effect, set_tray,
             phone_setup, phone_open
         ])
         .setup(|app| {

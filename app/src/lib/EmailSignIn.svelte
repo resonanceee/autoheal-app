@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The iPhone's sign-in: the emailed six-digit code inside the app, no browser and no other providers (App Store
-  // guidelines 4.0 and 4.8). Same flow as the browser's (`signIn` starts it), its email and code steps through the
-  // proxy's in-app API. Same props as SignIn.svelte, which shows this on iOS.
+  // The iPhone's emailed six-digit code inside the app, below its Apple, Google and GitHub buttons (SignIn.svelte, which
+  // also shows the "invite code no longer works" line). Same flow as the browser's (`signIn` starts it), its email and
+  // code steps through the proxy's in-app API. Same props as SignIn.svelte.
   import { tick } from "svelte";
   import * as api from "./api";
   import { lang, languages, t as appT, type Lang } from "./strings.svelte";
@@ -47,7 +47,6 @@
 </script>
 
 <div class="signin" bind:this={root}>
-  {#if other && step === "email"}<p>{t.account.codeDisabled}</p>{/if}
   {#if step === "email"}
     <form onsubmit={send}>
       <label for="signin-email">{t.mobile.email}</label>

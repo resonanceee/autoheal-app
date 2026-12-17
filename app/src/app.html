@@ -12,11 +12,16 @@
         var q = new URLSearchParams(location.search).get("os");
         var ua = navigator.userAgent;
         // Android's user agent says "Linux" too, the iPhone's "like Mac OS X": both are checked first.
-        var os = q || (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : "linux");
+        // The iPad app's web view says "Macintosh" (desktop-class browsing, all but the iPad mini): a Mac with a touch screen
+        // inside the app is the iPad (a real Mac reports no touch points).
+        var ipad = "__TAURI_INTERNALS__" in window && /Mac/.test(ua) && navigator.maxTouchPoints > 1;
+        var os = q || (/iPhone|iPad|iPod/.test(ua) || ipad ? "ios" : /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : "linux");
         var d = document.documentElement;
         d.dataset.os = os;
         // The phones' layout (bottom bar, no tray, no undo): data-phone.
         if (os === "android" || os === "ios") d.dataset.phone = "";
+        // The iPad (issue #66), for the texts that name the device: data-ipad. The iPad mini's web view says "iPad".
+        if (os === "ios" && (ipad || /iPad/.test(ua))) d.dataset.ipad = "";
         // The iPhone's keyboard covers the page instead of shrinking it: --kb is how much it covers, so the app (and the
         // chat box at its bottom) ends above it.
         // Android shrinks the page itself instead (so --kb stays 0 there): the keyboard is up when the page is much

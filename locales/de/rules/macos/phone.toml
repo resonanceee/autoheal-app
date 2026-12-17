@@ -8,7 +8,7 @@ healthy_tips = [
 [rule."phone.none"]
 title = "Kein iPhone gefunden"
 problem = "An diesen Mac ist kein iPhone angeschlossen."
-steps = ["Schließen Sie das iPhone mit einem USB-Kabel an diesen Mac an, entsperren Sie es und prüfen Sie erneut."]
+steps = ["Schließen Sie das iPhone mit einem USB-Kabel an diesen Mac an und prüfen Sie erneut."]
 
 [rule."phone.not_trusted"]
 title = "Das iPhone vertraut diesem Mac nicht"
@@ -18,10 +18,18 @@ steps = [
   "Wenn das iPhone nicht fragt, öffnen Sie den Finder und klicken Sie in der Seitenleiste auf das iPhone.",
 ]
 
-[rule."phone.locked"]
-title = "Das iPhone ist gesperrt"
-problem = "Das iPhone ist gesperrt und gibt daher keine Daten heraus."
-steps = ["Entsperren Sie das iPhone, lassen Sie es entsperrt und prüfen Sie erneut."]
+[rule."phone.not_unlocked"]
+title = "iPhone einmal entsperren"
+problem = "Das iPhone muss nach jedem Neustart einmal entsperrt werden, bevor es seine Daten herausgibt."
+steps = ["Entsperren Sie das iPhone einmal mit Ihrem Code und prüfen Sie dann erneut. Danach darf das iPhone gesperrt bleiben."]
+
+[rule."phone.no_answer"]
+title = "Das iPhone antwortet nicht"
+problem = "Das iPhone antwortet diesem Mac nicht. Oft sitzt das Kabel locker oder der Akku des iPhone ist leer."
+steps = [
+  "Prüfen Sie, ob das Kabel fest im iPhone und in diesem Mac steckt und ob das iPhone eingeschaltet und etwas geladen ist.",
+  "Trennen Sie das iPhone, schließen Sie das iPhone wieder an und prüfen Sie erneut.",
+]
 
 [rule."phone.panics"]
 title = "Ihr iPhone startet immer wieder von selbst neu"
@@ -46,3 +54,24 @@ steps = [
   "Öffnen Sie auf dem iPhone Einstellungen, Allgemein, iPhone-Speicher: Dort sehen Sie, was am meisten Platz belegt, und können Ungenutztes entfernen.",
   "Verschieben Sie Fotos und Videos in iCloud oder auf diesen Mac und entfernen Sie sie dann vom iPhone.",
 ]
+
+[rule."phone.battery_hot"]
+title = "Der Akku Ihres iPhone ist zu heiß"
+problem = "Der Akku Ihres {model} hat {temp} und ist zu heiß. Ein heißes iPhone wird langsamer und hört auf zu laden, und Hitze verschleißt den Akku schneller."
+steps = [
+  "Nehmen Sie das iPhone aus der Hülle und aus der Sonne und lassen Sie das iPhone ohne Ladegerät abkühlen.",
+  "Schließen Sie Spiele, Navigation und Videoanrufe, bis das iPhone wieder kühl ist.",
+]
+
+[rule."phone.not_charging"]
+title = "Ihr iPhone lädt nicht"
+problem = "Ihr {model} ist angeschlossen, lädt aber nicht, bei {level}."
+steps = [
+  "Schließen Sie das iPhone mit einem anderen Kabel an ein Netzteil an der Steckdose an und prüfen Sie, ob der Ladeanschluss des iPhone sauber ist.",
+  "Wenn das iPhone weiterhin nicht lädt, lassen Sie es von Apple (Termin in einem Apple Store) oder einem autorisierten Apple Service Provider prüfen.",
+]
+
+[rule."phone.ios_old"]
+title = "Ein neueres iOS ist verfügbar"
+problem = "Ihr {model} hat iOS {ios}, und iOS {latest} ist mit den neuesten Sicherheitskorrekturen verfügbar."
+steps = ["Öffnen Sie auf dem iPhone Einstellungen, Allgemein, Softwareupdate und tippen Sie auf „Jetzt aktualisieren“."]

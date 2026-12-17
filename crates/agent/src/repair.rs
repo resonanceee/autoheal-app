@@ -804,48 +804,6 @@ pub fn pick(procs: &[Proc], want: &str) -> Result<Vec<Proc>, String> {
     Ok(found.into_iter().cloned().collect())
 }
 
-/// Windows' `@hung PID...`, run in the signed-in user's session: SYSTEM sees none of their windows, so its
-/// `Responding` is always true. Exit 1: a top-level window of one of `pids` is hung (IsHungAppWindow, what Windows
-/// shows as "Not responding"); 0: none; 2: the check could not run (Add-Type blocked). `pids` are numbers only.
-pub fn hung_script(pids: &[String]) -> String {
-    const SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
-try {
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class AutohealHung {
-    delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
-    public static bool Any(uint[] pids) {
-        bool hung = false;
-        EnumWindows(delegate(IntPtr h, IntPtr l) {
-            uint pid;
-            GetWindowThreadProcessId(h, out pid);
-            if (Array.IndexOf(pids, pid) >= 0 && IsHungAppWindow(h)) { hung = true; }
-            return !hung;
-        }, IntPtr.Zero);
-        return hung;
-    }
-}
-'@
-if ([AutohealHung]::Any([uint32[]]@(PIDS))) { exit 1 }
-exit 0
-} catch { exit 2 }"#;
-    SCRIPT.replace("PIDS", &pids.iter().filter(|p| p.parse::<u32>().is_ok()).cloned().collect::<Vec<_>>().join(","))
-}
-
-/// `hung_script`'s exit code as `@hung` output.
-pub fn hung_answer(code: Option<i64>) -> Result<String, String> {
-    match code {
-        Some(1) => Ok("hung".into()),
-        Some(0) => Ok(String::new()),
-        Some(c) => Err(format!("the not-responding check did not run (exit {c})")),
-        None => Err("nobody is signed in".into()),
-    }
-}
-
 fn label(p: &Proc) -> String {
     if p.app.is_empty() { p.name.clone() } else { p.app.clone() }
 }
@@ -884,14 +842,28 @@ fn close_question(apps: &[String], stuck: bool) -> String {
     }
 }
 
-/// `close_app {names}` (or `{name}`): `exec` runs `@list` (the signed-in user's apps), `@hung PID...` ("hung" when a
-/// window of them is not responding; Windows only, Err elsewhere), `@close NAME PID...` (ask it to close:
-/// CloseMainWindow in their session, osascript quit, SIGTERM) and `@kill PID...` (force quit). Without `agreed` it
-/// only finds the apps and asks one question for all of them (force quit wording only when one is known stuck:
-/// `stuck`, the user said so, or `@hung`); the names it can't close (system parts, Autoheal, not open) go into the
+/// `close_app {names}` (or `{name}`): `exec` runs `@list` (the signed-in user's apps), `@close NAME PID...` (ask it to
+/// close: CloseMainWindow in their session, osascript quit, SIGTERM), `@wait SECS PID...` (the pids still running after
+/// up to SECS seconds; Windows only, Err elsewhere: `@list` is then polled every `pause`) and `@kill PID...` (force
+/// quit). Without `agreed` it only finds the apps and asks one question for all of them (force quit wording only when
+/// the user said one is stuck: `stuck`); the names it can't close (system parts, Autoheal, not open) go into the
 /// details and, as `skipped`, into the offer, so the yes reports them and never closes them. With `agreed` it closes
-/// each, force quits those still running after a few seconds (`pause` apart), and checks each is gone.
+/// each, force quits those still running after 5 `pause`s, and checks each is gone. `exec_ms`: each exec call's
+/// command and milliseconds, for the trace (issue #61); no names, no pids.
 pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> Value {
+    let mut ms: Vec<String> = vec![];
+    let mut timed = |a: &[String]| {
+        let t = std::time::Instant::now();
+        let out = exec(a);
+        ms.push(format!("{} {}", a.first().map_or("", String::as_str), t.elapsed().as_millis()));
+        out
+    };
+    let mut r = close_apps(args, &mut timed, pause);
+    r["exec_ms"] = json!(ms);
+    r
+}
+
+fn close_apps(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> Value {
     let list = |exec: &mut Exec| exec(&argv(&["@list"])).map(|o| parse_procs(&o));
     let procs = match list(exec) {
         Ok(p) => p,
@@ -922,8 +894,9 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
             }
             return json!({"outcome": "refused", "summary": why.join(" ")});
         }
-        let all: Vec<String> = apps.iter().flat_map(|a| pids_of(a)).collect();
-        let stuck = args["stuck"] == true || exec(&[vec!["@hung".to_string()], all].concat()).is_ok_and(|o| o.trim() == "hung");
+        // No not-responding check before the question (issue #61: seconds in the user's session for the wording only);
+        // an app that doesn't close after the yes is force quit all the same.
+        let stuck = args["stuck"] == true;
         let shown = labels(&apps.iter().collect::<Vec<_>>());
         let q = close_question(&shown, stuck);
         let mut details: Vec<String> =
@@ -943,22 +916,28 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
     for w in skipped.into_iter().map(|s| s.0).chain(args["skipped"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from)) {
         if pick(&[], &w).is_err_and(|e| not_open(&e)) { gone.push(w) } else { kept.push(w) }
     }
-    let ours: Vec<u32> = apps.iter().flatten().map(|p| p.pid).collect();
-    let left = |exec: &mut Exec| list(exec).map_or(ours.clone(), |l| l.iter().map(|p| p.pid).filter(|p| ours.contains(p)).collect::<Vec<u32>>());
-    let wait = |exec: &mut Exec, tries: u32| {
+    let ids = |a: &[Proc]| a.iter().map(|p| p.pid).collect::<Vec<u32>>();
+    let left = |exec: &mut Exec, pids: &[u32]| list(exec).map_or(pids.to_vec(), |l| l.iter().map(|p| p.pid).filter(|p| pids.contains(p)).collect::<Vec<u32>>());
+    // Which of `pids` still run after up to `tries` pauses: one `@wait` where there is one (Windows, issue #61: a
+    // full `@list` there takes a second), else `@list` every `pause`.
+    let wait = |exec: &mut Exec, pids: &[u32], tries: u32| {
+        let secs = (pause * tries).as_secs().to_string();
+        if let Ok(o) = exec(&[vec!["@wait".to_string(), secs], pids.iter().map(u32::to_string).collect()].concat()) {
+            return o.split_whitespace().filter_map(|p| p.parse().ok()).filter(|p| pids.contains(p)).collect();
+        }
         for _ in 0..tries {
-            if left(exec).is_empty() {
+            if left(exec, pids).is_empty() {
                 return vec![];
             }
             std::thread::sleep(pause);
         }
-        left(exec)
+        left(exec, pids)
     };
     for a in &apps {
         let _ = exec(&[vec!["@close".to_string(), label(&a[0])], pids_of(a)].concat());
     }
     let open = |left: &[u32], a: &[Proc]| a.iter().any(|p| left.contains(&p.pid));
-    let still = wait(exec, 5);
+    let still = wait(exec, &apps.iter().flat_map(|a| ids(a)).collect::<Vec<u32>>(), 5);
     let (stubborn, closed): (Vec<&Vec<Proc>>, Vec<&Vec<Proc>>) = apps.iter().partition(|a| open(&still, a));
     let mut forced = vec![];
     // An app that did not quit may show a popup (an error alert, "Save changes?"): read it before any force quit, which
@@ -992,8 +971,8 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
                 alerts.push(format!("{app} showed: \"{}\".", p["text"].as_str().unwrap_or("").trim()));
             }
             let _ = exec(&[vec!["@close".to_string(), app.clone()], pids_of(a)].concat());
-            seen = if open(&wait(exec, 5), a) { popup_of(exec, &app) } else { None };
-            if seen.is_none() && !open(&left(exec), a) {
+            seen = if open(&wait(exec, &ids(a), 5), a) { popup_of(exec, &app) } else { None };
+            if seen.is_none() && !open(&wait(exec, &ids(a), 0), a) {
                 late.push(app.clone());
             }
         }
@@ -1029,7 +1008,7 @@ pub fn close_app(args: &Value, exec: &mut Exec, pause: std::time::Duration) -> V
         for a in &stubborn {
             let _ = exec(&[vec!["@kill".to_string()], pids_of(a)].concat());
         }
-        let still = wait(exec, 3);
+        let still = wait(exec, &stubborn.iter().flat_map(|a| ids(a)).collect::<Vec<u32>>(), 3);
         let (stuck, gone): (Vec<&Vec<Proc>>, Vec<&Vec<Proc>>) = stubborn.into_iter().partition(|a| open(&still, a));
         failed.extend(labels(&stuck));
         forced = labels(&gone);
@@ -1483,13 +1462,13 @@ mod tests {
 
     #[test]
     fn close_app_asks_then_closes_then_force_quits() {
-        let mut ran = vec![];
+        let ran = std::cell::RefCell::new(vec![]);
         let (mut alive, mut asked) = (true, 0);
         let mut exec = |a: &[String]| {
-            ran.push(a.join(" "));
+            ran.borrow_mut().push(a.join(" "));
             match a[0].as_str() {
                 "@list" => Ok(if alive { "11\tmspaint\tPaint\t\n".to_string() } else { String::new() }),
-                "@hung" => Ok(String::new()),
+                "@wait" => Ok(if alive { "11\n".to_string() } else { String::new() }),
                 "@popups" => Err("no popup reader here".into()),
                 "@kill" => {
                     alive = false;
@@ -1508,14 +1487,18 @@ mod tests {
         assert_eq!(r["needs_user"]["offer"]["args"], json!({"name": "mspaint"}));
         let r = close_app(&json!({"name": "paint", "stuck": true}), &mut exec, z);
         assert_eq!(r["needs_user"]["prompt"], "Paint is not responding. Force quit it? Unsaved work in it will be lost.");
-        let mut hung = |a: &[String]| Ok(if a[0] == "@hung" { "hung\n" } else { "11\tmspaint\tPaint\t\n" }.to_string());
-        let r = close_app(&json!({"name": "paint"}), &mut hung, z);
-        assert_eq!(r["needs_user"]["prompt"], "Paint is not responding. Force quit it? Unsaved work in it will be lost.", "Windows says it is not responding");
-        let r = close_app(&json!({"name": "mspaint", "agreed": true}), &mut exec, z);
+        // Issue #61: only the list before the question, nothing in the user's session.
+        assert_eq!(*ran.borrow(), ["@list", "@list"]);
+        ran.borrow_mut().clear();
+        // The yes: one polite close, one wait for its pids (5 pauses), popups read before the force quit, one wait.
+        let r = close_app(&json!({"name": "mspaint", "agreed": true}), &mut exec, std::time::Duration::from_secs(1));
         assert_eq!((r["outcome"].as_str(), r["summary"].as_str()), (Some("applied"), Some("Paint did not respond, so Autoheal force quit it.")));
-        assert!(ran.contains(&"@close Paint 11".to_string()) && ran.contains(&"@kill 11".to_string()), "{ran:?}");
+        assert_eq!(*ran.borrow(), ["@list", "@close Paint 11", "@wait 5 11", "@popups Paint", "@kill 11", "@wait 3 11"]);
         assert_eq!(asked, 1);
-        assert!(ran.contains(&"@hung 11".to_string()), "{ran:?}");
+        // The trace's timing: each command and its milliseconds, no names or pids.
+        let timed: Vec<&str> = r["exec_ms"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().split(' ').next().unwrap()).collect();
+        assert_eq!(timed, ["@list", "@close", "@wait", "@popups", "@kill", "@wait"], "{r}");
+        assert!(r["exec_ms"].as_array().unwrap().iter().all(|t| t.as_str().unwrap().split(' ').nth(1).is_some_and(|ms| ms.parse::<u64>().is_ok())), "{r}");
         // Windows 11's Notepad describes itself by its file name: the question shows "Notepad", both names match.
         let mut notepad = |a: &[String]| Ok(if a[0] == "@list" { "21\tNotepad\tNotepad.exe\t\n" } else { "" }.to_string());
         for want in ["Notepad", "notepad.exe", "Notepad.EXE"] {
@@ -1601,20 +1584,15 @@ mod tests {
         assert!(r["summary"].as_str().unwrap().contains("Ask the user which one") && r["summary"].as_str().unwrap().ends_with("Call close_app again with every app the user named."), "{r}");
         // One won't quit, one won't even die: per app.
         let mut stubborn = |a: &[String]| -> Result<String, String> {
-            Ok(if a[0] == "@list" { "40\tnotepad\tNotepad\t\n41\tmspaint\tPaint\t\n" } else { "" }.to_string())
+            Ok(match a[0].as_str() {
+                "@list" => "40\tnotepad\tNotepad\t\n41\tmspaint\tPaint\t\n",
+                "@wait" => "40\n41\n",
+                _ => "",
+            }
+            .to_string())
         };
         let r = close_app(&json!({"names": ["Notepad", "Paint"], "agreed": true}), &mut stubborn, z);
         assert_eq!((r["outcome"].as_str(), r["summary"].as_str(), r["verified"].as_bool()), (Some("failed"), Some("Autoheal could not close Notepad and Paint."), Some(false)));
-    }
-
-    #[test]
-    fn windows_hung_check() {
-        let s = hung_script(&["11".into(), "x;rm".into(), "12".into()]);
-        assert!(s.contains("[uint32[]]@(11,12)") && s.contains("IsHungAppWindow"), "{s}");
-        assert!(s.lines().any(|l| l == "Add-Type @'") && s.lines().any(|l| l == "'@"), "here-string markers alone on their lines");
-        assert_eq!(hung_answer(Some(1)), Ok("hung".into()));
-        assert_eq!(hung_answer(Some(0)), Ok(String::new()));
-        assert!(hung_answer(Some(2)).is_err() && hung_answer(None).is_err());
     }
 
     #[test]

@@ -399,6 +399,7 @@ function result(s: Scenario, p: RunParams): Result {
   if (s === "agent_failed" && p.category === "freeform") return { ...battery, run_id: r.run_id };
   if (s === "agent_healthy") return { ...soundOk, run_id: r.run_id };
   if (s === "chat_phone" && p.category === "freeform") return phoneSteps();
+  if (p.category === "computer") return { ...computerSteps(), run_id: r.run_id };
   if (p.escalate && p.run_id && !p.answer) return stillBroken(past.find((x) => x.run_id === p.run_id) ?? r);
   if (s === "bt_disconnected") return { ...btDisconnected, run_id: r.run_id };
   if (s === "deliberate" && p.category === "pointer")
@@ -517,6 +518,24 @@ function phoneStory(s: "phone_busy" | "phone_unreadable" | "raw_error"): Omit<Re
   if (s === "phone_unreadable")
     return { ...base, root_cause: "phone.unreadable", summary: x.unreadable, findings: [{ ...bad("phone.unreadable", x.unreadable), evidence: { error: raw } }], steps_for_user: [x.step] };
   return { ...base, status: "failed", root_cause: "phone.unreadable", summary: raw, findings: [bad("phone.unreadable", raw)] };
+}
+
+// The phones' Steps from the link sheet (LinkCheck.svelte): rules/ios/phone.toml and rules/android/apps.toml
+// computer.deeper, as the phone apps send them (English and German).
+const computerTexts = {
+  en: {
+    ios: ["On your Mac, Autoheal checks battery wear and crashes. Read only.", "Install Autoheal on your Mac: autoheal.app", "Plug in the iPhone, unlock it, tap Trust if asked.", "Open Autoheal on the Mac, choose the iPhone."],
+    android: ["On your Mac or PC, Autoheal checks battery health and app crashes. Read only.", "Install Autoheal on your Mac or PC: autoheal.app", "{ui:settings} Settings, About phone: tap Build number 7 times.", "Developer options: switch on USB debugging.", "Plug in the phone, tap Allow.", "Open Autoheal on the computer, choose the phone."],
+  },
+  de: {
+    ios: ["Auf Ihrem Mac prüft Autoheal Batterieabnutzung und Abstürze. Nur lesend.", "Installieren Sie Autoheal auf dem Mac: autoheal.app", "Schließen Sie das iPhone an, entsperren Sie es, tippen Sie bei Nachfrage auf Vertrauen.", "Öffnen Sie Autoheal auf dem Mac, wählen Sie das iPhone."],
+    android: ["Auf Mac oder PC prüft Autoheal Akkuzustand und App-Abstürze. Nur lesend.", "Installieren Sie Autoheal auf Mac oder PC: autoheal.app", "{ui:settings} Einstellungen, Über das Telefon: Tippen Sie 7-mal auf Build-Nummer.", "Entwickleroptionen: Schalten Sie USB-Debugging ein.", "Schließen Sie das Telefon an, tippen Sie auf Zulassen.", "Öffnen Sie Autoheal am Computer, wählen Sie das Telefon."],
+  },
+};
+function computerSteps(): Omit<Result, "run_id"> {
+  const ipad = "ipad" in document.documentElement.dataset; // rules/ios fill in {device}: "iPad" there
+  const [summary, ...steps] = computerTexts[lang.current === "de" ? "de" : "en"][document.documentElement.dataset.os === "ios" ? "ios" : "android"].map((s) => (ipad ? s.replaceAll("iPhone", "iPad") : s));
+  return { category: "computer", status: "needs_user", summary, root_cause: null, findings: [], actions: [], needs_user: null, steps_for_user: steps };
 }
 
 // The texts of rules/macos/bluetooth.toml (bluetooth.off) and ui::bluetooth_offer / bluetooth_answer, as the service
@@ -1087,8 +1106,8 @@ export async function phoneCheck(): Promise<PhoneResult> {
     return { ...base, status: "needs_user", phone: "none", summary: s, root_cause: "phone.none", findings: [f("phone.none", false, s)] };
   }
   if (mode === "seen") {
-    const s = "The iPhone is locked, so it can't be read.";
-    return { ...base, status: "needs_user", phone: "seen", summary: s, root_cause: "phone.locked", findings: [f("phone.locked", false, s)] };
+    const s = "The iPhone doesn't answer this Mac.";
+    return { ...base, status: "needs_user", phone: "seen", summary: s, root_cause: "phone.no_answer", findings: [f("phone.no_answer", false, s)] };
   }
   return {
     ...base, status: "needs_user", phone: "read", root_cause: "phone.battery_worn",

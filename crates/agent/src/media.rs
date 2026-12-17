@@ -838,7 +838,7 @@ mod tests {
         assert_eq!((r["needs_user"]["prompt"].as_str(), r["needs_user"]["offer"]["args"].clone()), (Some(q), json!({"app": "Signal", "device": "mic"})));
         let r = app_media_access(Os::MacOs, &json!({"app": "Signal", "device": "mic", "agreed": true}), &mut exec, z);
         assert_eq!((r["outcome"].as_str(), r["works"].as_str()), (Some("unsure"), Some("Now start a call or a mic test in Signal. When it asks for the microphone, click Allow. Can they hear you now?")));
-        let changes: Vec<&String> = ran.iter().filter(|a| !a.starts_with("@list") && !a.starts_with("@bundle") && !a.starts_with("@tcc") && !a.starts_with("@hung")).collect();
+        let changes: Vec<&String> = ran.iter().filter(|a| !a.starts_with("@list") && !a.starts_with("@bundle") && !a.starts_with("@tcc") && !a.starts_with("@wait")).collect();
         assert_eq!(changes, ["tccutil reset Microphone org.whispersystems.signal-desktop", "@close Signal 20", "@open org.whispersystems.signal-desktop"]);
         let mut allowed = |a: &[String]| -> Result<String, String> { Ok(if a[0] == "@tcc" { "allowed" } else if a[0] == "@bundle" { "us.zoom.xos" } else { "" }.into()) };
         let r = app_media_access(Os::MacOs, &json!({"app": "Zoom", "device": "camera"}), &mut allowed, z);

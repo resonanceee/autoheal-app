@@ -1,20 +1,21 @@
-# Internet (Wi-Fi and mobile data) decision tree, iPhone. Same format as rules/internet.toml.
+# Internet (Wi-Fi and mobile data) decision tree, iPhone and iPad. Same format as rules/internet.toml. {device} is the
+# device's name ("iPhone" or "iPad"), filled in by ios.rs when it loads the file.
 # Probes: crates/android/src/ios.rs, over what an app may read on iOS without private APIs: which interface has an
 # address, a name lookup, a server by its address, Apple's captive portal page. No router check, no Wi-Fi switch:
-# the steps say where to tap. Nothing here changes the iPhone (no `fixes`).
+# the steps say where to tap. Nothing here changes the device (no `fixes`).
 
 healthy = "Your internet is working"
 healthy_tips = [
   "If only one app or website fails, close the app and open it again. That site may be down.",
   "On Wi-Fi, move closer to the router.",
-  "If the internet still fails, restart the iPhone.",
+  "If the internet still fails, restart the {device}.",
 ]
 
 [[rule]]
 id = "net.offline"
 title = "No network"
 status = "needs_user"
-problem = "The iPhone is not connected to Wi-Fi or to the mobile network."
+problem = "The {device} is not connected to Wi-Fi or to the mobile network."
 steps = [
   "Open {ui:settings} Settings and check that Airplane Mode is off.",
   "Tap Wi-Fi and choose your network, or turn on mobile data.",
@@ -24,7 +25,7 @@ steps = [
 id = "dns.unreachable"
 requires = ["internet.by_ip"]
 status = "not_your_fault"
-problem = "The network's service that turns website names into addresses (DNS) does not answer, but the internet itself works. The iPhone is fine."
+problem = "The network's service that turns website names into addresses (DNS) does not answer, but the internet itself works. The {device} is fine."
 steps = [
   "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
   "If websites still don't open on this Wi-Fi, open {ui:settings} Settings, tap Wi-Fi, tap the info button next to the network, then Configure DNS, and choose Automatic.",
@@ -41,7 +42,7 @@ id = "internet.unreachable"
 title = "No internet on this Wi-Fi"
 requires = ["net.wifi", "ip.ok"]
 status = "not_your_fault"
-problem = "The iPhone is connected to Wi-Fi, but no internet comes through. The iPhone is fine."
+problem = "The {device} is connected to Wi-Fi, but no internet comes through. The {device} is fine."
 steps = [
   "Restart the router: unplug it, wait 30 seconds, plug it back in and wait 2 minutes.",
   "If the internet still does not work, your internet provider may have a problem. Check their status page or call them.",
@@ -53,7 +54,7 @@ id = "internet.unreachable_mobile"
 title = "No internet on the mobile network"
 requires = ["net.cellular", "ip.ok"]
 status = "not_your_fault"
-problem = "The iPhone is connected to the mobile network, but no internet comes through. The iPhone is fine."
+problem = "The {device} is connected to the mobile network, but no internet comes through. The {device} is fine."
 steps = [
   "Wait a few minutes and try again: the mobile network may be busy here.",
   "Check that your plan includes mobile data and that it is not used up.",
@@ -65,17 +66,17 @@ steps = [
 [[rule]]
 id = "net.wifi"
 status = "healthy"
-problem = "The iPhone is connected to Wi-Fi."
+problem = "The {device} is connected to Wi-Fi."
 
 [[rule]]
 id = "net.cellular"
 status = "healthy"
-problem = "The iPhone is connected to the mobile network."
+problem = "The {device} is connected to the mobile network."
 
 [[rule]]
 id = "ip.ok"
 status = "healthy"
-problem = "The iPhone has a network address."
+problem = "The {device} has a network address."
 
 [[rule]]
 id = "internet.by_ip"

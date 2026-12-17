@@ -531,6 +531,10 @@ impl<P: Platform + ?Sized> Driver<P> {
         if shown.role == Role::ComboBox && (act == Act::Select || (act == Act::SetValue && !shown.acts.contains(&Act::SetValue))) {
             return self.pick(r, value, confirmed);
         }
+        // An invoke on what only takes select (a browser's site row, a tab, a radio) is the same click: done as the
+        // select (gate chrome-meet-camera-windows: every run's first invoke on Chrome's site row was refused, and runs
+        // that gave up there handed the user steps).
+        let act = if act == Act::Invoke && !shown.acts.contains(&act) && shown.acts.contains(&Act::Select) { Act::Select } else { act };
         if !shown.acts.contains(&act) {
             let can: Vec<&str> = shown.acts.iter().map(|a| a.name()).collect();
             return Err(Fail::new(
@@ -1650,6 +1654,16 @@ mod tests {
         );
         d.poll = Duration::ZERO;
         d
+    }
+
+    #[test]
+    fn an_invoke_on_what_only_selects_is_that_select() {
+        // Gate chrome-meet-camera-windows: invoke on Chrome's site row, which only takes select, was refused every run.
+        let mut d = driver("Personalization");
+        let o = d.handle(&json!({"op": "open", "app": "settings"}));
+        let r = o["outline"].as_str().unwrap().lines().find(|l| l.contains("item \"Personalization\"")).and_then(|l| l.split(']').next()).unwrap().trim_start_matches('[').to_string();
+        assert_eq!(d.handle(&json!({"op": "act", "ref": r, "action": "invoke"}))["ok"], true);
+        assert_eq!(d.p.acted.last().map(|a| (a.0.as_str(), a.1)), Some(("k-n", Act::Select)));
     }
 
     /// macOS 26 (owner's Mac 0.8.4): a switch read its old state for two looks after the press, and the sheet's OK

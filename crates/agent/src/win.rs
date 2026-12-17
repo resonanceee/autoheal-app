@@ -599,21 +599,30 @@ $k = Get-ItemProperty "Registry::HKU\$sid\Software\Microsoft\Windows\CurrentVers
 const WINGET_ADMIN_PROHIBITED: i64 = 0x8A15007D_u32 as i32 as i64;
 
 /// The signed-in user's processes: pid, name, file description (short, so no line wraps), no title. Read as SYSTEM,
-/// which sees none of their windows: titles and Responding are only known in their session (`@hung`).
+/// which sees none of their windows: titles and Responding are only known in their session.
 const LIST_APPS: &str = r#"$u = (Get-CimInstance Win32_ComputerSystem).UserName
 Get-Process -IncludeUserName | ? { $u -and $_.UserName -eq $u -and $_.SessionId -ne 0 } | % { $d = "$($_.Description)"; "$($_.Id)`t$($_.ProcessName)`t$($d.Substring(0, [Math]::Min(60, $d.Length)))`t" }"#;
 
-/// `close_app`'s argv (`repair::close_app`): the signed-in user's processes read as SYSTEM, the not-responding check
-/// and the polite close (CloseMainWindow) in their session, the force quit as SYSTEM. Only numeric pids reach a command.
+/// `close_app`'s argv (`repair::close_app`): the signed-in user's processes read as SYSTEM, the polite close
+/// (CloseMainWindow) in their session, the wait for the pids and the force quit as SYSTEM. Only numbers reach a command.
 fn close_exec(a: &[String]) -> Result<String, String> {
-    let pids: Vec<String> = a[if a[0] == "@close" { 2 } else { 1 }..].iter().filter_map(|p| p.parse::<u32>().ok()).map(|p| p.to_string()).collect();
+    let pids: Vec<String> = a[if matches!(a[0].as_str(), "@close" | "@wait") { 2 } else { 1 }..].iter().filter_map(|p| p.parse::<u32>().ok()).map(|p| p.to_string()).collect();
     match a[0].as_str() {
         "@list" => match run_ps(LIST_APPS, READ_MAX) {
             (0, out) => Ok(out),
             (_, out) => Err(out),
         },
         _ if pids.is_empty() => Err("no process".into()),
-        "@hung" => crate::repair::hung_answer(win::fixes::user_code_for(&crate::repair::hung_script(&pids), 30, false)),
+        // The pids still running after up to SECS seconds, one per line: returns as soon as all are gone (a gone pid
+        // is skipped), about 0.5 s against a second for each `@list` (issue #61).
+        "@wait" => {
+            let secs: u32 = a[1].parse().map_err(|_| format!("not seconds: {}", a[1]))?;
+            let ids = pids.join(",");
+            match run_ps(&format!("Wait-Process -Id {ids} -Timeout {secs} -EA 0\n(Get-Process -Id {ids} -EA 0).Id"), READ_MAX) {
+                (0, out) => Ok(out),
+                (_, out) => Err(out),
+            }
+        }
         "@close" => win::fixes::user_code_for(&format!("Get-Process -Id {} -EA 0 | % {{ $null = $_.CloseMainWindow() }}\nexit 0", pids.join(",")), 30, true).map(|_| String::new()).ok_or("nobody is signed in".into()),
         "@kill" => repair_exec(&["taskkill.exe", "/F"].iter().map(|s| s.to_string()).chain(pids.iter().flat_map(|p| ["/PID".to_string(), p.clone()])).collect::<Vec<_>>(), 30),
         other => Err(other.into()),

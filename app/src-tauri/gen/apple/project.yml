@@ -47,11 +47,17 @@ targets:
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
-        # iPhone only, portrait: the phone layout (bottom bar) is made for it.
+        # iPhone: portrait, the phone layout (bottom bar) is made for it. iPad (issue #66): every orientation, which
+        # Split View and window resizing need; the page centers the phone layout there.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        CFBundleShortVersionString: 0.9.1
-        CFBundleVersion: "0.9.1"
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleShortVersionString: 0.9.2
+        CFBundleVersion: "0.9.2"
     entitlements:
       path: autoheal-app_iOS/autoheal-app_iOS.entitlements
     scheme:
@@ -64,7 +70,7 @@ targets:
     settings:
       base:
         ENABLE_BITCODE: false
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ARCHS: [arm64]
         VALID_ARCHS: arm64 
         LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
@@ -101,7 +107,7 @@ targets:
       - target: autoheal-app_iOS
     settings:
       base:
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.autoheal.app.uitests
         TEST_TARGET_NAME: autoheal-app_iOS

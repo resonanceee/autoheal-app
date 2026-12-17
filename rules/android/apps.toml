@@ -78,10 +78,11 @@ title = "A deeper check on a computer"
 status = "needs_user"
 problem = "On your Mac or PC, Autoheal checks battery health and app crashes. Read only."
 steps = [
-  "Install Autoheal on your Mac or PC from autoheal.app.",
-  "On the phone, switch on USB debugging: open {ui:settings} Settings, then About phone, tap Build number seven times, then switch on USB debugging in Developer options.",
-  "Connect the phone to the Mac or PC with a cable and tap Allow when the phone asks.",
-  "Open Autoheal on the Mac or PC and choose the phone.",
+  "Install Autoheal on your Mac or PC: autoheal.app",
+  "{ui:settings} Settings, About phone: tap Build number 7 times.",
+  "Developer options: switch on USB debugging.",
+  "Plug in the phone, tap Allow.",
+  "Open Autoheal on the computer, choose the phone.",
 ]
 
 [[rule]]

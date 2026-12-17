@@ -11,7 +11,8 @@
 		<string>de</string>
 		<string>ru</string>
 	</array>
-	<!-- autoheal://signed-in: the sign-in page's "Open Autoheal" brings the app back (SignIn.svelte polls at once). -->
+	<!-- autoheal://signed-in: the sign-in page's "Open Autoheal" brings the app back (SignIn.svelte polls at once); in the
+	     app's own sign-in sheet (ASWebAuthenticationSession, mobile.rs) the same URL closes the sheet. -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

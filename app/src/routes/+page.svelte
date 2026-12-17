@@ -8,6 +8,7 @@
   import { look, looks, setLook, type Look } from "$lib/theme.svelte";
   import { iconFor } from "$lib/icons";
   import { newer } from "$lib/version";
+  import { updateNotice } from "$lib/updatenotice";
   import { scenarios, settings } from "$lib/mock";
   import { choiceOf, scanAsk, scanFixable, scanFixes, scanFound, scanPolicy, scanReal } from "$lib/firstscan";
   import { needsGuide } from "$lib/a11yguide";
@@ -244,15 +245,34 @@
   } catch {}
   // The tour showed at this start: as it closes, the first start's page.
   let firstStart = false;
-  // Updates: autoheal.app/version.json at start and every 24 h. "Update available" until dismissed for that version;
+  // Updates: autoheal.app/version.json at start, every 6 h, and when the window is opened or focused (at most every
+  // 10 min: the app lives in the tray for days, issue #60). "Update available" until dismissed for that version;
   // below its `min`, or when the proxy refuses this version, only "Update required". A failed check never blocks.
+  // The tray offers "Update Autoheal" for either; a required one also notifies once per version (window not in front).
   const UPDATE_KEY = "autoheal.updateDismissed";
   let running = $state("");
   let release = $state<api.Release | null>(null);
   let skipped = $state<string | null>(null);
   const update = $derived(!!release && newer(release.version, running) && release.version !== skipped);
   const required = $derived(!demo && ((!!release?.min && newer(release.min, running)) || why === "update_required"));
+  const NOTIFIED_KEY = "autoheal.updateNotified";
+  let notified: string | null = null;
+  try {
+    notified = localStorage.getItem(NOTIFIED_KEY);
+  } catch {}
+  $effect(() => {
+    const v = updateNotice(required, release?.version ?? running, notified);
+    if (!v) return;
+    notified = v;
+    try {
+      localStorage.setItem(NOTIFIED_KEY, v);
+    } catch {}
+    // In front, the window already shows "Update required"; that counts as seen.
+    if (!document.hasFocus()) api.notify(t.notifyUpdateTitle, t.notifyUpdateBody);
+  });
+  let updateChecked = 0;
   async function checkUpdate() {
+    updateChecked = Date.now();
     try {
       release = await api.latestRelease(document.documentElement.dataset.os ?? "");
     } catch {} // offline or bad JSON: keep what is known
@@ -298,7 +318,7 @@
   const health = $derived<api.TrayState>(active ? "fixing" : flags.length ? "problem" : "ok");
   // Every flag may be the user's choice (WiFi switched off): the card and the tray say "possible problem".
   const maybe = $derived(flags.length > 0 && flags.every((f) => f.maybe_deliberate));
-  $effect(() => api.setTray(health, flags.length, maybe));
+  $effect(() => api.setTray(health, flags.length, maybe, required ? "required" : update ? "available" : ""));
   // Another language: the service answers in it from now on, and what it said before (flags, recent fixes) is asked
   // for again in it. The app's own words switch by themselves (`t`).
   let langShown = lang.current;
@@ -812,6 +832,7 @@
    *  back from the tray, and every minute while the window shows. One status call; rows and flags are left alone.
    *  Skipped while something runs, so a slow answer then can't hide Ask Autoheal mid-conversation. */
   async function recheck() {
+    if (Date.now() - updateChecked > 600_000) checkUpdate();
     if (active || !settled) return;
     try {
       const st = await api.status();
@@ -1014,7 +1035,8 @@
     });
     const tickTimer = setInterval(() => (now = Date.now()), 30_000);
     const statusTimer = setInterval(shown, 60_000);
-    const updateTimer = setInterval(checkUpdate, 86_400_000);
+    // recheck: version.json and the proxy's answer (update_required), also while the window stays in the tray.
+    const updateTimer = setInterval(recheck, 21_600_000);
     return () => (clearInterval(tickTimer), clearInterval(statusTimer), clearInterval(updateTimer));
   });
 
@@ -1881,12 +1903,17 @@
   @media (max-width: 900px) {
     .result { grid-template-columns: 1fr; min-height: 0; }
   }
+  /* The phone layout's column is narrow at any window width (the iPad's too): the same rule, as weak as the one above. */
+  :global(:where([data-phone])) .result { grid-template-columns: 1fr; min-height: 0; }
   /* The phones: the pane fills the phone, the sections are a bottom bar (Settings is its last item); no number keys, no
      health card or update link (the phone's own store updates it). Edge to edge: the insets keep clear of the system bars. */
   :global([data-phone]) .app {
     grid-template-columns: 1fr; grid-template-rows: 1fr auto; min-width: 0; height: calc(100dvh - var(--kb, 0px));
     padding-top: env(safe-area-inset-top, 24px);
   }
+  /* The iPad (issue #66): the phone layout as a centered column, the pane and the bottom bar under it; a narrow Split View
+     window is phone width and fills. */
+  :global([data-phone]) .app { max-width: 720px; margin-inline: auto; }
   :global([data-phone]) .pane { grid-area: 1 / 1; margin: 6px 8px 0; }
   :global([data-phone]) .side {
     grid-area: 2 / 1; flex-direction: row; align-items: stretch; gap: 0; padding: 2px 4px max(14px, env(safe-area-inset-bottom, 0px) - 6px);

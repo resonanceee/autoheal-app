@@ -162,10 +162,11 @@ if ($BakeKeyFrom) {
     Remove-Variable line, key
     $features = '--features', 'baked-key'
 }
+Push-Location $root # cargo finds .cargo\config.toml (static C runtime) from the cwd, not from --manifest-path
 try {
     & $cargo build --release -p autoheal --manifest-path "$root\Cargo.toml" @features # cargo never prints env values
     if ($LASTEXITCODE) { throw 'cargo build of the service failed' }
-} finally { Remove-Item Env:AUTOHEAL_BAKED_OPENROUTER_KEY -ErrorAction SilentlyContinue }
+} finally { Pop-Location; Remove-Item Env:AUTOHEAL_BAKED_OPENROUTER_KEY -ErrorAction SilentlyContinue }
 Assert-NotLab
 if (-not (Test-Path "$root\app\build\index.html")) { throw 'app\build is missing: run pnpm build in app\ and copy app\build here' }
 

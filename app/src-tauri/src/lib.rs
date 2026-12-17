@@ -379,9 +379,11 @@ fn write_new(dir: &std::path::Path, name: &std::path::Path, bytes: &[u8]) -> std
 /// updates it; the menu is rebuilt each time so a new language shows at once.
 /// `state` = ok | fixing | problem (something is flagged right now: amber, never red). `still`: the user asked for
 /// reduced motion (the page's prefers-reduced-motion), so "fixing" shows its ring without pulsing.
+/// `update`: the "Update Autoheal" label when a newer version is out, else empty (no entry); it opens the window, which
+/// shows "Update required" or the "Update available" notice with its Update now (issue #60).
 #[cfg(desktop)]
 #[tauri::command]
-fn set_tray(app: AppHandle,state: String, tooltip: String, labels: [String; 3], still: bool) -> Result<(), String> {
+fn set_tray(app: AppHandle,state: String, tooltip: String, labels: [String; 3], update: String, still: bool) -> Result<(), String> {
     let pulsing = state == "fixing" && !still;
     FIXING.store(pulsing, Relaxed);
     if pulsing {
@@ -399,6 +401,9 @@ fn set_tray(app: AppHandle,state: String, tooltip: String, labels: [String; 3], 
         ],
     )
     .map_err(|e| e.to_string())?;
+    if !update.is_empty() {
+        menu.prepend(&MenuItem::with_id(&app, "update", update, true, None::<&str>).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    }
     if let Some(tray) = app.tray_by_id("main") {
         tray.set_icon(Some(icon)).map_err(|e| e.to_string())?;
         tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
@@ -417,7 +422,7 @@ fn set_tray(app: AppHandle,state: String, tooltip: String, labels: [String; 3], 
             }
         })
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show(app),
+            "open" | "update" => show(app),
             "fix" => {
                 show(app);
                 let _ = app.emit("tray-fix", "internet");

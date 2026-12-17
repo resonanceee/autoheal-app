@@ -1355,6 +1355,12 @@ fn site_settled(r: &Value) -> bool {
     matches!(r["category"].as_str(), Some("audio" | "camera")) && f.is_some_and(|f| f.iter().any(|x| x["id"].as_str().is_some_and(|i| i.contains(".browser_"))))
 }
 
+/// A finish that hands the user steps: a list, or one step sent as text (gate meet-problem-windows-ui@ru: a
+/// string slipped past the browser look's check).
+fn gives_steps(args: &Value) -> bool {
+    args["steps_for_user"].as_array().is_some_and(|s| !s.is_empty()) || args["steps_for_user"].as_str().is_some_and(|s| !s.trim().is_empty())
+}
+
 fn intake_prompt(os: Os, locale: &str) -> String {
     let p = match os {
         Os::Windows => INTAKE.into(),
@@ -1950,6 +1956,21 @@ fn reply(msgs: &mut Vec<Value>, id: &str, content: &Value) {
 }
 
 /// Report fields the models need from a rules run (findings that failed, what was done).
+/// Words that ask about apps or crashes (en, it, de, ru).
+static ASKS_APPS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(apps?|applicazion\w*|crash\w*|si chiud\w*|abst[uü]rz\w*|st[uü]rzt|anwendung\w*)\b|приложени|вылета|закрыва").expect("ASKS_APPS is valid")
+});
+
+/// A rules report as the model may see it: names a check keeps on this computer (an iPhone's crashing apps,
+/// `evidence.local`) go only when the user's own words ask about apps or crashes.
+pub fn for_model(r: &Value, user: &str) -> Value {
+    let mut r = r.clone();
+    if !ASKS_APPS.is_match(user) {
+        autoheal_core::without_local(&mut r);
+    }
+    r
+}
+
 pub fn rules_brief(r: &Value) -> Value {
     let mut b = json!({
         "category": r["category"], "status": r["status"], "root_cause": r["root_cause"], "summary": r["summary"],
@@ -2424,6 +2445,7 @@ pub fn run_from(p: &dyn Provider, m: &mut dyn Machine, cfg: &Config, text: &str,
                 run.trace.push(json!({"intent": "action", "escalate": format!("action: the user asks Autoheal to do something, not to repair a fault.{missing}")}));
                 Ok(())
             }
+            None if category.is_none_or(|c| c == "pointer") && !photo && !cfg.intake_only && pointer_speed(m, text, &mut out, &mut run.trace) => Ok(()),
             _ => intake(&mut run, m, &opening, &user, text, &mut out),
         },
     };
@@ -2676,6 +2698,91 @@ fn web_look(m: &mut dyn Machine, cfg: &Config, out: &mut Outcome, said: &str, ea
     }
 }
 
+/// "Still doesn't work" about a call on a website, and the typed check finds no block in the browser the user calls
+/// from (it reads only some profiles): the look at that browser's camera or microphone page, asked by rule with the ui
+/// tool's own first call, no model (gate chrome-meet-camera-windows@it: Haiku handed steps instead, 2 runs of 3).
+fn deeper_look(run: &mut Run, m: &mut dyn Machine, said: &str, out: &mut Outcome) -> bool {
+    let Some(d) = run.device else { return false };
+    let Some((_, _, desktop)) = CALL_NAMES.iter().find(|(p, _, _)| regex::Regex::new(&format!("(?i){p}")).is_ok_and(|r| r.is_match(said))) else { return false };
+    let named = named_browser(said);
+    if (desktop.is_some() && named.is_none()) || !has_tool(m, "browser_media_permissions") {
+        return false;
+    }
+    let perms = m.call("browser_media_permissions", &json!({}));
+    run.trace.push(json!({"tool": "browser_media_permissions", "args": {}, "result": short(&perms)}));
+    let p = &perms[if d == crate::media::Device::Mic { "microphone" } else { "camera" }];
+    // A block the typed check sees is its own offer's (`allow_site_media`), not the look's.
+    if p["blocked"].as_array().is_none_or(|b| !b.is_empty()) {
+        return false;
+    }
+    let list = |f: &str| p[f].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
+    let found = list("browsers_found");
+    let browser = named.map(String::from).or_else(|| list("open").into_iter().next()).or_else(|| (found.len() == 1).then(|| found[0].clone()));
+    let Some(app) = browser.as_deref().and_then(crate::ui::browser_app) else { return false };
+    let args = json!({"op": "open", "app": app, "page": if d == crate::media::Device::Mic { "microphone" } else { "camera" }});
+    // The typed checks ran and the user says their answer didn't help: the look may be asked now.
+    (run.ui.said, run.ui.checked) = (said.to_string(), true);
+    let r = run.ui.call(m.os(), &args, &mut |req| m.ui(req));
+    run.trace.push(json!({"tool": "ui", "args": args, "result": r, "for": "still not working, no typed block"}));
+    let Some(n) = r["needs_user"].as_object().filter(|n| n.get("kind").and_then(Value::as_str) == Some(crate::ui::UI_OFFER)) else { return false };
+    out.status = "needs_user".into();
+    out.summary = n.get("prompt").and_then(Value::as_str).unwrap_or(crate::ui::QUESTION).into();
+    out.needs_user = Some(Value::Object(n.clone()));
+    true
+}
+
+/// The pointer's speed named as the problem ("my mouse is too fast", "il mouse è troppo veloce", "zu schnell").
+static POINTER_SPEED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(too|so|very|really) (fast|slow|quick|sensitive)\b|\bspeed\b|troppo (veloce|lent[oa])|velocit|(zu|viel zu|sehr) (schnell|langsam)|geschwindigkeit|слишком (быстр|медлен)|скорост")
+        .expect("POINTER_SPEED is valid")
+});
+
+/// "My mouse is too fast" with the pointer speed at either end (issue #53): that rule, only a tip under a click on
+/// Pointer, is the answer to a question about exactly it, by rule (gate mouse-too-fast-macos: the fix model
+/// finished "healthy" with its own steps). Its checks run read-only here; false when they find no extreme speed.
+fn pointer_speed(m: &mut dyn Machine, text: &str, out: &mut Outcome, trace: &mut Vec<Value>) -> bool {
+    let rules = match m.os() {
+        Os::MacOs => include_str!("../../../rules/macos/pointer.toml"),
+        Os::Linux => include_str!("../../../rules/linux/pointer.toml"),
+        Os::Windows => return false, // no speed rule
+    };
+    const ID: &str = "pointer.speed_extreme";
+    if !POINTER_SPEED.is_match(text) || !subjects(text).contains(&"pointer") {
+        return false;
+    }
+    let r = m.run_rules("pointer", false);
+    trace.push(json!({"tool": "run_rules", "category": "pointer", "status": r["status"], "root_cause": r["root_cause"], "for": "pointer speed"}));
+    let Some(f) = r["findings"].as_array().into_iter().flatten().find(|f| f["id"] == ID && f["ok"] == false) else { return false };
+    let Some(rule) = autoheal_core::engine::Rules::parse(rules).ok().and_then(|x| x.find(ID).map(|r| r.filled(&f["evidence"]))) else { return false };
+    (out.category, out.status, out.root_cause) = ("pointer".into(), "needs_user".into(), Some(ID.into()));
+    (out.summary, out.steps_for_user, out.os_limit) = (rule.problem, rule.steps, rule.os_limit == Some(true));
+    out.rules = r;
+    trace.push(json!({"intent": "pointer speed", "root_cause": ID}));
+    true
+}
+
+/// The speed measured (`wifi_speed`) while the router's 5 GHz WiFi reaches here (`wlan.use_5ghz`, or `wlan.stuck_24ghz`
+/// under one name): the answer is the measured numbers and that rule's own text and step, by rule (gate
+/// wifi-slow-24ghz-windows: the model's answer became the watch offer 1 run of 3). False for anything else.
+fn speed_5ghz(os: Os, r: &Value, out: &mut Outcome) -> bool {
+    let fs = r["findings"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let Some(speed) = fs.iter().find(|f| f["id"] == "speed.result" && f["evidence"]["down_mbps"].is_number()).and_then(|f| f["summary"].as_str()) else { return false };
+    let Some(f) = fs.iter().find(|f| f["ok"] == false && (f["id"] == "wlan.use_5ghz" || f["id"] == "wlan.stuck_24ghz")) else { return false };
+    let text = match os {
+        Os::Windows => include_str!("../../../rules/internet.toml"),
+        Os::MacOs => include_str!("../../../rules/macos/internet.toml"),
+        Os::Linux => include_str!("../../../rules/linux/internet.toml"),
+    };
+    let id = f["id"].as_str().unwrap_or("");
+    let Some(rule) = autoheal_core::engine::Rules::parse(text).ok().and_then(|x| x.find(id).map(|r| r.filled(&f["evidence"]))) else { return false };
+    (out.category, out.status, out.root_cause) = ("internet".into(), "needs_user".into(), Some(id.into()));
+    // The rule's title after the numbers keeps the line short; its problem, the why, goes to the details (both are
+    // translated whole: a problem cut to fit the line was left in English, gate @it).
+    (out.summary, out.details) = (format!("{speed} {}", rule.title), rule.problem);
+    (out.steps_for_user, out.steps_reason) = (rule.steps, Some("user_choice".into()));
+    true
+}
+
 /// `c` repairs only other categories than the run's known `category` (sound and camera count as one: a call).
 fn elsewhere(c: &caps::Cap, category: &str) -> bool {
     let call = |x: &str| x == "audio" || x == "camera";
@@ -2880,7 +2987,7 @@ fn intake(run: &mut Run, m: &mut dyn Machine, opening: &str, user: &str, text: &
                     out.category = cat.into();
                     out.rules = r.clone();
                     run.trace.push(json!({"tool": "run_rules", "category": cat, "status": r["status"], "root_cause": r["root_cause"]}));
-                    reply(&mut msgs, &id, &rules_brief(&r));
+                    reply(&mut msgs, &id, &rules_brief(&for_model(&r, text)));
                     first = false;
                 }
                 "finish" if !first => {
@@ -2971,7 +3078,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
     }
     let can: Vec<String> = tools.iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect();
     let why = run.trace.iter().rev().find_map(|t| t["escalate"].as_str()).map(|r| format!("\nWhy this was handed to you: {r}")).unwrap_or_default();
-    let checked = if out.rules.is_null() { String::new() } else { format!("\n{}", inherited(&out.rules, cfg.still_broken)) };
+    let checked = if out.rules.is_null() { String::new() } else { format!("\n{}", inherited(&for_model(&out.rules, user), cfg.still_broken)) };
     let mut context = format!("{opening}\n\nCategory: {}{checked}{why}", out.category);
     if let Some(s) = &cfg.confirmed {
         context.push_str(&format!("\nThe user already said yes to this question: \"{s}\". If that step is still needed, call ask_user with exactly that sentence to go ahead."));
@@ -3028,6 +3135,9 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
             out.needs_user = Some(n);
             return Ok(());
         }
+    }
+    if deeper_now && cfg.ui_granted.is_none() && !run.preference && can.iter().any(|n| n == "ui") && deeper_look(run, m, &said.join("\n"), out) {
+        return Ok(());
     }
     // The answer is in the language the user writes in, by the model for it; the app's language is only a hint.
     let model = cfg.fix_model_for(&out.language).to_string();
@@ -3198,6 +3308,14 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 reply(&mut msgs, &id, &res);
                 continue;
             }
+            // In the browser look the page read is the truth (the profile the user calls from): a block found there is
+            // changed there (gate meet-problem-windows-ui@ru: proposed, refused as another category's, steps).
+            if key == "allow_site_media" && crate::ui::browser_look(cfg.ui_granted, cfg.ui_offer.as_ref()) && run.ui.idle() {
+                let res = json!({"status": "refused", "reason": "Not in this look: change the block on the page you read with ui act (select the website's row, then choose Allow in its Camera or Microphone list). Autoheal asks the user before the change."});
+                run.trace.push(json!({"tool": name, "args": args, "result": res}));
+                reply(&mut msgs, &id, &res);
+                continue;
+            }
             if (run.action || run.preference) && off_request(m.os(), key, a, &said.join("\n")) {
                 let res = json!({"status": "refused", "reason": NOT_NAMED});
                 run.trace.push(json!({"tool": name, "args": args, "result": res}));
@@ -3214,7 +3332,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
             }
             // The browser look gives steps without having changed anything while ui still works: the setting it names is
             // within reach (gate discord-web-camera-safari: "the cause is in Discord itself" + steps), once.
-            if name == "finish" && !nudged_look && crate::ui::browser_look(cfg.ui_granted, cfg.ui_offer.as_ref()) && run.ui.idle() && args["steps_for_user"].as_array().is_some_and(|s| !s.is_empty()) {
+            if name == "finish" && !nudged_look && crate::ui::browser_look(cfg.ui_granted, cfg.ui_offer.as_ref()) && run.ui.idle() && gives_steps(&args) {
                 nudged_look = true;
                 let res = json!({"error": "Don't hand the user steps for a setting you can reach: open the website they named with ui (op open, site) or the browser's settings, find that setting and change it with ui act (Autoheal asks the user first). Steps only for what ui refused."});
                 run.trace.push(json!({"tool": name, "args": args, "result": res}));
@@ -3230,7 +3348,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 && cfg.ui_granted != Some(false)
                 && site_settled(&out.rules)
                 && !run.trace.iter().any(|t| t["tool"] == "ui")
-                && args["steps_for_user"].as_array().is_some_and(|s| !s.is_empty())
+                && gives_steps(&args)
             {
                 nudged_deeper = true;
                 let res = json!({"error": "The typed checks found no block and the user says it still doesn't work: look deeper with ui before giving steps. Open the browser they use with ui (op open, its camera or microphone page: the site's permission in the profile they call from) or the website they named (op open, site), and read it."});
@@ -3417,7 +3535,7 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                     if done.as_deref() == Some(cat.as_str()) {
                         json!({"error": format!("The {cat} checks already ran and their results are above; the user says the problem is still there. Don't repeat them: look at what they don't cover.")})
                     } else {
-                        rules_brief(&m.run_rules(&cat, run.may_change()))
+                        rules_brief(&for_model(&m.run_rules(&cat, run.may_change()), user))
                     }
                 }
                 // "Please restart my router": what they asked first; the watch only when it keeps dropping after that.
@@ -3426,6 +3544,10 @@ fn fix(run: &mut Run, m: &mut dyn Machine, user: &str, opening: &str, follow_up:
                 _ if !run.may_change() && !READ_ONLY.contains(&name.as_str()) && !ASKS_FIRST.contains(&name.as_str()) => json!({"status": "refused", "reason": NOT_ASKED}),
                 _ => {
                     let r = m.call(&name, &args);
+                    if name == "wifi_speed" && speed_5ghz(m.os(), &r, out) {
+                        run.trace.push(json!({"tool": name, "args": args, "result": short(&r)}));
+                        return Ok(());
+                    }
                     // Space to free on a nearly full disk, or files the user named: Autoheal's card, by the rules.
                     if crate::space::offered(&r, out) {
                         run.trace.push(json!({"tool": name, "card": true})); // file names stay out of telemetry
@@ -4267,6 +4389,19 @@ fn answer_script(m: &mut dyn Machine, o: &Value, out: &mut Outcome) {
 /// After a Linux change ran: the user says whether it works now (`answer_works`).
 const SCRIPT_DONE: &str = "Done. Does it work now?";
 
+/// Autoheal's own question for a script whose only change puts one CUPS queue back to work (`cupsenable Q`,
+/// `cupsaccept Q`, no options: `-c` would cancel its jobs): the model's question is not needed for it (gate
+/// printer-paused-linux: GLM sent cupsenable without one five times, then gave steps). None for anything else.
+fn queue_question(script: &str) -> Option<String> {
+    static QUEUE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?:/snap/bin/cups\.|/usr/s?bin/)?\b(?:cupsenable|cupsaccept)[ \t]+([A-Za-z0-9_.@][A-Za-z0-9_.@-]*)[ \t]*(;|&&|\|\||\n|$)").expect("QUEUE is valid")
+    });
+    let mut names = QUEUE.captures_iter(script).map(|c| c[1].to_string());
+    let name = names.next()?;
+    // One queue, and nothing else in the script changes anything.
+    (names.all(|n| n == name) && shfilter::changes(&QUEUE.replace_all(script, "true $2")).is_none()).then(|| format!("Resume the printer \"{name}\" so the waiting documents print?"))
+}
+
 fn powershell(run: &mut Run, m: &mut dyn Machine, user: &str, args: &Value, asked: &mut HashMap<String, usize>, out: &mut Outcome) -> Value {
     let script = args["script"].as_str().unwrap_or("").trim().to_string();
     let undo = args["undo_script"].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -4307,12 +4442,13 @@ fn powershell(run: &mut Run, m: &mut dyn Machine, user: &str, args: &Value, aske
     }
     // On Linux a change is asked first, as every other fix: its question must be one plain line.
     let ask_first = mutating && m.os() == Os::Linux;
-    let question = args["question"].as_str().map(str::trim).unwrap_or("");
+    let own = ask_first.then(|| queue_question(&script)).flatten();
+    let question = own.as_deref().unwrap_or(args["question"].as_str().map(str::trim).unwrap_or(""));
     if ask_first && (!asks(question) || question.contains('\n') || looks_like_code(question) || !autoheal_core::fits_short(question)) {
         return json!({"status": "rejected", "reason": "`question` is needed for a change: one short plain yes/no question the user answers before it runs, naming what will change, with no commands, paths or service file names (\"Restart the sound system?\")."});
     }
     // Haiku copied the English example for an Italian user (gate pipewire-stuck-linux@it).
-    if ask_first && !["", "en", OTHER].contains(&out.language.as_str()) && guess_language(question) == Some("en") {
+    if ask_first && own.is_none() && !["", "en", OTHER].contains(&out.language.as_str()) && guess_language(question) == Some("en") {
         return json!({"status": "rejected", "reason": format!("`question` must be in the user's language ({}), like everything the user reads.", out.language)});
     }
     // 1: the judge asked why; 3: reminded once to answer in `justification`; 2: refused.
@@ -5669,6 +5805,69 @@ mod tests {
             let o = run_from(&script(), &mut machine(cfg.ui_tool), &cfg, "Non funziona ancora.", Some("camera"), Some(cam.clone()));
             assert!(o.needs_user.is_none() && o.steps_for_user == ["In Meet, pick your camera."], "{o:?}");
         }
+        // The call's website named (Meet, in Chrome): that look is asked by rule, no model.
+        let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+        let o = run_from(&p, &mut machine(true), &still, "Su Google Meet in Chrome non funziona ancora.", Some("camera"), Some(cam.clone()));
+        assert_eq!(o.needs_user.as_ref().map(|n| (n["kind"].as_str(), n["offer"]["app"].as_str(), n["offer"]["page"].as_str())), Some((Some(crate::ui::UI_OFFER), Some("chrome"), Some("camera"))), "{o:?}");
+        assert!(p.1.borrow().is_empty(), "no model");
+    }
+
+    #[test]
+    fn a_question_about_the_pointer_speed_gets_its_rule_by_rule() {
+        // Issue #53 (gate mouse-too-fast-macos: "healthy" from the fix model).
+        let pointer = json!({"category": "pointer", "status": "healthy", "summary": "The trackpad or mouse is working", "tips": [], "actions": [],
+            "findings": [{"id": "pointer.devices", "ok": true}, {"id": "pointer.speed_extreme", "ok": false, "evidence": {"mouse": 3}}]});
+        let machine = |rules: &Value| crate::sim::Sim::new(serde_json::from_value(json!({"id": "t", "os": "macos", "rules": rules, "rules_by_category": {"pointer": rules}})).unwrap(), None);
+        for text in ["my mouse is too fast", "il mouse è troppo veloce", "Meine Maus ist viel zu schnell"] {
+            let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+            let o = run(&p, &mut machine(&pointer), &Config::default(), text, None);
+            assert_eq!((o.status.as_str(), o.root_cause.as_deref()), ("needs_user", Some("pointer.speed_extreme")), "{text}");
+            assert!(o.summary.contains("speed") && o.steps_for_user.iter().any(|s| s.contains("slider")), "{o:?}");
+            assert!(p.1.borrow().is_empty(), "{text}: no model");
+        }
+        // The speed in the normal range: the usual intake.
+        let normal = json!({"category": "pointer", "status": "healthy", "summary": "The trackpad or mouse is working", "findings": [{"id": "pointer.speed", "ok": true}], "actions": []});
+        let p = Script(RefCell::new(vec![]), RefCell::new(vec![]));
+        let o = run(&p, &mut machine(&normal), &Config::default(), "my mouse is too fast", None);
+        assert!(!p.1.borrow().is_empty(), "{o:?}");
+    }
+
+    #[test]
+    fn a_cups_queue_change_gets_autoheals_own_question() {
+        // Gate printer-paused-linux: GLM sent cupsenable without its question five times.
+        assert_eq!(queue_question("cupsenable Brother_HL_L2350DW && sleep 2 && lpstat -p Brother_HL_L2350DW").as_deref(), Some("Resume the printer \"Brother_HL_L2350DW\" so the waiting documents print?"));
+        assert!(queue_question("cupsenable Office && cupsaccept Office").is_some());
+        for s in ["cupsenable -c Office", "cupsenable Office -c", "cupsenable A; cupsenable B", "cupsenable Office && systemctl restart cups", "lpstat -p"] {
+            assert!(queue_question(s).is_none(), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_measured_speed_with_5ghz_in_reach_answers_by_rule() {
+        // Gate wifi-slow-24ghz-windows: the model's answer became the watch offer 1 run of 3.
+        let rules = json!({"category": "internet", "status": "healthy", "summary": "Your internet works", "actions": [], "findings": [{"id": "internet.ok", "ok": true}]});
+        let speed = |five: bool| {
+            let mut f = vec![json!({"id": "internet.ok", "ok": true}), json!({"id": "speed.result", "ok": true, "summary": "Download 38 Mbps, latency 24 ms.", "evidence": {"down_mbps": 38.2, "latency_ms": 24}})];
+            if five {
+                f.push(json!({"id": "wlan.use_5ghz", "ok": false, "evidence": {"name": "Home-5G"}}));
+            }
+            json!({"category": "internet", "status": "healthy", "summary": "Your internet works", "actions": [], "findings": f})
+        };
+        for os in ["windows", "macos", "linux"] {
+            let mut m = crate::sim::Sim::new(serde_json::from_value(json!({"id": "t", "os": os, "rules": rules, "tools": {"wifi_speed": speed(true)}})).unwrap(), None);
+            let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "internet"})), call("escalate", json!({"category": "internet", "reason": "slow"})), call("wifi_speed", json!({}))]), RefCell::new(vec![]));
+            let o = run(&p, &mut m, &Config::default(), "my wifi is really slow today", None);
+            assert_eq!((o.status.as_str(), o.root_cause.as_deref(), o.needs_user.is_none()), ("needs_user", Some("wlan.use_5ghz"), true), "{os}: {o:?}");
+            assert!(o.summary.starts_with("Download 38 Mbps, latency 24 ms. ") && o.steps_for_user[0].contains("\"Home-5G\""), "{os}: {o:?}");
+            // Every part translated (gate @it: a problem cut to fit the line stayed English).
+            let mut shown = json!({"summary": o.summary, "details": o.details});
+            autoheal_core::i18n::localize(&mut shown, "it");
+            assert!(shown["summary"].as_str().unwrap().contains("latenza 24 ms. Il tuo router") && shown["details"].as_str().unwrap().contains("vicini"), "{os}: {shown}");
+        }
+        // No 5 GHz finding: the model answers (here: the script runs out).
+        let mut m = crate::sim::Sim::new(serde_json::from_value(json!({"id": "t", "os": "windows", "rules": rules, "tools": {"wifi_speed": speed(false)}})).unwrap(), None);
+        let p = Script(RefCell::new(vec![call("run_rules", json!({"category": "internet"})), call("escalate", json!({"category": "internet", "reason": "slow"})), call("wifi_speed", json!({}))]), RefCell::new(vec![]));
+        assert_ne!(run(&p, &mut m, &Config::default(), "my wifi is really slow today", None).root_cause.as_deref(), Some("wlan.use_5ghz"));
     }
 
     #[test]
@@ -6003,6 +6202,18 @@ mod tests {
         assert!(s.contains("[PROBLEM] audio.muted") && s.contains("- nothing") && !s.contains("still not working"), "{s}");
         let s = inherited(&failed, true);
         assert!(s.contains("still not working") && !s.contains(STILL_HEALTHY), "a failing check is still a lead: {s}");
+    }
+
+    /// An iPhone's crashing apps go to the model only when the user asks about apps or crashes.
+    #[test]
+    fn app_names_reach_the_model_only_when_asked() {
+        let r = json!({"category": "phone", "status": "healthy", "findings": [{"id": "phone.app_crashes", "ok": true, "summary": "Crashes in the last 30 days: SecretApp (3).",
+            "evidence": {"crashes": 3, "local": {"apps": [{"app": "SecretApp", "crashes": 3}]}, "shared": "App crashes in the last 30 days: 3."}}]});
+        for (user, names) in [("Is my iPhone battery ok?", false), ("Which apps keep crashing on my iPhone?", true), ("Quale app si chiude sempre?", true), ("Welche App stürzt ab?", true), ("Какое приложение вылетает?", true)] {
+            let s = inherited(&for_model(&r, user), false);
+            assert_eq!(s.contains("SecretApp"), names, "{user}: {s}");
+            assert!(names || s.contains("App crashes in the last 30 days: 3."), "{s}");
+        }
     }
 
     // ---- Every run ends with an answer (the reported battery and Google Meet runs) ----

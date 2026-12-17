@@ -176,7 +176,7 @@ pub fn dispatch(method: &str, p: &Value, progress: Progress, client: Option<(&Co
 }
 
 /// The GUI's phone view and Phone tile: the agent's phone check (`run_rules phone`: an iPhone, else an Android phone),
-/// with `phone`: "none" (nothing plugged in), "seen" (there but not readable yet: locked, not trusted, not allowed) or
+/// with `phone`: "none" (nothing plugged in), "seen" (there but not readable yet: not answering, not unlocked since a restart, not trusted, not allowed) or
 /// "read". The view asks every few seconds while it waits, so a run that read no phone stays out of History.
 fn phone_check(reports: &std::path::Path) -> Result<Value, String> {
     let since = autoheal_core::file_id(&autoheal_core::new_run_id())[..18].to_string(); // this second: 2026-12-15T120000Z
@@ -197,7 +197,7 @@ fn phone_check(reports: &std::path::Path) -> Result<Value, String> {
 fn phone_state(r: &Value) -> &'static str {
     let bad = r["findings"].as_array().into_iter().flatten().filter(|f| f["ok"] == false).filter_map(|f| f["id"].as_str());
     let mut ids = r["root_cause"].as_str().into_iter().chain(bad);
-    match ids.find(|id| ["phone.none", "phone.not_found", "phone.not_allowed", "phone.locked", "phone.not_trusted"].contains(id)) {
+    match ids.find(|id| ["phone.none", "phone.not_found", "phone.not_allowed", "phone.no_answer", "phone.not_unlocked", "phone.not_trusted"].contains(id)) {
         Some("phone.none" | "phone.not_found") => "none",
         Some(_) => "seen",
         // No phone rules here (Linux), or the check broke: nothing read.
@@ -1470,7 +1470,7 @@ mod tests {
     #[test]
     fn the_phone_view_waits_until_a_phone_is_read() {
         let r = |root: &str, status: &str| json!({"root_cause": root, "status": status, "findings": [{"id": root, "ok": false, "summary": "x"}]});
-        for (root, want) in [("phone.none", "none"), ("phone.not_found", "none"), ("phone.locked", "seen"), ("phone.not_trusted", "seen"), ("phone.not_allowed", "seen"), ("phone.battery_worn", "read"), ("phone.busy", "read")] {
+        for (root, want) in [("phone.none", "none"), ("phone.not_found", "none"), ("phone.no_answer", "seen"), ("phone.not_unlocked", "seen"), ("phone.not_trusted", "seen"), ("phone.not_allowed", "seen"), ("phone.battery_worn", "read"), ("phone.busy", "read")] {
             assert_eq!(phone_state(&r(root, "needs_user")), want, "{root}");
         }
         // The iPhone's report names no root cause for "no iPhone", only its finding.

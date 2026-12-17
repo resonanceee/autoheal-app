@@ -248,6 +248,9 @@ fn browser_alias(p: &str) -> Option<&'static str> {
     autoheal_a11y::allow::BROWSER_PAGES.iter().copied().find(|b| !b.is_empty() && *b == &c[1])
 }
 
+/// Actions of op act that models send as the op itself.
+const ACT_OPS: &[&str] = &["invoke", "select", "toggle", "set_value"];
+
 /// Another app's button to its own settings page, in the languages Autoheal speaks.
 static SETTINGS_BUTTON: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(?mi)\] button "(settings|impostazioni|einstellungen|настройки|параметры)""#).expect("valid")
@@ -317,6 +320,18 @@ impl Session {
 
     /// One call of the model. `bridge` reaches the GUI.
     pub fn call(&mut self, os: Os, args: &Value, bridge: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Value {
+        // An action given as the op on an element (gate chrome-meet-camera-windows@it: {"op": "select", "ref": "x3",
+        // "value": "Allow"}): that act.
+        let as_act;
+        let args = match args["op"].as_str() {
+            Some(a) if ACT_OPS.contains(&a) && args["ref"].is_string() && args["action"].is_null() => {
+                let mut x = args.clone();
+                (x["op"], x["action"]) = (json!("act"), json!(a));
+                as_act = x;
+                &as_act
+            }
+            _ => args,
+        };
         let op = args["op"].as_str().unwrap_or("");
         if !["open", "read", "act"].contains(&op) {
             return json!({"ok": false, "error": "bad_request", "message": "op is open, read or act."});

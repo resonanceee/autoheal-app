@@ -12,6 +12,7 @@
 
   let { signedIn, onsteps, onclose }: { signedIn: boolean; onsteps: () => void; onclose: () => void } = $props();
   const ios = document.documentElement.dataset.os === "ios";
+  const ipad = "ipad" in document.documentElement.dataset;
   const L = $derived(t.mobile.link);
   let phase = $state("pending");
   let summary = $state("");
@@ -61,8 +62,8 @@
   });
 
   const line = $derived(
-    phase === "opened" ? (ios ? L.openedIos : L.opened)
-    : phase === "phone_seen" ? (ios ? L.seenIos : L.seen)
+    phase === "opened" ? (ipad ? L.openedIpad : ios ? L.openedIos : L.opened)
+    : phase === "phone_seen" ? (ipad ? L.seenIpad : ios ? L.seenIos : L.seen)
     : phase === "checking" ? L.checking
     : phase === "failed" || phase === "expired" ? L.failed
     : ios ? L.openingIos : L.opening,

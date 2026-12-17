@@ -50,10 +50,11 @@ problem = "Autoheal hat {app} so gelassen."
 title = "Eine gründlichere Prüfung am Computer"
 problem = "Auf Mac oder PC prüft Autoheal Akkuzustand und App-Abstürze. Nur lesend."
 steps = [
-  "Installieren Sie Autoheal auf Ihrem Mac oder PC von autoheal.app.",
-  "Schalten Sie am Telefon das USB-Debugging ein: Öffnen Sie {ui:settings} Einstellungen, dann Über das Telefon, tippen Sie siebenmal auf Build-Nummer und schalten Sie dann in den Entwickleroptionen USB-Debugging ein.",
-  "Verbinden Sie das Telefon mit einem Kabel mit dem Mac oder PC und tippen Sie auf Zulassen, wenn das Telefon fragt.",
-  "Öffnen Sie Autoheal auf dem Mac oder PC und wählen Sie das Telefon.",
+  "Installieren Sie Autoheal auf Mac oder PC: autoheal.app",
+  "{ui:settings} Einstellungen, Über das Telefon: Tippen Sie 7-mal auf Build-Nummer.",
+  "Entwickleroptionen: Schalten Sie USB-Debugging ein.",
+  "Schließen Sie das Telefon an, tippen Sie auf Zulassen.",
+  "Öffnen Sie Autoheal am Computer, wählen Sie das Telefon.",
 ]
 
 [rule."hogs.need_helper"]

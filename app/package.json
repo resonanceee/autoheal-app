@@ -1,6 +1,6 @@
 {
   "name": "autoheal-app",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "",
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "tauri",
-    "test": "node --test src/lib/version.test.mjs src/lib/firstscan.test.mjs src/lib/a11yguide.test.mjs src/lib/flagrow.test.mjs src/lib/savedfile.test.mjs src/lib/answerlang.test.mjs src/lib/startpage.test.mjs src/lib/speed.test.mjs src/lib/helpersetup.test.mjs src/lib/reportabout.test.mjs src/lib/demochat.test.mjs src/lib/replies.test.mjs src/lib/linkwait.test.mjs src/lib/photos.test.mjs src/lib/opensafe.test.mjs src/lib/navstack.test.mjs"
+    "test": "node --test src/lib/version.test.mjs src/lib/firstscan.test.mjs src/lib/a11yguide.test.mjs src/lib/flagrow.test.mjs src/lib/savedfile.test.mjs src/lib/answerlang.test.mjs src/lib/startpage.test.mjs src/lib/speed.test.mjs src/lib/helpersetup.test.mjs src/lib/reportabout.test.mjs src/lib/demochat.test.mjs src/lib/replies.test.mjs src/lib/linkwait.test.mjs src/lib/photos.test.mjs src/lib/opensafe.test.mjs src/lib/navstack.test.mjs src/lib/updatenotice.test.mjs"
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {

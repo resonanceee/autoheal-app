@@ -285,11 +285,12 @@ impl Hosted {
             if attempt > 0 {
                 std::thread::sleep(Duration::from_secs(if attempt == 1 { 2 } else { 6 }));
             }
-            // X-Autoheal-Version: the proxy refuses questions to versions below its MIN_VERSION.
-            let (auth, version) = (format!("Bearer {}", self.pass), env!("CARGO_PKG_VERSION"));
+            // X-Autoheal-Version: the proxy refuses questions to versions below its MIN_VERSION. X-Autoheal-OS (windows,
+            // macos, linux, android or ios): the admin page's devices by OS.
+            let (auth, version, os) = (format!("Bearer {}", self.pass), env!("CARGO_PKG_VERSION"), std::env::consts::OS);
             let res = match body {
-                Some(b) => self.http.post(&url).header("Authorization", auth).header("X-Autoheal-Question", &self.question).header("X-Autoheal-Version", version).send_json(attempt_body(b, attempt)),
-                None if method == "GET" => self.http.get(&url).header("Authorization", auth).header("X-Autoheal-Version", version).config().timeout_global(Some(Duration::from_secs(10))).build().call(),
+                Some(b) => self.http.post(&url).header("Authorization", auth).header("X-Autoheal-Question", &self.question).header("X-Autoheal-Version", version).header("X-Autoheal-OS", os).send_json(attempt_body(b, attempt)),
+                None if method == "GET" => self.http.get(&url).header("Authorization", auth).header("X-Autoheal-Version", version).header("X-Autoheal-OS", os).config().timeout_global(Some(Duration::from_secs(10))).build().call(),
                 None => return Err(format!("{method} without a body")),
             };
             let mut r = match res {
@@ -564,8 +565,8 @@ mod tests {
         assert_eq!(h.invite_blocked(), Some(CODE_DISABLED));
         assert!(h.ui_tool() && !h.ui_fixed(), "the A/B flag from /v1/usage");
         assert_eq!(h.chat(&serde_json::json!({})).unwrap_err(), UPDATE_REQUIRED, "426 is final: no retry");
-        let version = format!("x-autoheal-version: {}", env!("CARGO_PKG_VERSION"));
-        assert!(rx.try_iter().all(|head| head.to_ascii_lowercase().contains(&version)));
+        let (version, os) = (format!("x-autoheal-version: {}", env!("CARGO_PKG_VERSION")), format!("x-autoheal-os: {}", std::env::consts::OS));
+        assert!(rx.try_iter().all(|head| head.to_ascii_lowercase().contains(&version) && head.to_ascii_lowercase().contains(&os)));
         let _ = std::fs::remove_dir_all(dir);
     }
 

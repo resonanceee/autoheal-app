@@ -52,8 +52,10 @@ export const ru: Strings = {
       openingIos: "Открываю Autoheal на Mac…",
       opened: "Autoheal открыт. Подключите телефон.",
       openedIos: "Autoheal открыт. Подключите iPhone.",
+      openedIpad: "Autoheal открыт. Подключите iPad.",
       seen: "Телефон подключён",
       seenIos: "iPhone подключён",
+      seenIpad: "iPad подключён",
       checking: "Проверяю…",
       failed: "Проверка не завершилась.",
       cable: "Кабель подключён",
@@ -74,6 +76,10 @@ export const ru: Strings = {
     consent: "Вопрос, фото (если есть) и результаты проверки сети уходят в Autoheal, OpenRouter и разработчику ИИ (Z.ai или Anthropic). Не пишите пароли и личные данные.",
     consentYes: "Согласен",
     privacy: "Конфиденциальность",
+    apple: "Вход с Apple",
+    google: "Войти через Google",
+    github: "Войти через GitHub",
+    or: "или",
     email: "Адрес эл. почты",
     sendCode: "Прислать код",
     codeSent: (email: string): string => `Введите 6-значный код, который мы отправили на ${email}.`,
@@ -551,6 +557,8 @@ export const ru: Strings = {
   askAgain: "Спросить снова",
   notifyFixedTitle: "Autoheal исправил проблему",
   notifyProblemTitle: "Autoheal нашёл проблему",
+  notifyUpdateTitle: "Autoheal нужно обновить",
+  notifyUpdateBody: "Откройте Autoheal, чтобы обновить его.",
   watchStop: "Остановить наблюдение",
   watchDoneTitle: "Autoheal закончил наблюдение за подключением",
 
@@ -603,6 +611,7 @@ export const ru: Strings = {
 
   tray: {
     open: "Открыть Autoheal",
+    update: "Обновить Autoheal",
     fix: "Починить интернет",
     quit: "Выход",
   },

@@ -133,7 +133,36 @@
   "TotalDataCapacity": 242065928192,
   "TotalDiskCapacity": 256000000000
  },
+ "pack": {
+  "BankCount": 1,
+  "BatteryData": {
+   "CycleCount": 990,
+   "DesignCapacity": 3254,
+   "NominalChargeCapacity": 2742,
+   "Temperature": 2950,
+   "VirtualTemperature": 2379
+  }
+ },
+ "catalog": [
+  {"ProductVersion": "27.3", "Build": "24C6069", "PostingDate": "2026-12-14", "ExpirationDate": "2027-03-17", "SupportedDevices": ["iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,2", "iPhone17,3", "iPhone17,4", "iPhone17,5"]},
+  {"ProductVersion": "26.7.3", "Build": "23H131", "PostingDate": "2026-11-09", "ExpirationDate": "2027-03-17", "SupportedDevices": ["iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,2", "iPhone17,3", "iPhone17,4", "iPhone17,5"]},
+  {"ProductVersion": "26.7.3", "Build": "23H6131", "PostingDate": "2026-11-09", "ExpirationDate": "2027-03-17", "SupportedDevices": ["iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,2", "iPhone17,3", "iPhone17,4", "iPhone17,5"]},
+  {"ProductVersion": "27.3", "Build": "24C69", "PostingDate": "2026-12-14", "ExpirationDate": "2027-03-17", "SupportedDevices": ["iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,2", "iPhone17,3", "iPhone17,4", "iPhone17,5"]},
+  {"ProductVersion": "17.7.11", "Build": "21H461", "PostingDate": "2026-12-14", "ExpirationDate": "2027-03-17", "SupportedDevices": ["iPad7,1", "iPad7,2"]}
+ ],
  "ioreg": {
+  "AdapterDetails": {
+   "Current": 3000,
+   "Description": "pd charger",
+   "IsWireless": false,
+   "Watts": 15
+  },
+  "ChargerData": {
+   "IsCharging": 1,
+   "NotChargingReason": 0,
+   "SlowChargingReason": 0,
+   "TimeChargingThermallyLimited": 0
+  },
   "BatteryData": {
    "AppleRawMaxCapacity": 2773,
    "DesignCapacity": 3254,

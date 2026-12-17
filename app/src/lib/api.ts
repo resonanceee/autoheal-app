@@ -381,8 +381,8 @@ export const LINKS = {
 export const openLink = (key: keyof typeof LINKS): Promise<void> =>
   inTauri ? openUrl(LINKS[key]) : Promise.resolve(void window.open(LINKS[key], "_blank", "noopener"));
 
-/** Ask Autoheal sign-in, done in the system browser on api.autoheal.app (GitHub, Google or an email code; the invite
- *  code is asked there). `lang`: the app's language, so the pages match. Then `signInPoll(flow)` every 2 s. */
+/** Ask Autoheal sign-in, done in the system browser on api.autoheal.app (Apple, GitHub, Google or an email code; the
+ *  invite code is asked there). `lang`: the app's language, so the pages match. Then `signInPoll(flow)` every 2 s. */
 export const signIn = (lang: string): Promise<{ flow: string; url: string } | { error: string }> =>
   useMock ? mock.signIn() : invoke("sign_in", { lang });
 /** `error` ("unreachable") is transient: keep polling. */
@@ -392,6 +392,9 @@ export const signInPoll = (flow: string): Promise<{ status: "pending" | "done" |
  *  needed, `signInCode` signs in. Errors: the proxy's codes (bad_code, code_expired, too_many, limit...). */
 export const signInEmail = (flow: string, email: string): Promise<{ ok: true } | { error: string }> => invoke("sign_in_email", { flow, email });
 export const signInCode = (flow: string, code: string): Promise<{ status: string } | { error: string }> => invoke("sign_in_code", { flow, code });
+/** The iPhone: `url` (the sign-in page with `via`) in the app's own browser sheet (ASWebAuthenticationSession), not
+ *  Safari. Resolves when it closes: the callback URL once the page handed back, null when the user closed it. */
+export const authSession = (url: string): Promise<string | null> => (useMock ? Promise.resolve(null) : invoke("auth_session", { url }));
 /** The phone to computer link (issue #42). */
 export const linkStart = (): Promise<{ id: string; expires_in?: number }> => (useMock ? mock.linkStart() : invoke("link_start"));
 export const linkState = (id: string): Promise<{ state: string; summary?: string; findings?: string[] }> =>
@@ -431,11 +434,14 @@ export const openDownload =(url: string): Promise<void> => (inTauri ? openUrl(ur
 export const setLocale = (locale: string): Promise<void> => (inTauri ? invoke<void>("set_locale", { locale }).catch(console.error) : Promise.resolve());
 
 /** `problems`: how many flags are up (the tooltip counts them); `maybe`: each may be the user's choice. With reduced
- *  motion the "fixing" dot keeps its ring still. */
-export function setTray(state: TrayState, problems: number, maybe: boolean) {
+ *  motion the "fixing" dot keeps its ring still. `update`: a newer version adds "Update Autoheal" to the menu; a
+ *  required one also turns the dot amber and says so in the tooltip (Linux shows no tooltip, issue #60). */
+export function setTray(state: TrayState, problems: number, maybe: boolean, update: "" | "available" | "required" = "") {
   if (!inTauri) return;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  invoke("set_tray", { state, tooltip: t.trayTip(state, problems, maybe), labels: [t.tray.open, t.tray.fix, t.tray.quit], still }).catch(console.error);
+  const tooltip = update === "required" ? t.notifyUpdateTitle : t.trayTip(state, problems, maybe);
+  if (update === "required" && state === "ok") state = "problem";
+  invoke("set_tray", { state, tooltip, labels: [t.tray.open, t.tray.fix, t.tray.quit], update: update && t.tray.update, still }).catch(console.error);
 }
 
 /** Left click on the tray icon (lib.rs has shown the window by then). */

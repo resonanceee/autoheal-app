@@ -313,7 +313,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autoheal-a11y"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "icu_normalizer",
  "libc",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-agent"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "adb_client",
  "autoheal-a11y",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-android"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "autoheal-agent",
  "autoheal-core",
@@ -358,17 +358,20 @@ dependencies = [
 
 [[package]]
 name = "autoheal-app"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "autoheal-a11y",
  "autoheal-android",
  "autoheal-core",
+ "block2",
  "cpal",
  "flate2",
  "krilla",
  "libc",
  "objc2",
  "objc2-app-kit",
+ "objc2-authentication-services",
+ "objc2-foundation",
  "objc2-ui-kit",
  "serde",
  "serde_json",
@@ -391,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "autoheal-core"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "block2",
  "idevice",
@@ -3258,6 +3261,18 @@ dependencies = [
  "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-authentication-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee6d6f7dab884a28adaec1012eb3889257a49cc145724e35f93ece2d209f8b25"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
  "objc2-foundation",
 ]
 

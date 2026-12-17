@@ -84,11 +84,14 @@ cd app/src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest   # ma
 
 ## Open questions
 
-- `isAccessibilityTool="true"` (res/xml/autoheal_accessibility.xml): Android 14+ hides views marked
-  `accessibilityDataSensitive` from every other service, and Android 16's Wi-Fi switch is one: without the flag the
-  recipe finds no Wi-Fi row at all (API 36 emulator, 2026-12-01). Play allows the flag only for apps built for people
-  with disabilities, and forbids AI-driven Accessibility actions. Fine for sideloaded tester builds; decide before any
-  store release (drop the flag and rely on the panels, or apply as a tool with a declaration).
+- `isAccessibilityTool` is now `false` (res/xml/autoheal_accessibility.xml, #65): with `true`, Play Protect shows its
+  "Deceptive Accessibility Tool" warning (developers.google.com/android/play-protect/warning-dev-guidance) and Play
+  allows it only for apps built for people with disabilities. Cost: Android 14+ hides views marked
+  `accessibilityDataSensitive` from non-tool services, and Android 16's Wi-Fi switch is one, so there the recipe finds
+  no Wi-Fi row (API 36 emulator, 2026-12-01) and the Wi-Fi panel opens with the rule's steps.
+- Any declared accessibility service gets a sideloaded APK hard-blocked ("App blocked to protect your device") in the
+  markets with Play Protect's enhanced fraud protection when it is installed from a browser, messaging app or file
+  manager (same page). `adb install` and Play installs are not those sources.
 - Android 13+ "restricted settings": a sideloaded APK's accessibility switch (and, on 15+, usage access) is grey until
   the user taps App info, the three dots, "Allow restricted settings". The setup screen shows those steps; `adb install`
   builds are not restricted, store and session installs are not either.

@@ -2,14 +2,14 @@
 
 healthy = "Es ist genug Speicher frei"
 healthy_tips = [
-  "Um trotzdem Platz zu schaffen, öffnen Sie Einstellungen, dann Allgemein, dann iPhone-Speicher, und folgen Sie den Vorschlägen dort.",
+  "Um trotzdem Platz zu schaffen, öffnen Sie Einstellungen, dann Allgemein, dann {device}-Speicher, und folgen Sie den Vorschlägen dort.",
 ]
 
 [rule."storage.low"]
-title = "Das iPhone ist fast voll"
-problem = "Das iPhone ist fast voll: {free} frei von {total}."
+title = "Das {device} ist fast voll"
+problem = "Das {device} ist fast voll: {free} frei von {total}."
 steps = [
-  "Öffnen Sie {ui:settings} Einstellungen, dann Allgemein, dann iPhone-Speicher, und folgen Sie den Vorschlägen dort.",
+  "Öffnen Sie {ui:settings} Einstellungen, dann Allgemein, dann {device}-Speicher, und folgen Sie den Vorschlägen dort.",
   "Löschen Sie Videos und Apps, die Sie nicht mehr brauchen, oder sichern Sie Fotos in der Cloud.",
 ]
 
@@ -27,14 +27,19 @@ title = "Batterie"
 problem = "iOS zeigt Apps nur den Ladestand der Batterie. Ihr Zustand steht in den Einstellungen."
 steps = ["Batteriezustand: {ui:settings} Einstellungen, Batterie, Batteriezustand."]
 
+[rule."battery.read_ipad"]
+title = "Batterie"
+problem = "iPadOS zeigt Apps nur den Ladestand der Batterie. Neuere iPad-Modelle zeigen ihren Zustand in den Einstellungen."
+steps = ["Batteriezustand, nur auf neueren iPad-Modellen: {ui:settings} Einstellungen, Batterie, Batteriezustand."]
+
 [rule."battery.unknown"]
-problem = "iOS sagt nicht, wie voll die Batterie ist."
+problem = "{os} sagt nicht, wie voll die Batterie ist."
 
 [rule."computer.deeper"]
 title = "Eine gründlichere Prüfung am Computer"
 problem = "Auf Ihrem Mac prüft Autoheal Batterieabnutzung und Abstürze. Nur lesend."
 steps = [
-  "Installieren Sie Autoheal auf Ihrem Mac von autoheal.app.",
-  "Verbinden Sie das iPhone mit einem Kabel mit dem Mac, entsperren Sie es und tippen Sie auf Vertrauen, wenn es fragt.",
-  "Öffnen Sie Autoheal auf dem Mac und wählen Sie das iPhone.",
+  "Installieren Sie Autoheal auf dem Mac: autoheal.app",
+  "Schließen Sie das {device} an, entsperren Sie es, tippen Sie bei Nachfrage auf Vertrauen.",
+  "Öffnen Sie Autoheal auf dem Mac, wählen Sie das {device}.",
 ]

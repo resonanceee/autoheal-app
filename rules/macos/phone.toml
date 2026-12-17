@@ -11,7 +11,7 @@ os_limit = false
 title = "No iPhone found"
 status = "needs_user"
 problem = "No iPhone is plugged into this Mac."
-steps = ["Plug the iPhone into this Mac with a USB cable, unlock it, and check again."]
+steps = ["Plug the iPhone into this Mac with a USB cable and check again."]
 
 [[rule]]
 id = "phone.not_trusted"
@@ -24,13 +24,26 @@ steps = [
     "If the iPhone doesn't ask, open Finder and click the iPhone in the sidebar.",
 ]
 
+# The reads work on a locked iPhone; before its first unlock after a restart its keys are still locked (#64).
 [[rule]]
-id = "phone.locked"
+id = "phone.not_unlocked"
 os_limit = false
-title = "The iPhone is locked"
+title = "Unlock the iPhone once"
 status = "needs_user"
-problem = "The iPhone is locked, so it doesn't share its details."
-steps = ["Unlock the iPhone, keep it unlocked, and check again."]
+problem = "The iPhone needs to be unlocked once after each restart before it shares its details."
+steps = ["Unlock the iPhone once with your passcode, then check again. The iPhone can stay locked after that."]
+
+# No answer: most often a loose cable or a flat battery (#64), not a locked phone.
+[[rule]]
+id = "phone.no_answer"
+os_limit = false
+title = "The iPhone doesn't answer"
+status = "needs_user"
+problem = "The iPhone doesn't answer this Mac. Often the cable is loose or the iPhone's battery is flat."
+steps = [
+    "Check that the cable sits firmly in the iPhone and in this Mac, and that the iPhone is on and has some charge.",
+    "Unplug the iPhone, plug the iPhone in again and check again.",
+]
 
 [[rule]]
 id = "phone.panics"
@@ -55,6 +68,28 @@ steps = [
 ]
 
 [[rule]]
+id = "phone.battery_hot"
+os_limit = false
+title = "Your iPhone's battery is too hot"
+status = "needs_user"
+problem = "Your {model}'s battery is at {temp}, too hot. A hot iPhone slows down and stops charging, and heat wears the battery out faster."
+steps = [
+    "Take the iPhone out of its case and out of the sun, and let the iPhone cool down away from the charger.",
+    "Close games, navigation and video calls until the iPhone is cool again.",
+]
+
+[[rule]]
+id = "phone.not_charging"
+os_limit = false
+title = "Your iPhone doesn't charge"
+status = "needs_user"
+problem = "Your {model} is plugged in but doesn't charge, at {level}."
+steps = [
+    "Plug the iPhone into a wall power adapter with another cable, and check that the iPhone's charging port is clean.",
+    "If the iPhone still doesn't charge, have it checked by Apple (book at an Apple Store) or an Apple Authorised Service Provider.",
+]
+
+[[rule]]
 id = "phone.storage_full"
 os_limit = false
 title = "Your iPhone's storage is almost full"
@@ -64,3 +99,13 @@ steps = [
     "On the iPhone, open Settings, General, iPhone Storage: it shows what takes the most space and offers to remove what you don't use.",
     "Move photos and videos to iCloud or to this Mac, then remove them from the iPhone.",
 ]
+
+# "Is my iPhone up to date?": Apple's catalog lists a newer iOS for this model. A note under a healthy result, never the cause.
+[[rule]]
+id = "phone.ios_old"
+advisory = true
+os_limit = false
+title = "A newer iOS is available"
+status = "needs_user"
+problem = "Your {model} has iOS {ios}, and iOS {latest} is available with the latest security fixes."
+steps = ["On the iPhone, open Settings, General, Software Update and tap Update Now."]

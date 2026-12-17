@@ -18,7 +18,7 @@
   const platform = link?.platform ?? (windows ? "android" : undefined);
   const macOnly = windows && platform === "ios";
   let result = $state<api.PhoneResult | null>(null);
-  /** The check's line while the phone is there but can't be read yet (locked, not trusted, not allowed). */
+  /** The check's line while the phone is there but can't be read yet (not answering, not unlocked since a restart, not trusted, not allowed). */
   let seen = $state("");
   let steps = $state(false);
   let alive = true;
@@ -51,7 +51,9 @@
       if (!alive) return;
       if (r?.phone === "read") {
         result = r;
-        send("done", r.summary, checkRows(r).map((x) => x.text));
+        // Lines with names that stay on this computer (`evidence.local`: the apps that crash) don't go to the phone.
+        const out = { ...r, findings: r.findings.filter((f) => !(f.evidence as { local?: unknown } | undefined)?.local) };
+        send("done", r.summary, checkRows(out).map((x) => x.text));
         return;
       }
       seen = r?.phone === "seen" ? r.summary : "";

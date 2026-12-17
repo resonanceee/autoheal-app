@@ -65,6 +65,25 @@ impl Finding {
     }
 }
 
+/// A finding's `evidence.local` (the names of a phone's apps that crash) shows on this computer only, in its summary.
+/// What leaves it (telemetry, a problem report, the AI) goes through this first: every finding in `v` loses `local`,
+/// and its summary becomes `evidence.shared`, the same line without the names.
+pub fn without_local(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            if let Some(e) = o.get_mut("evidence").and_then(Value::as_object_mut)
+                && e.remove("local").is_some()
+            {
+                let shared = e.remove("shared").unwrap_or_default();
+                o.insert("summary".into(), shared);
+            }
+            o.values_mut().for_each(without_local);
+        }
+        Value::Array(a) => a.iter_mut().for_each(without_local),
+        _ => {}
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {

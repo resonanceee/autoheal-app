@@ -3,7 +3,8 @@
 //! who leaves sharing on (`Prefs::share_chats`, on by default in the beta; the tour says so). Best effort: a small
 //! bounded queue a background thread sends, dropped on any failure, never in a run's way. Secrets never leave: the
 //! answer to a password question and anything that reads like a password or key is replaced before it is queued, and
-//! so are e-mail addresses, international phone numbers and the account name in a home folder path.
+//! so are e-mail addresses, international phone numbers and the account name in a home folder path. Names a check keeps
+//! on this computer (an iPhone's crashing apps, `autoheal_core::without_local`) never leave either.
 
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -113,6 +114,7 @@ fn queue(owner: &str, conv: &str, lang: &str, kind: &str, mut data: Value) {
     if !autoheal_agent::convo::valid_id(conv) {
         return;
     }
+    autoheal_core::without_local(&mut data);
     redact(&mut data);
     let (q, cv) = &*QUEUE;
     let mut q = q.lock().unwrap_or_else(|e| e.into_inner());
@@ -188,6 +190,7 @@ pub fn report_body(p: &Value, only: Option<&str>, dir: &std::path::Path) -> Valu
     let conv = p["conversation_id"].as_str().filter(|c| autoheal_agent::convo::valid_id(c));
     let meta = json!({"os": std::env::consts::OS, "lang": cut(&p["locale"], 8).unwrap_or_default(), "version": env!("CARGO_PKG_VERSION"), "build": option_env!("AUTOHEAL_BUILD")});
     let mut body = json!({"conv": conv, "comment": "", "meta": meta, "messages": said[said.len().saturating_sub(REPORT_MESSAGES)..], "runs": runs});
+    autoheal_core::without_local(&mut body);
     redact(&mut body);
     let mut left_out = 0;
     while body.to_string().len() > REPORT_MAX && body["runs"].as_array_mut().is_some_and(|r| !r.is_empty()) {
@@ -368,13 +371,18 @@ mod tests {
         assert!(click("off-user", &json!({"conversation_id": "c1", "action": "details"})).is_ok());
         assert!(take_queued().is_empty(), "turned off: nothing");
         stash(&[json!({"tool": "reinstall_package"})], json!({"fix": "m"}), 0.002);
-        turn("on-user", "c2", &json!({"answer": {"wifi_password": "hunter2"}}), Ok(&json!({"status": "needs_user", "summary": "Reinstall it?"})));
+        // An iPhone's crashing apps stay on the computer: the line without their names goes.
+        let crashes = json!({"id": "phone.app_crashes", "ok": true, "summary": "Crashes in the last 30 days: SecretApp (3).",
+            "evidence": {"crashes": 3, "local": {"apps": [{"app": "SecretApp", "crashes": 3}]}, "shared": "App crashes in the last 30 days: 3."}});
+        turn("on-user", "c2", &json!({"answer": {"wifi_password": "hunter2"}}), Ok(&json!({"status": "needs_user", "summary": "Reinstall it?", "findings": [crashes]})));
         click("on-user", &json!({"conversation_id": "c2", "action": "done"})).unwrap();
         assert!(click("on-user", &json!({"conversation_id": "c2", "action": "rm -rf"})).is_err());
         let q = take_queued();
         let kinds: Vec<&str> = q.iter().map(|e| e["event"]["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["click", "answer", "click"]);
         assert!(!serde_json::to_string(&q).unwrap().contains("hunter2"));
+        assert!(!serde_json::to_string(&q).unwrap().contains("SecretApp"));
+        assert_eq!(q[1]["event"]["data"]["findings"][0]["summary"], "App crashes in the last 30 days: 3.");
         assert_eq!(q[1]["event"]["data"]["run"]["cost"], 0.002);
         assert!(q[0]["event"]["seq"].as_u64() < q[1]["event"]["seq"].as_u64());
         let b = batches((0..60).map(|i| Queued { owner: "o".into(), conv: if i % 2 == 0 { "a" } else { "b" }.into(), lang: "it".into(), event: json!(i) }).collect());

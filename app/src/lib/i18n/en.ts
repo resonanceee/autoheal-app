@@ -67,8 +67,10 @@ export const en = {
       openingIos: "Opening Autoheal on your Mac…",
       opened: "Autoheal is open. Plug in your phone.",
       openedIos: "Autoheal is open. Plug in your iPhone.",
+      openedIpad: "Autoheal is open. Plug in your iPad.",
       seen: "Phone connected",
       seenIos: "iPhone connected",
+      seenIpad: "iPad connected",
       checking: "Checking…",
       failed: "The check didn't finish.",
       cable: "Cable connected",
@@ -90,6 +92,12 @@ export const en = {
     consent: "Your question, any photos and network results go to Autoheal, OpenRouter and the AI maker (Z.ai or Anthropic). Leave out passwords and personal details.",
     consentYes: "Agree",
     privacy: "Privacy policy",
+    // The iPhone's sign-in (in the app's own browser sheet), then the emailed code below "or". The Apple button's title is
+    // Apple's own wording in each language (Human Interface Guidelines, Sign in with Apple): keep it exact.
+    apple: "Sign in with Apple",
+    google: "Sign in with Google",
+    github: "Sign in with GitHub",
+    or: "or",
     email: "Email address",
     sendCode: "Send me a code",
     codeSent: (email: string): string => `Enter the 6-digit code we sent to ${email}.`,
@@ -585,7 +593,7 @@ export const en = {
   updating: "Updating…",
   updateFailed: "The update didn't work.",
   download: "Download",
-  // Ask Autoheal needs an account; signing in happens in the system browser (GitHub, Google or an email code).
+  // Ask Autoheal needs an account; signing in happens in the system browser (Apple, GitHub, Google or an email code).
   account: {
     label: "Account",
     title: "Sign in to use Ask Autoheal",
@@ -633,6 +641,8 @@ export const en = {
   askAgain: "Ask again",
   notifyFixedTitle: "Autoheal fixed a problem",
   notifyProblemTitle: "Autoheal found a problem",
+  notifyUpdateTitle: "Autoheal needs an update",
+  notifyUpdateBody: "Open Autoheal to update it.",
   watchStop: "Stop watching",
   watchDoneTitle: "Autoheal finished watching the connection",
 
@@ -691,6 +701,7 @@ export const en = {
 
   tray: {
     open: "Open Autoheal",
+    update: "Update Autoheal",
     fix: "Fix internet",
     quit: "Quit",
   },

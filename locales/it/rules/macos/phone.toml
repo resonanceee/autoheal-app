@@ -8,7 +8,7 @@ healthy_tips = [
 [rule."phone.none"]
 title = "Nessun iPhone trovato"
 problem = "Nessun iPhone è collegato a questo Mac."
-steps = ["Collega l'iPhone a questo Mac con un cavo USB, sbloccalo e controlla di nuovo."]
+steps = ["Collega l'iPhone a questo Mac con un cavo USB e controlla di nuovo."]
 
 [rule."phone.not_trusted"]
 title = "L'iPhone non ha autorizzato questo Mac"
@@ -18,10 +18,18 @@ steps = [
   "Se l'iPhone non lo chiede, apri il Finder e fai clic sull'iPhone nella barra laterale.",
 ]
 
-[rule."phone.locked"]
-title = "L'iPhone è bloccato"
-problem = "L'iPhone è bloccato, quindi non condivide i suoi dati."
-steps = ["Sblocca l'iPhone, tienilo sbloccato e controlla di nuovo."]
+[rule."phone.not_unlocked"]
+title = "Sblocca l'iPhone una volta"
+problem = "Dopo ogni riavvio l'iPhone va sbloccato una volta prima di condividere i suoi dati."
+steps = ["Sblocca l'iPhone una volta con il codice, poi controlla di nuovo. Dopo l'iPhone può restare bloccato."]
+
+[rule."phone.no_answer"]
+title = "L'iPhone non risponde"
+problem = "L'iPhone non risponde a questo Mac. Spesso il cavo è allentato o la batteria dell'iPhone è scarica."
+steps = [
+  "Controlla che il cavo sia ben inserito nell'iPhone e in questo Mac, e che l'iPhone sia acceso e un po' carico.",
+  "Scollega l'iPhone, ricollega l'iPhone e controlla di nuovo.",
+]
 
 [rule."phone.panics"]
 title = "L'iPhone si riavvia da solo"
@@ -46,3 +54,24 @@ steps = [
   "Sull'iPhone apri Impostazioni, Generali, Spazio iPhone: mostra cosa occupa più spazio e propone di rimuovere ciò che non usi.",
   "Sposta foto e video su iCloud o su questo Mac, poi rimuovili dall'iPhone.",
 ]
+
+[rule."phone.battery_hot"]
+title = "La batteria dell'iPhone è troppo calda"
+problem = "La batteria del tuo {model} è a {temp}, troppo calda. Un iPhone caldo rallenta e smette di caricarsi, e il calore consuma prima la batteria."
+steps = [
+  "Togli l'iPhone dalla custodia e dal sole, e lascia raffreddare l'iPhone lontano dal caricabatterie.",
+  "Chiudi giochi, navigatore e videochiamate finché l'iPhone non è di nuovo fresco.",
+]
+
+[rule."phone.not_charging"]
+title = "L'iPhone non si carica"
+problem = "Il tuo {model} è collegato ma non si carica, al {level}."
+steps = [
+  "Collega l'iPhone a un alimentatore da parete con un altro cavo, e controlla che la porta di ricarica dell'iPhone sia pulita.",
+  "Se l'iPhone continua a non caricarsi, fallo controllare da Apple (prenota in un Apple Store) o da un fornitore di servizi autorizzato Apple.",
+]
+
+[rule."phone.ios_old"]
+title = "È disponibile un iOS più recente"
+problem = "Il tuo {model} ha iOS {ios}, ed è disponibile iOS {latest} con le ultime correzioni di sicurezza."
+steps = ["Sull'iPhone apri Impostazioni, Generali, Aggiornamento software e tocca Aggiorna adesso."]

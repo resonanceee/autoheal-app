@@ -1,0 +1,6 @@
+# Windows: link the C/C++ runtime statically, so autoheal.exe and autoheal-app.exe run without the Visual C++
+# redistributable (no VCRUNTIME140/MSVCP140/api-ms-win-crt imports). cc reads crt-static and builds C/C++ deps with /MT,
+# whisper.cpp too (through the cmake crate). Found from the cwd: build-installer.ps1 runs both cargo builds below here,
+# and app\src-tauri's tauri.conf.json turns off Tauri's own half-static runtime (staticVCRuntime) in favour of this.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

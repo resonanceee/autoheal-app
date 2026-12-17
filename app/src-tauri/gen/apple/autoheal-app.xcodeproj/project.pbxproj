@@ -371,7 +371,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.autoheal.app;
 				PRODUCT_NAME = "Autoheal";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
 				DEVELOPMENT_TEAM = "8986PYU3W7";
 			};
@@ -389,7 +389,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.autoheal.app.uitests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "autoheal-app_iOS";
 			};
 			name = release;
@@ -406,7 +406,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.autoheal.app.uitests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "autoheal-app_iOS";
 			};
 			name = debug;
@@ -556,7 +556,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.autoheal.app;
 				PRODUCT_NAME = "Autoheal";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
 				DEVELOPMENT_TEAM = "8986PYU3W7";
 			};

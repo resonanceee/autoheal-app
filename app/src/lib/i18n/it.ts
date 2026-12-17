@@ -51,8 +51,10 @@ export const it: Strings = {
       openingIos: "Apro Autoheal sul Mac…",
       opened: "Autoheal è aperto. Collega il telefono.",
       openedIos: "Autoheal è aperto. Collega l'iPhone.",
+      openedIpad: "Autoheal è aperto. Collega l'iPad.",
       seen: "Telefono collegato",
       seenIos: "iPhone collegato",
+      seenIpad: "iPad collegato",
       checking: "Controllo…",
       failed: "Il controllo non è finito.",
       cable: "Cavo collegato",
@@ -73,6 +75,10 @@ export const it: Strings = {
     consent: "La domanda, le eventuali foto e i risultati di rete vanno ad Autoheal, OpenRouter e al fornitore IA (Z.ai o Anthropic). Niente password o dati personali.",
     consentYes: "Accetto",
     privacy: "Privacy",
+    apple: "Accedi con Apple",
+    google: "Accedi con Google",
+    github: "Accedi con GitHub",
+    or: "oppure",
     email: "Indirizzo email",
     sendCode: "Inviami un codice",
     codeSent: (email: string): string => `Inserisci il codice di 6 cifre che abbiamo inviato a ${email}.`,
@@ -546,6 +552,8 @@ export const it: Strings = {
   askAgain: "Chiedi di nuovo",
   notifyFixedTitle: "Autoheal ha risolto un problema",
   notifyProblemTitle: "Autoheal ha trovato un problema",
+  notifyUpdateTitle: "Autoheal ha bisogno di un aggiornamento",
+  notifyUpdateBody: "Apri Autoheal per aggiornarlo.",
   watchStop: "Smetti di osservare",
   watchDoneTitle: "Autoheal ha finito di osservare la connessione",
 
@@ -598,6 +606,7 @@ export const it: Strings = {
 
   tray: {
     open: "Apri Autoheal",
+    update: "Aggiorna Autoheal",
     fix: "Ripara internet",
     quit: "Esci",
   },

@@ -1,19 +1,20 @@
-# Storage, battery and the computer check, iPhone: texts only (crates/android/src/ios.rs builds the results). iOS lets
-# an app read free space, the battery's charge and whether it charges; never the battery's health or other apps. So
-# these results say what was read and where in Settings the rest is.
+# Storage, battery and the computer check, iPhone and iPad: texts only (crates/android/src/ios.rs builds the results
+# and fills in {device}, "iPhone" or "iPad", and {os}, "iOS" or "iPadOS"). iOS lets an app read free space, the
+# battery's charge and whether it charges; never the battery's health or other apps. So these results say what was
+# read and where in Settings the rest is.
 
 healthy = "There is enough free space"
 healthy_tips = [
-  "To free space anyway, open Settings, then General, then iPhone Storage, and follow the suggestions there.",
+  "To free space anyway, open Settings, then General, then {device} Storage, and follow the suggestions there.",
 ]
 
 [[rule]]
 id = "storage.low"
-title = "The iPhone is almost full"
+title = "The {device} is almost full"
 status = "needs_user"
-problem = "The iPhone is almost full: {free} free of {total}."
+problem = "The {device} is almost full: {free} free of {total}."
 steps = [
-  "Open {ui:settings} Settings, then General, then iPhone Storage, and follow the suggestions there.",
+  "Open {ui:settings} Settings, then General, then {device} Storage, and follow the suggestions there.",
   "Delete videos and apps you no longer need, or move photos to a cloud backup.",
 ]
 
@@ -39,10 +40,19 @@ status = "healthy"
 problem = "iOS shows apps only the battery's charge. Its health is in Settings."
 steps = ["Battery health: {ui:settings} Settings, Battery, Battery Health."]
 
+# The iPad: only recent models show Battery Health in Settings (iPad Pro M4, iPad Air M2, iPad mini A17 Pro, iPad A16
+# and later; support.apple.com/117759); the rest show none.
+[[rule]]
+id = "battery.read_ipad"
+title = "Battery"
+status = "healthy"
+problem = "iPadOS shows apps only the battery's charge. Recent iPad models show its health in Settings."
+steps = ["Battery health, on recent iPad models only: {ui:settings} Settings, Battery, Battery Health."]
+
 [[rule]]
 id = "battery.unknown"
 status = "healthy"
-problem = "iOS does not say how charged the battery is."
+problem = "{os} does not say how charged the battery is."
 
 [[rule]]
 id = "computer.deeper"
@@ -50,7 +60,7 @@ title = "A deeper check on a computer"
 status = "healthy"
 problem = "On your Mac, Autoheal checks battery wear and crashes. Read only."
 steps = [
-  "Install Autoheal on your Mac from autoheal.app.",
-  "Connect the iPhone to the Mac with a cable, unlock it and tap Trust if it asks.",
-  "Open Autoheal on the Mac and choose the iPhone.",
+  "Install Autoheal on your Mac: autoheal.app",
+  "Plug in the {device}, unlock it, tap Trust if asked.",
+  "Open Autoheal on the Mac, choose the {device}.",
 ]

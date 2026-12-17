@@ -1,8 +1,9 @@
-//! The iPhone: what an app may read there without private APIs (App Store guideline 2.5.1), through the same rules
-//! engine and result shape as the Android rows. The network from Rust (`measure`: interfaces, a name lookup, a server
-//! by its address, Apple's captive portal page), storage and battery from the app (`Phone`: "storage", "battery").
-//! Nothing here changes the iPhone; every result says what was read and where in Settings the rest is
-//! (rules/ios/*.toml). No battery health: iOS does not show it to apps (guideline 1.1.6, honest claims).
+//! The iPhone and the iPad: what an app may read there without private APIs (App Store guideline 2.5.1), through the
+//! same rules engine and result shape as the Android rows. The network from Rust (`measure`: interfaces, a name
+//! lookup, a server by its address, Apple's captive portal page), storage and battery from the app (`Phone`:
+//! "storage", "battery"). Nothing here changes the device; every result says what was read and where in Settings the
+//! rest is (rules/ios/*.toml, worded for the device the app runs on: "device"). No battery health: iOS does not show
+//! it to apps (guideline 1.1.6, honest claims).
 
 use crate::{Phone, Progress, fill, report};
 use autoheal_core::engine::{Engine, Fix, Host, Probe, Rule, Rules};
@@ -13,23 +14,37 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-/// The rows the GUI shows on the iPhone, in order.
+/// The rows the GUI shows on the iPhone and the iPad, in order.
 pub const CATEGORIES: &[&str] = &["internet", "storage", "battery", "computer"];
 
-static RULES: LazyLock<[Rules; 2]> = LazyLock::new(|| {
-    [include_str!("../../../rules/ios/internet.toml"), include_str!("../../../rules/ios/phone.toml")].map(|t| Rules::parse(t).expect("rules/ios parse"))
+/// The rules as the iPhone (`[0]`) and the iPad (`[1]`) read them, `{device}` and `{os}` filled in. The translations
+/// keep both as placeholders, so one translated file covers both devices.
+static RULES: LazyLock<[[Rules; 2]; 2]> = LazyLock::new(|| {
+    [("iPhone", "iOS"), ("iPad", "iPadOS")].map(|(device, os)| {
+        [include_str!("../../../rules/ios/internet.toml"), include_str!("../../../rules/ios/phone.toml")]
+            .map(|t| Rules::parse(&t.replace("{device}", device).replace("{os}", os)).expect("rules/ios parse"))
+    })
 });
 
-fn rule(id: &str) -> &'static Rule {
-    RULES.iter().find_map(|r| r.find(id)).unwrap_or_else(|| panic!("no rule {id} in rules/ios"))
+/// Whether the app runs on an iPad (UIDevice's model, the app's "device"); anything else reads as the iPhone.
+pub fn ipad(phone: &dyn Phone) -> bool {
+    phone.call("device", json!({})).is_ok_and(|d| d["model"].as_str().is_some_and(|m| m.starts_with("iPad")))
 }
 
-fn text(id: &str, vals: &[(&str, &str)]) -> String {
-    fill(&rule(id).problem, vals)
+fn rules(ipad: bool) -> &'static [Rules; 2] {
+    &RULES[ipad as usize]
 }
 
-fn line(id: &str, ok: bool, layer: Layer, vals: &[(&str, &str)], evidence: Value) -> Finding {
-    let summary = text(id, vals);
+fn rule(ipad: bool, id: &str) -> &'static Rule {
+    rules(ipad).iter().find_map(|r| r.find(id)).unwrap_or_else(|| panic!("no rule {id} in rules/ios"))
+}
+
+fn text(ipad: bool, id: &str, vals: &[(&str, &str)]) -> String {
+    fill(&rule(ipad, id).problem, vals)
+}
+
+fn line(ipad: bool, id: &str, ok: bool, layer: Layer, vals: &[(&str, &str)], evidence: Value) -> Finding {
+    let summary = text(ipad, id, vals);
     if ok { Finding::ok(id, layer, &summary, evidence) } else { Finding::bad(id, layer, &summary, evidence) }
 }
 
@@ -133,11 +148,12 @@ struct Ctx<'a> {
     phone: &'a dyn Phone,
     net: Net,
     params: &'a Value,
+    ipad: bool,
 }
 
 impl Host for Ctx<'_> {
     fn undo(&mut self, _: &Undo) -> Result<(), String> {
-        Err("nothing to undo on the iPhone".into())
+        Err("nothing to undo on iOS".into())
     }
     fn answer(&self, kind: &str) -> Option<String> {
         crate::answer(self.params, kind).map(String::from)
@@ -151,47 +167,47 @@ fn read(ctx: &mut Ctx) -> Vec<Finding> {
     if let Some(n) = ctx.phone.call("snapshot", json!({})).ok().and_then(|v| serde_json::from_value(v).ok()) {
         ctx.net = n;
     }
-    link(&ctx.net)
+    link(&ctx.net, ctx.ipad)
 }
 
-pub fn link(n: &Net) -> Vec<Finding> {
+pub fn link(n: &Net, ipad: bool) -> Vec<Finding> {
     let ev = json!({"transport": n.transport});
     match n.transport.as_deref() {
-        None => vec![line("net.offline", false, Layer::Association, &[], ev)],
-        Some("wifi") => vec![line("net.wifi", true, Layer::Association, &[], ev.clone()), line("ip.ok", true, Layer::Ip, &[], ev)],
-        Some("cellular") => vec![line("net.cellular", true, Layer::Association, &[], ev.clone()), line("ip.ok", true, Layer::Ip, &[], ev)],
-        Some(_) => vec![line("ip.ok", true, Layer::Ip, &[], ev)],
+        None => vec![line(ipad, "net.offline", false, Layer::Association, &[], ev)],
+        Some("wifi") => vec![line(ipad, "net.wifi", true, Layer::Association, &[], ev.clone()), line(ipad, "ip.ok", true, Layer::Ip, &[], ev)],
+        Some("cellular") => vec![line(ipad, "net.cellular", true, Layer::Association, &[], ev.clone()), line(ipad, "ip.ok", true, Layer::Ip, &[], ev)],
+        Some(_) => vec![line(ipad, "ip.ok", true, Layer::Ip, &[], ev)],
     }
 }
 
-pub fn dns(n: &Net) -> Vec<Finding> {
+pub fn dns(n: &Net, ipad: bool) -> Vec<Finding> {
     if n.transport.is_none() {
         return vec![];
     }
     let mut out = vec![];
     if n.ip_ok {
-        out.push(line("internet.by_ip", true, Layer::Dns, &[], json!({})));
+        out.push(line(ipad, "internet.by_ip", true, Layer::Dns, &[], json!({})));
     }
     if n.dns_ok {
-        out.push(line("dns.ok", true, Layer::Dns, &[], json!({})));
+        out.push(line(ipad, "dns.ok", true, Layer::Dns, &[], json!({})));
     } else if n.ip_ok {
-        out.push(line("dns.unreachable", false, Layer::Dns, &[], json!({"servers": "network"})));
+        out.push(line(ipad, "dns.unreachable", false, Layer::Dns, &[], json!({"servers": "network"})));
     }
     out
 }
 
-pub fn upstream(n: &Net) -> Vec<Finding> {
+pub fn upstream(n: &Net, ipad: bool) -> Vec<Finding> {
     if n.transport.is_none() {
         return vec![];
     }
     if n.captive {
-        return vec![line("internet.captive_portal", false, Layer::Upstream, &[], json!({}))];
+        return vec![line(ipad, "internet.captive_portal", false, Layer::Upstream, &[], json!({}))];
     }
     if n.https_ok {
-        return vec![line("internet.ok", true, Layer::Upstream, &[], json!({}))];
+        return vec![line(ipad, "internet.ok", true, Layer::Upstream, &[], json!({}))];
     }
     let id = if n.transport.as_deref() == Some("cellular") { "internet.unreachable_mobile" } else { "internet.unreachable" };
-    vec![line(id, false, Layer::Upstream, &[], json!({}))]
+    vec![line(ipad, id, false, Layer::Upstream, &[], json!({}))]
 }
 
 fn speed(ctx: &mut Ctx) -> Vec<Finding> {
@@ -202,15 +218,15 @@ fn speed(ctx: &mut Ctx) -> Vec<Finding> {
 }
 
 pub fn internet(phone: &dyn Phone, params: &Value, run_id: &str, progress: Progress) -> Report {
-    let mut ctx = Ctx { phone, net: Net::default(), params };
+    let mut ctx = Ctx { phone, net: Net::default(), params, ipad: ipad(phone) };
     let probes: [Probe<Ctx>; 4] = [
         Probe { name: "link", description: "Checking the connection to the network", run: read },
-        Probe { name: "dns", description: "Checking that website names are found", run: |c| dns(&c.net) },
-        Probe { name: "internet", description: "Checking that websites open", run: |c| upstream(&c.net) },
+        Probe { name: "dns", description: "Checking that website names are found", run: |c| dns(&c.net, c.ipad) },
+        Probe { name: "internet", description: "Checking that websites open", run: |c| upstream(&c.net, c.ipad) },
         Probe { name: "speed", description: "Measuring the internet speed", run: speed },
     ];
     let fixes: [Fix<Ctx>; 0] = [];
-    let engine = Engine { rules: &RULES[0], probes: &probes, fixes: &fixes };
+    let engine = Engine { rules: &rules(ctx.ipad)[0], probes: &probes, fixes: &fixes };
     engine.fix(&mut ctx, run_id, &mut Journal::new(run_id, None), progress)
 }
 
@@ -233,40 +249,44 @@ pub fn storage(phone: &dyn Phone, locale: &str) -> Report {
     let vals: Vec<(&str, &str)> = vals.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let ev = json!({"free": s.free, "total": s.total});
     let low = s.free < s.total / 10 || s.free < 2_000_000_000;
+    let ipad = ipad(phone);
     let mut r = if low {
-        let mut r = report("storage", Status::NeedsUser, text("storage.low", &vals));
+        let mut r = report("storage", Status::NeedsUser, text(ipad, "storage.low", &vals));
         r.root_cause = Some("storage.low".into());
-        r.steps_for_user = rule("storage.low").steps.clone();
+        r.steps_for_user = rule(ipad, "storage.low").steps.clone();
         r
     } else {
-        let mut r = report("storage", Status::Healthy, RULES[1].healthy.clone());
-        r.tips = RULES[1].healthy_tips.clone();
+        let mut r = report("storage", Status::Healthy, rules(ipad)[1].healthy.clone());
+        r.tips = rules(ipad)[1].healthy_tips.clone();
         r
     };
-    r.findings = vec![line(if low { "storage.low" } else { "storage.free" }, !low, Layer::Local, &vals, ev)];
+    r.findings = vec![line(ipad, if low { "storage.low" } else { "storage.free" }, !low, Layer::Local, &vals, ev)];
     r
 }
 
 /// `battery`: `{level: 0.0..1.0 or -1 when unknown, state: 0 unknown | 1 unplugged | 2 charging | 3 full}`, UIDevice's.
 pub fn battery(phone: &dyn Phone) -> Report {
+    let ipad = ipad(phone);
     let b = phone.call("battery", json!({})).unwrap_or_default();
     let level = b["level"].as_f64().filter(|l| (0.0..=1.0).contains(l)).map(|l| (l * 100.0).round().to_string());
     let finding = match &level {
-        Some(l) if matches!(b["state"].as_i64(), Some(2 | 3)) => line("battery.charging", true, Layer::Local, &[("level", l)], b.clone()),
-        Some(l) => line("battery.level", true, Layer::Local, &[("level", l)], b.clone()),
-        None => line("battery.unknown", true, Layer::Local, &[], b.clone()),
+        Some(l) if matches!(b["state"].as_i64(), Some(2 | 3)) => line(ipad, "battery.charging", true, Layer::Local, &[("level", l)], b.clone()),
+        Some(l) => line(ipad, "battery.level", true, Layer::Local, &[("level", l)], b.clone()),
+        None => line(ipad, "battery.unknown", true, Layer::Local, &[], b.clone()),
     };
-    // The charge is the heading; the step says where iOS keeps the battery's health (no app can read it).
+    // The charge is the heading; the step says where iOS keeps the battery's health (no app can read it). Only recent
+    // iPads show it at all (support.apple.com/117759).
     let mut r = report("battery", Status::NeedsUser, finding.summary.clone());
-    r.steps_for_user = rule("battery.read").steps.clone();
+    r.steps_for_user = rule(ipad, if ipad { "battery.read_ipad" } else { "battery.read" }).steps.clone();
     r.findings = vec![finding];
     r
 }
 
-/// How to check this iPhone more deeply from a Mac (Autoheal's read-only iPhone check over USB).
-pub fn computer() -> Report {
-    let mut r = report("computer", Status::NeedsUser, text("computer.deeper", &[]));
-    r.steps_for_user = rule("computer.deeper").steps.clone();
+/// How to check this iPhone or iPad more deeply from a Mac (Autoheal's read-only check over USB).
+pub fn computer(phone: &dyn Phone) -> Report {
+    let ipad = ipad(phone);
+    let mut r = report("computer", Status::NeedsUser, text(ipad, "computer.deeper", &[]));
+    r.steps_for_user = rule(ipad, "computer.deeper").steps.clone();
     r
 }
 
@@ -303,6 +323,7 @@ mod tests {
             let r = diagnose(n);
             assert_eq!(r.root_cause.as_deref(), Some(id), "{r:?}");
             assert_ne!(r.status, Status::Healthy);
+            assert!(!r.summary.contains("{device}") && !r.findings.iter().any(|f| f.summary.contains("{device}")), "{r:?}");
         }
     }
 
@@ -320,6 +341,34 @@ mod tests {
         assert!(!r.summary.contains("health is good") && r.steps_for_user[0].contains("Battery Health"));
         let r = battery(&FakePhone::with(&[("battery", json!({"level": -1.0, "state": 0}))]));
         assert_eq!(r.findings[0].id, "battery.unknown");
+        assert_eq!(r.findings[0].summary, "iOS does not say how charged the battery is.");
+    }
+
+    /// The iPad (issue #66): its own name and Settings paths, translated through the same files as the iPhone's.
+    #[test]
+    fn the_ipad_is_named_as_an_ipad() {
+        let ipad = |pairs: &[(&str, Value)]| FakePhone::with(&[pairs, &[("device", json!({"model": "iPad", "os": "iPadOS"}))]].concat());
+        let r = storage(&ipad(&[("storage", json!({"free": 1_000_000_000u64, "total": 64_000_000_000u64}))]), "en");
+        assert!(r.summary.starts_with("The iPad is almost full") && r.steps_for_user[0].contains("General, then iPad Storage"), "{r:?}");
+        let tr = |s: &str, l| autoheal_core::i18n::tr(s, l);
+        assert!(tr(&r.steps_for_user[0], "de").contains("iPad-Speicher") && tr(&r.summary, "it").starts_with("L'iPad è quasi pieno"));
+        let r = storage(&ipad(&[("storage", json!({"free": 30_000_000_000u64, "total": 64_000_000_000u64}))]), "en");
+        assert!(r.tips[0].contains("iPad Storage") && tr(&r.tips[0], "ru").contains("«Хранилище iPad»"), "{r:?}");
+
+        let r = battery(&ipad(&[("battery", json!({"level": -1.0, "state": 0}))]));
+        assert_eq!(r.findings[0].summary, "iPadOS does not say how charged the battery is.");
+        assert!(r.steps_for_user[0].contains("recent iPad models only"), "{r:?}");
+        assert!(tr(&r.steps_for_user[0], "de").starts_with("Batteriezustand, nur auf neueren iPad-Modellen"));
+
+        let r = computer(&ipad(&[]));
+        assert!(r.steps_for_user.iter().all(|s| !s.contains("iPhone")) && r.steps_for_user[1].contains("the iPad"), "{r:?}");
+        let r = internet(&ipad(&[("snapshot", serde_json::to_value(Net { transport: Some("wifi".into()), dns_ok: true, ..Default::default() }).unwrap())]), &json!({}), "t", &mut |_, _| {});
+        assert_eq!(r.root_cause.as_deref(), Some("internet.unreachable"));
+        assert!(r.findings.iter().any(|f| f.summary == "The iPad is connected to Wi-Fi."), "{r:?}");
+        assert_eq!(tr("The iPad is connected to Wi-Fi.", "de"), "Das iPad ist mit dem WLAN verbunden.");
+        // The iPhone keeps its texts.
+        assert_eq!(tr("The iPhone is connected to Wi-Fi.", "de"), "Das iPhone ist mit dem WLAN verbunden.");
+        assert_eq!(text(false, "net.wifi", &[]), "The iPhone is connected to Wi-Fi.");
     }
 
     #[test]

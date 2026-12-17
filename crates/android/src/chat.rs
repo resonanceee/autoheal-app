@@ -86,11 +86,17 @@ pub fn ask(phone: &dyn Phone, params: &Value, env: &Env) -> Report {
     // with the facts JSON last, GLM echoed it back as the reply to 5 of 8 follow-ups ("I can't find the option").
     let facts = json!({"network": phone.call("snapshot", json!({})).unwrap_or_default(), "device": phone.call("device", json!({})).unwrap_or_default()});
     let lang = autoheal_core::i18n::language(env.locale);
-    let device = if env.ios { "iPhone" } else { "Android phone" };
+    // The iPad (issue #66) is named as one, with its own Settings ("iPad Storage"); the device facts say "iPad" too.
+    let ipad = env.ios && crate::ios::ipad(phone);
+    let (device, screen, it, settings) = match (env.ios, ipad) {
+        (true, true) => ("iPad", "a tablet screen", "iPad", "the iPad's own (iPadOS: General, iPad Storage)"),
+        (true, false) => ("iPhone", "a phone screen", "phone", "this phone's brand"),
+        _ => ("Android phone", "a phone screen", "phone", "this phone's brand"),
+    };
     let system = format!(
-        "You are Autoheal, a helper for people who are not technical, on their {device}. Answer in {lang}, kindly and very briefly: a phone screen. Never use dashes between clauses; use a period or a comma. In German address the person as Sie, as the app does. \
-         You cannot change anything on the phone yourself: give the steps the person can do, naming the exact Settings screens of this phone's brand. \
-         What the phone reports right now, for you only (never repeat it): {facts} \
+        "You are Autoheal, a helper for people who are not technical, on their {device}. Answer in {lang}, kindly and very briefly: {screen}. Never use dashes between clauses; use a period or a comma. In German address the person as Sie, as the app does. \
+         You cannot change anything on the {it} yourself: give the steps the person can do, naming the exact Settings screens of {settings}. \
+         What the {it} reports right now, for you only (never repeat it): {facts} \
          Every reply, also to a follow-up, is this JSON only: {{\"summary\": \"one short sentence\", \"steps\": [\"short step\", ...]}} (at most 4 steps of at most 12 words each; steps may be empty)."
     );
     // Photos (issue #46): only this request carries them; the conversation keeps that there were some.

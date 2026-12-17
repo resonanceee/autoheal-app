@@ -460,6 +460,7 @@ const INTERNAL: &[&str] = &[
     "Autoheal can't find this network's router, so it opens no router page: give the user steps.",
     "{host} is not this network's router: it is at {g} (page router:{g}).",
     "FAULT is valid",
+    "ASKS_APPS is valid",
     "CANT_DO is valid",
     "GO_AHEAD is valid",
     "SMALL_TALK is valid",
@@ -619,6 +620,9 @@ const INTERNAL: &[&str] = &[
     "The user writes in",
     "Don't hand the user steps for a setting you can reach",
     "The typed checks found no block and the user says it still doesn't work",
+    "Not in this look: change the block on the page you read",
+    "POINTER_SPEED is valid",
+    "QUEUE is valid",
     // agent media.rs: app_media_access's spec, regex checks and replies only the model reads
     "BUNDLE_ID is valid",
     "CAMERA is valid",
